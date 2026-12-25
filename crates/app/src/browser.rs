@@ -270,7 +270,6 @@ impl Browser {
     pub fn emit_tab(&self, id: u32) {
         if let Some(t) = self.tab(id) { self.emit("tab", t.json()) }
         if id == self.active { self.name_window() }
-        self.save_soon();
     }
     /// Seitentitel für Taskleiste und Alt+Tab.
     fn name_window(&self) {
@@ -383,8 +382,10 @@ impl Browser {
 
     pub fn go(&mut self, id: u32, url: &str) {
         self.wake_view(id);
+        self.save_soon();
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
+        tab.moves += 1;
         if url.starts_with("pellucid:") {
             let view = tab.view.take();
             (tab.title, tab.favicon, tab.color) = Default::default();
@@ -590,6 +591,8 @@ impl Browser {
         if page(&tab.url) != page(&url) {
             tab.moves += 1;
             let moves = tab.moves;
+            self.save_soon();
+            let Some(tab) = self.tab(id) else { return };
             // Neue und noch ladende Dokumente trägt `NavigationCompleted` ein. Der Titel kommt meist erst nach der Adresse.
             if !fresh && !tab.loading {
                 ui_thread::after(1500, move |b| {
@@ -606,8 +609,9 @@ impl Browser {
         });
     }
 
-    /// Trägt die Seite in den Verlauf ein.
+    /// Trägt die Seite in den Verlauf ein. Ihr Titel gehört auch in die Sitzung, spätere Titelwechsel nicht: Manche Seiten blinken damit.
     fn visited(&self, id: u32, title: String) {
+        self.save_soon();
         let Some(t) = self.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")) else { return };
         let (store, url) = (self.store.clone(), t.url.clone());
         background(move || store.visit(&url, &title));
@@ -709,10 +713,12 @@ impl Browser {
         unsafe { _ = GetWindowPlacement(self.hwnd, &mut place) };
         let place = self.restore_placement.unwrap_or(place);
         let r = place.rcNormalPosition;
+        // Minimiert steht nur im Merker, ob das Fenster davor maximiert war.
+        let maximized = place.showCmd == SW_SHOWMAXIMIZED.0 as u32 || place.showCmd == SW_SHOWMINIMIZED.0 as u32 && place.flags.contains(WPF_RESTORETOMAXIMIZED);
         let tabs: Vec<_> = self.tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned})).collect();
         json!({
             "tabs": tabs, "active": self.index(self.active).unwrap_or(0),
-            "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": place.showCmd == SW_SHOWMAXIMIZED.0 as u32},
+            "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": maximized},
         })
     }
 

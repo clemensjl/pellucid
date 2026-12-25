@@ -12,6 +12,8 @@ async function put(entry, ctx) {
     next = null;
     // Ohne `nr`, damit die Leisten es auch erfahren, wenn die Fläche schon zu ist.
     await ctx.call('bookmark.set', now).then(() => ctx.call('overlay.pick', { from: 'bookmark', url: now.url, on: now.on })).catch(() => {});
+    // Beim schnellen Tippen nicht jeden Buchstaben einzeln schreiben.
+    await new Promise((r) => { setTimeout(r, 250); });
   }
   busy = false;
 }

@@ -71,8 +71,8 @@ export function provider(ctx, { onready = () => {} } = {}) {
       if (!r?.ok) throw new Error(r?.message ?? t('ai.no_answer'));
       await save(ctx, 'ai', { ...ai(), provider: id, base_url, model });
       try {
-        // Zieht der eigene Server ohne Schlüssel um, braucht den alten niemand mehr.
-        if (key || (id === 'compatible' && before.base_url && base_url !== before.base_url)) await call('ai.key', { provider: id, key, base_url });
+        // Der alte Schlüssel eines eigenen Servers gilt ohnehin nur für dessen Adresse.
+        if (key) await call('ai.key', { provider: id, key, base_url });
       } catch (e) {
         // Nur den Anbieter zurücksetzen: Kurzbefehle können sich inzwischen geändert haben.
         await save(ctx, 'ai', { ...ai(), provider: before.provider, model: before.model, base_url: before.base_url }).catch(() => {});
