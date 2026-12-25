@@ -102,7 +102,7 @@ h['overlay.pick'] = (a) => emit('overlay.pick', a);
 h['overlay.post'] = (a) => emit('overlay.post', a);
 h['layout.set'] = (a) => { document.querySelector('#seite').style.right = `${a.right}px`; };
 
-const state = { brand: 'Pellucid', version: '0.1.0', settings: s.settings, tabs: s.tabs, active: s.active, win: {}, blocked_total: 0 };
+const state = { brand: 'Pellucid', version: '0.2.0', settings: s.settings, tabs: s.tabs, active: s.active, win: {}, blocked_total: 0 };
 on('settings', (d) => { state.settings = d; });
 on('tabs', (d) => Object.assign(state, d));
 const ctx = { state, call, on, t, go: (url) => call('nav.go', { text: url }), newTab: (url) => call('tab.new', { url }) };

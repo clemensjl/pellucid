@@ -80,7 +80,7 @@ Farbloses Glas, das einen Hauch der Farbe der offenen Website annimmt. Hell und 
 - Bewegung unter 300 ms, unterbrechbar, aus bei reduzierter Bewegung.
 
 ## Grenzen
-YouTube-Werbung wird blockiert, soweit die Listen es hergeben, ohne Garantie. Kein Sync, kein Sprachmodus, keine mobile Version in 0.1.
+YouTube-Werbung wird blockiert, soweit die Listen es hergeben, ohne Garantie. Kein Sync, kein Sprachmodus, keine mobile Version in 0.2.
 
 ## Lizenz
 Der eigene Code steht unter MPL-2.0. Filterlisten behalten ihre Lizenz (EasyList CC BY-SA 3.0, uBlock GPL-3.0) und liegen als unveränderte Daten bei. Die fertige `pellucid.exe` enthält beides und wird deshalb unter GPL-3.0 weitergegeben; die MPL-2.0 erlaubt das ausdrücklich (Abschnitt 3.3), der Quelltext liegt offen.

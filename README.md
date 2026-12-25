@@ -5,7 +5,7 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 
 *English version below.*
 
-> Version 0.1, frisch gebaut. Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch zu jung.
+> Version 0.2, frisch gebaut. Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch zu jung.
 
 ![Vorschläge beim Tippen](docs/bilder/vorschlaege.png)
 
@@ -73,7 +73,7 @@ Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgeliefert
 
 Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, your ChatGPT plan, the Claude Code program installed on your PC, or a local model.
 
-This is version 0.1. There are no browser extensions, no sync yet, and ad blocking inside YouTube videos is not guaranteed.
+This is version 0.2. There are no browser extensions, no sync yet, and ad blocking inside YouTube videos is not guaranteed.
 
 **Install:** download `pellucid.exe` from the [release page](https://github.com/clemensjl/pellucid/releases/latest) and start it. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. If you got the file from that page, choose **More info**, then **Run anyway**. Pellucid then offers to set itself up, no administrator password needed. It looks for updates on GitHub, which you can turn off, and installs them only when you click.
 
