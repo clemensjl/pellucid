@@ -12,6 +12,8 @@ const KEEP: &[&str] = &[
     "copyVideoFrame", "saveMediaAs", "copyMediaLocation", "saveVideoFrameAs", "loop", "showAllControls", "pictureInPicture",
     // Vorschläge der Rechtschreibprüfung. Ihr Text kommt erst, wenn das Menü schon offen ist.
     "spellcheck",
+    // Einträge von Erweiterungen
+    "extension",
 ];
 
 pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
@@ -92,7 +94,7 @@ fn build(b: &Browser, tab: u32, args: &ICoreWebView2ContextMenuRequestedEventArg
         if at > 0 { separator(at)? }
 
         items.Count(&mut n)?;
-        if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_PAGE && at == 0 && !editable {
+        if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_PAGE && at == 0 && !editable && b.tab(tab).is_some() {
             // Direkt vor „Untersuchen“.
             entry(n.saturating_sub(1), say("Seitenquelltext anzeigen", "View page source"), Box::new(move |b| super::view_source(b, tab)))?;
         }

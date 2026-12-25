@@ -1,0 +1,17 @@
+.pg-ext { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px 0 }
+.pg-ext + .pg-ext { border-top: 1px solid var(--line) }
+.pg-ext > .pg-switch { margin-top: 3px }
+.pg-ext-face { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink-2) }
+.pg-ext-face img { width: 32px; height: 32px; object-fit: contain }
+.pg-ext-face .pg-ic { width: 28px; height: 28px }
+.pg-ext h3 { margin: 0; font: 550 var(--t-m)/1.4 var(--font); overflow-wrap: anywhere }
+.pg-ext h3 small { font-weight: 400; font-size: var(--t-s); color: var(--ink-2); white-space: nowrap }
+.pg-ext p + h3 { margin-top: 10px }
+.pg-ext-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pg-ext-act { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 2px 0 0 -4px; font-size: var(--t-s) }
+.pg-ext-act .pg-btn { margin: 10px 0 0 4px; font-size: var(--t-m) }
+.pg-ext-more { padding: 6px 0 4px }
+.pg-ext-rights { margin: 6px 0 4px; padding-left: 18px; font-size: var(--t-s); line-height: 1.5; max-width: 66ch }
+.pg-ext-rights li { padding: 2px 0; overflow-wrap: anywhere }
+.pg-ext-rights li::marker { color: var(--ink-3) }
+.pg-dialog .pg-ext-rights { max-height: 40vh; overflow: auto }

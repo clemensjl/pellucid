@@ -543,9 +543,12 @@ dependencies = [
 name = "pellucid"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "flate2",
  "pellucid-ai",
  "pellucid-shield",
  "pellucid-store",
+ "serde",
  "serde_json",
  "ureq",
  "webview2-com",

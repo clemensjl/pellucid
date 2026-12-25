@@ -51,10 +51,10 @@ pub fn check(b: &mut Browser) {
 
 /// Fragt das Profil nach dauerhaft erlaubter Kamera und Mikrofon, dann geht es weiter.
 fn allowed_captures(b: &Browser, then: impl FnOnce(&mut Browser) + 'static) {
-    let Some(ui) = &b.ui else { return };
+    let Some(view) = b.tabs.iter().find_map(|t| t.view.as_ref()) else { return };
     let mut then = Some(then);
     unsafe {
-        let Ok(profile) = ui.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile4>()) else { return };
+        let Ok(profile) = view.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile4>()) else { return };
         _ = profile.GetNonDefaultPermissionSettings(&GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(move |_, list| {
             let mut trusted = HashSet::new();
             if let Some(list) = list {

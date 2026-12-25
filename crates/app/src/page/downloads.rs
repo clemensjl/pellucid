@@ -24,7 +24,7 @@ pub struct Downloads {
     quit_confirmed: bool,
     asking: bool,
     /// Hier ist die Rückfrage von WebView2 offen, siehe `check`.
-    reviewing: Option<ICoreWebView2_9>,
+    pub reviewing: Option<ICoreWebView2_9>,
 }
 
 struct Download {
@@ -116,6 +116,7 @@ impl Downloads {
     }
     fn json(&self) -> Value { self.list.iter().map(Download::json).collect() }
     fn find(&mut self, id: u64) -> Option<&mut Download> { self.list.iter_mut().find(|d| d.id == id) }
+    pub fn running(&self) -> bool { self.list.iter().any(Download::active) }
     pub fn running_in(&self, tab: u32) -> bool {
         self.list.iter().any(|d| d.active() && d.live.as_ref().is_some_and(|l| l.1 == tab))
     }
@@ -299,12 +300,24 @@ pub fn check(b: &mut Browser) {
 
 /// Zeigt die Rückfrage von WebView2 zu einer Datei, die SmartScreen nicht kennt.
 fn review(b: &mut Browser) {
-    // Auf der Startseite gibt es keine Webseite, dann hängt die Rückfrage an der Oberfläche.
-    let Some(view) = b.tab(b.active).and_then(|t| t.view.as_ref()).or(b.ui.as_ref()) else { return };
-    if let Ok(web) = view.web.cast::<ICoreWebView2_9>() {
+    let shown = b.tab(b.active).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
+    let open = |b: &mut Browser, web: ICoreWebView2| if let Ok(web) = web.cast::<ICoreWebView2_9>() {
         b.page.downloads.reviewing = Some(web.clone());
         unsafe { _ = web.OpenDefaultDownloadDialog() };
-    }
+    };
+    if let Some(web) = shown { return open(b, web) }
+    // Auf der Startseite gibt es keine Webseite. Die Rückfrage braucht aber eine sichtbare View im selben Profil.
+    super::helper(b, move |b, web| {
+        let Ok(web) = web else { return };
+        if let Some(h) = &b.page.helper {
+            let mut strip = crate::window::client(b.hwnd);
+            strip.top = (b.top * crate::window::scale(b.hwnd)).round() as i32;
+            strip.bottom = strip.top + 1;
+            h.bounds(strip);
+            h.show(true);
+        }
+        open(b, web);
+    });
 }
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {

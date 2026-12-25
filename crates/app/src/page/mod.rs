@@ -33,6 +33,9 @@ pub struct State {
     frames: HashMap<u32, Vec<(u32, ICoreWebView2Frame2)>>,
     /// Letzter Neuaufbau nach einem Absturz der WebView2-Laufzeit.
     restarted: Option<Instant>,
+    /// Unsichtbare View im Profil der Webseiten, siehe `web`.
+    helper: Option<View>,
+    helper_used: Option<Instant>,
     /// Erst wahr, wenn die gespeicherte Datei gelesen ist. Vorher wird nichts geschrieben.
     loaded: bool,
 }
@@ -200,6 +203,43 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     }
 }
 
+/// Vergisst, was an der bisherigen Laufzeit hing.
+pub fn engine_gone(b: &mut Browser) {
+    let state = &mut b.page;
+    (state.find, state.zoom_set, state.frames) = Default::default();
+    state.permissions = Default::default();
+    state.downloads.engine_gone();
+    state.helper = None;
+    save(b);
+}
+
+/// Gibt eine View im Profil der Webseiten. Die Oberfläche hat ein eigenes, darum springt ohne offene Webseite
+/// kurz eine unsichtbare ein.
+pub fn web(b: &mut Browser, then: impl FnOnce(&mut Browser, Result<ICoreWebView2>) + 'static) {
+    if let Some(web) = b.tabs.iter().find_map(|t| t.view.as_ref()).map(|v| v.web.clone()) { return then(b, Ok(web)) }
+    helper(b, then);
+}
+fn helper(b: &mut Browser, then: impl FnOnce(&mut Browser, Result<ICoreWebView2>) + 'static) {
+    const IDLE: Duration = Duration::from_secs(60);
+    b.page.helper_used = Some(Instant::now());
+    if let Some(web) = b.page.helper.as_ref().map(|v| v.web.clone()) { return then(b, Ok(web)) }
+    let Some(env) = b.env.clone() else { return then(b, Err(windows::core::Error::empty())) };
+    View::create(&env, b.hwnd, false, move |b, view| {
+        let web = view.map(|v| {
+            v.show(false);
+            _ = downloads::watch_bubble(&v.web);
+            color_scheme(b, &v.web);
+            b.page.helper.insert(v).web.clone()
+        });
+        fn idle(b: &mut Browser) {
+            if b.page.downloads.reviewing.is_some() || b.page.helper_used.is_some_and(|t| t.elapsed() < IDLE) { return ui_thread::after(10_000, idle) }
+            b.page.helper = None;
+        }
+        idle(b);
+        then(b, web);
+    });
+}
+
 /// Auch für die Oberfläche: Stirbt ihr Prozess, lädt sie neu, statt schwarz zu bleiben.
 pub fn watch_ui(web: &ICoreWebView2) {
     if let Err(e) = watch_process(UI, web) { eprintln!("Oberfläche: {e}") }
@@ -207,6 +247,11 @@ pub fn watch_ui(web: &ICoreWebView2) {
 }
 pub fn watch_overlay(web: &ICoreWebView2) {
     if let Err(e) = watch_process(OVERLAY, web) { eprintln!("Overlay: {e}") }
+}
+/// Popup einer Erweiterung: Rechtsklick und Farben wie auf Webseiten.
+pub fn watch_popup(b: &Browser, web: &ICoreWebView2) {
+    color_scheme(b, web);
+    if let Err(e) = menu::watch(OVERLAY, web) { eprintln!("Popup: {e}") }
 }
 /// Keine echten Tabs, deren Kennungen beginnen bei 1.
 const UI: u32 = 0;
@@ -221,11 +266,7 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
             match kind {
                 // Trifft alle Views zugleich. Der erste Bericht baut neu auf, die übrigen kommen von alten Views.
                 COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED if tab == UI => ui_thread::later(|b| {
-                    let state = &mut b.page;
-                    (state.find, state.zoom_set, state.frames) = Default::default();
-                    state.permissions = Default::default();
-                    state.downloads.engine_gone();
-                    save(b);
+                    engine_gone(b);
                     // Stürzt sie gleich wieder ab, hilft auch der nächste Versuch nicht.
                     if b.page.restarted.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
                         return b.fatal("Die WebView2-Laufzeit stürzt wiederholt ab.");
@@ -250,7 +291,7 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
 }
 
 /// Webseiten und das Rechtsklick-Menü folgen der Hell/Dunkel-Wahl von Pellucid.
-fn color_scheme(b: &Browser, web: &ICoreWebView2) {
+pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
     let scheme = match b.settings["theme"].as_str() {
         Some("dark") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
         Some("light") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
@@ -262,7 +303,8 @@ fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 }
 
 pub fn settings_changed(b: &Browser) {
-    if let Some(ui) = &b.ui { color_scheme(b, &ui.web) }
+    // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
+    for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
 }
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
@@ -545,9 +587,9 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         b.page.downloads.forget();
         save(b);
     }
-    let Some(ui) = b.ui.as_ref().filter(|_| kinds != 0) else { return done(Ok(())) };
-    unsafe {
-        let profile = ui.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
+    if kinds == 0 { return done(Ok(())) }
+    web(b, move |_, web| unsafe {
+        let profile = web.and_then(|w| w.cast::<ICoreWebView2_13>()).and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
         let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
         // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
         let done = Rc::new(Cell::new(Some(done)));
@@ -559,7 +601,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
             done(Err(e.to_string()));
         }
-    }
+    });
 }
 
 #[cfg(test)]

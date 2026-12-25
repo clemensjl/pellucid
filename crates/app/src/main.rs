@@ -5,6 +5,7 @@ mod assets;
 mod brand;
 mod browser;
 mod data;
+mod extensions;
 mod ipc;
 mod overlay;
 mod page;

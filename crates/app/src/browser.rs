@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, extensions::{self, Extensions}, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -68,6 +68,7 @@ pub struct Browser {
     pub closed: Vec<(String, usize)>,
     pub started: Instant,
     pub page: page::State,
+    pub extensions: Extensions,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -79,6 +80,8 @@ pub struct Browser {
     restore_placement: Option<WINDOWPLACEMENT>,
     /// Neue Tabs, bei denen noch offen ist, ob sie nach vorn kommen.
     undecided: Vec<u32>,
+    /// Hält die abgelöste Laufzeit, bis ihr Prozess geendet hat, siehe `change_engine`.
+    old_engine: Option<ICoreWebView2Environment>,
     /// Die Sitzung wird gleich geschrieben, siehe `save_soon`.
     saving: Cell<bool>,
 }
@@ -88,7 +91,7 @@ pub fn resolve(input: &str, search: &str) -> String {
     let t = input.trim();
     if t.is_empty() { return START.into() }
     let lower = t.to_ascii_lowercase();
-    if ["http://", "https://", "file://", "pellucid:", "about:blank", "view-source:"].iter().any(|p| lower.starts_with(p)) {
+    if ["http://", "https://", "file://", "pellucid:", "about:blank", "view-source:", "chrome-extension://"].iter().any(|p| lower.starts_with(p)) {
         return t.into();
     }
     // Lokale Datei oder Netzlaufwerk, etwa per Doppelklick auf eine .html.
@@ -159,7 +162,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false, full_for_page: false,
-            restore_placement: None, started, dir, page: Default::default(), undecided: vec![], saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true {
@@ -190,6 +193,7 @@ impl Browser {
         unsafe {
             // Eigener Blocker, darum kein zweiter. Edge-Zusätze braucht hier niemand.
             options.set_enable_tracking_prevention(false);
+            options.set_are_browser_extensions_enabled(self.extensions.engine);
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=user-gesture-required".into());
         }
         let options: ICoreWebView2EnvironmentOptions = options.into();
@@ -230,6 +234,7 @@ impl Browser {
                 if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
                 b.watch_keys(&view);
                 page::watch_ui(&view.web);
+                page::color_scheme(b, &view.web);
                 b.ui = Some(view);
                 b.arrange();
             }
@@ -238,10 +243,30 @@ impl Browser {
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
         self.wake(self.active);
+        extensions::engine_ready(self);
     }
 
     /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
     pub fn restart_engine(&mut self) {
+        self.drop_engine();
+        if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
+    }
+    /// Startet die Laufzeit mit anderen Einstellungen neu. Dafür muss ihr alter Prozess erst ganz weg sein.
+    pub fn change_engine(&mut self) {
+        let Some(env) = self.env.clone() else { return };
+        let again = |b: &mut Browser| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.fatal(&e.to_string()) };
+        let mut token = 0;
+        if let Ok(env) = env.cast::<ICoreWebView2Environment5>() {
+            let gone = BrowserProcessExitedEventHandler::create(Box::new(move |_, _| { ui_thread::later(again); Ok(()) }));
+            unsafe { _ = env.add_BrowserProcessExited(&gone, &mut token) };
+        }
+        page::engine_gone(self);
+        self.drop_engine();
+        self.old_engine = Some(env);
+        ui_thread::after(10_000, again);
+    }
+    fn drop_engine(&mut self) {
+        extensions::engine_gone(self);
         self.overlay.hide();
         self.page_fullscreen(false);
         self.env = None;
@@ -251,7 +276,6 @@ impl Browser {
             t.view = None;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
-        if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
     }
 
     // ---- Nachrichten an die Oberfläche
@@ -335,6 +359,7 @@ impl Browser {
 
     pub fn select(&mut self, id: u32) {
         if self.tab(id).is_none() { return }
+        extensions::close_popup(self);
         let before = std::mem::replace(&mut self.active, id);
         for i in [before, id] {
             if let Some(t) = self.tab_mut(i) { t.last_used = Instant::now() }
@@ -434,6 +459,7 @@ impl Browser {
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
         self.watch_keys(&view);
         page::attach(self, id, &view);
+        extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
         view.show(false);
         if let Some(t) = self.tab_mut(id) { t.view = Some(view) }
@@ -514,8 +540,12 @@ impl Browser {
                 args.SetHandled(true)?;
                 let mut by_user = BOOL(0);
                 args.IsUserInitiated(&mut by_user)?;
+                let url = text(|p| args.Uri(p));
+                if extensions::is_worker(&url) {
+                    ui_thread::later(move |b| _ = extensions::from_worker(b, &url));
+                    return Ok(());
+                }
                 if !by_user.as_bool() {
-                    let url = text(|p| args.Uri(p));
                     ui_thread::later(move |b| b.emit("popup.blocked", json!({"tab": id, "url": url})));
                     return Ok(());
                 }
@@ -533,6 +563,12 @@ impl Browser {
         let Some(env) = self.env.clone() else { unsafe { _ = deferral.Complete() }; return };
         let url = text(|p| unsafe { args.Uri(p) });
         let scheme = url.split(':').next().unwrap_or_default().to_ascii_lowercase();
+        if scheme == "chrome-extension" {
+            // Nur eine Erweiterung selbst darf ihre Seiten öffnen, keine Webseite.
+            if extensions::same_owner(self.tab(opener).map_or("", |t| &t.url), &url) { self.open(&url, Some(opener), quiet); }
+            unsafe { _ = deferral.Complete() };
+            return;
+        }
         if !matches!(scheme.as_str(), "" | "http" | "https" | "about" | "blob" | "data" | "file" | "javascript") {
             // mailto: und Ähnliches startet ein Programm, dafür braucht es keinen leeren Tab.
             // Interne Seiten darf eine Website gar nicht öffnen.
@@ -637,12 +673,14 @@ impl Browser {
     }
 
     pub fn window_changed(&mut self) {
+        extensions::close_popup(self);
         self.overlay.hide();
         self.arrange();
         self.emit("win", self.win_state());
         self.save_soon();
     }
     pub fn window_moved(&mut self) {
+        extensions::close_popup(self);
         self.overlay.hide();
         self.save_soon();
         let views = self.ui.iter().chain(self.tab(self.active).and_then(|t| t.view.as_ref()));
@@ -743,6 +781,7 @@ impl Browser {
         if !page::may_quit(self) { return }
         self.store.save_session(&self.session());
         self.tabs.clear();
+        extensions::engine_gone(self);
         self.ui = None;
         self.overlay = Overlay::default();
         unsafe { _ = DestroyWindow(self.hwnd) };
@@ -796,6 +835,7 @@ impl Browser {
     }
 
     fn shortcut(&mut self, name: &'static str) {
+        extensions::close_popup(self);
         self.overlay.hide();
         let i = self.index(self.active).unwrap_or(0);
         let n = self.tabs.len();
@@ -857,7 +897,7 @@ impl Browser {
                 return reply.send(Ok(json!({
                     "brand": brand::NAME, "version": brand::VERSION, "language": language(), "settings": self.settings,
                     "tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active,
-                    "win": self.win_state(), "blocked_total": self.store.blocked_total(),
+                    "win": self.win_state(), "extensions": extensions::json(self), "blocked_total": self.store.blocked_total(),
                 })));
             }
             // Oberfläche hat ihr erstes Bild gezeichnet.

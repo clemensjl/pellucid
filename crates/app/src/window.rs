@@ -307,7 +307,10 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
                 let outside = HWND(lp.0 as _) != owner;
                 if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
-                ui_thread::later(move |b| if outside { b.window_active(false) } else { b.overlay.hide() });
+                ui_thread::later(move |b| {
+                    if outside { b.window_active(false) } else { b.overlay.hide() }
+                    crate::extensions::popup_left(b, hwnd);
+                });
                 LRESULT(0)
             }
             WM_ACTIVATE => {

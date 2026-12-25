@@ -5,6 +5,7 @@ const paths = {
   reload: '<path d="M15.6 10a5.6 5.6 0 1 1-1.7-4"/><path d="M14.4 2.9v3.4H11"/>',
   stop: '<path d="m5.4 5.4 9.2 9.2M14.6 5.4l-9.2 9.2"/>',
   close: '<path d="m6.4 6.4 7.2 7.2M13.6 6.4l-7.2 7.2"/>',
+  puzzle: '<path d="M4.2 8.3V6.8c0-.9.7-1.600 1.600-1.600h1.900a2 2 0 1 1 4 0h1.900c.9 0 1.600.7 1.600 1.600v1.900a2 2 0 1 1 0 4v1.900c0 .9-.7 1.600-1.600 1.600H5.800c-.9 0-1.600-.7-1.600-1.600v-2.300a2 2 0 1 0 0-4z"/>',
   plus: '<path d="M10 4.6v10.8M4.6 10h10.8"/>',
   minus: '<path d="M4.6 10h10.8"/>',
   up: '<path d="M5 12.2 10 7.4l5 4.8"/>',
@@ -72,8 +73,9 @@ export const engine = (name) => make(`engine-${name}`, engines[name] ?? engines.
 
 /** Bild der Website, ersatzweise der erste Buchstabe ihrer Adresse. */
 export function siteIcon(src, url) {
-  if (/^pellucid:/.test(url)) return icon({ settings: 'settings', history: 'history', bookmarks: 'bookmarks', downloads: 'download' }[url.slice(9)] ?? 'start');
+  if (/^pellucid:/.test(url)) return icon({ settings: 'settings', history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle' }[url.slice(9)] ?? 'start');
   const letter = () => {
+    if (/^chrome-extension:/.test(url)) return icon('puzzle');
     const s = document.createElement('span');
     s.className = 'letter';
     s.textContent = [...hostOf(url)][0]?.toUpperCase() ?? '';

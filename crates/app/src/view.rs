@@ -30,6 +30,18 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
     take_pwstr(out)
 }
 
+/// Oberfläche und Overlay leben in einem eigenen Profil: Erweiterungen gelten je Profil und sehen sie so nie.
+fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
+    unsafe {
+        if !ui { return env.CreateCoreWebView2Controller(host, handler) }
+        let env: ICoreWebView2Environment10 = env.cast()?;
+        let options = env.CreateCoreWebView2ControllerOptions()?;
+        options.SetProfileName(UI_PROFILE)?;
+        env.CreateCoreWebView2ControllerWithOptions(host, &options, handler)
+    }
+}
+const UI_PROFILE: PCWSTR = windows::core::w!("ui");
+
 impl View {
     /// `transparent` für Oberfläche und Overlay, damit das Fensterglas durchscheint.
     /// `done` kommt genau einmal, auch wenn schon der Aufruf scheitert.
@@ -61,7 +73,7 @@ impl View {
             }
             Ok(())
         }));
-        if let Err(e) = unsafe { env.CreateCoreWebView2Controller(host, &handler) } {
+        if let Err(e) = controller(env, host, transparent, &handler) {
             eprintln!("WebView konnte nicht angelegt werden: {e}");
             unsafe { _ = DestroyWindow(host) };
             if let Some(done) = failed.take() { ui_thread::later(move |b| done(b, Err(e))) }

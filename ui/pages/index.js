@@ -7,6 +7,7 @@ const pages = {
   settings: () => import('./settings.js'),
   history: () => import('./history.js'),
   bookmarks: () => import('./bookmarks.js'),
+  extensions: () => import('./extensions.js'),
   downloads: () => import('./downloads.js'),
 };
 

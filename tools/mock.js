@@ -1,4 +1,4 @@
-// Stellt die App für die Vorschau nach. ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long
+// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long
 // Das Overlay liegt als Rahmen über der Seite und spricht über das Elternfenster.
 (() => {
   if (parent !== window && parent.mock) {
@@ -23,8 +23,22 @@
   if (q.has('long')) s.tabs.sort((a, b) => b.pinned - a.pinned);
   const tabs = () => emit('tabs', { tabs: s.tabs, active: s.active });
   const win = { maximized: false, fullscreen: false, page_fullscreen: false, dark: s.settings.theme === 'dark' || (s.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches), buttons: { w: 138, h: 31 } };
+  const square = (color) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="${color}"/></svg>`)}`;
+  const extension = (id, name, color, more = {}) => ({ id: id.repeat(32), name, description: 'Beschreibung aus dem Store', version: '7.14.7', source: 'chrome', origin: '', on: true, pinned: true, action: true, options: true, icon: square(color), rights: { all: true, sites: [], can: ['tabs', 'cookies', 'notifications', 'webRequest'], technical: ['storage'] }, waiting: null, ...more });
+  s.extensions = { news: null, list: q.has('ext') ? [
+    extension('a', 'NordPass® Password Manager & Digital Vault', '#00bdb2', q.get('ext') === 'wait' ? { waiting: { version: '8.0.0', more: { all: false, sites: [], can: ['nativeMessaging', 'history'], technical: [] } } } : {}),
+    extension('b', 'uBlock Origin Lite', '#800', { version: '2026.12.20.1', rights: { all: true, sites: [], can: ['declarativeNetRequest'], technical: ['scripting'] } }),
+    extension('c', 'Dark Reader', '#223', { on: false }),
+    extension('d', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#a60', { icon: '', source: 'folder', origin: 'C:\\Users\\jemand\\Documents\\Projekte\\sehr-langer-ordnername\\meine-erweiterung', pinned: false, action: false, options: false, rights: { all: false, sites: ['orf.at', 'derstandard.at', 'willhaben.at', 'github.com', 'jele.at'], can: ['seltsamesRecht'], technical: [] } }),
+  ] : [] };
+  const ext = (id, change) => { const e = s.extensions.list.find((e) => e.id === id); if (e) Object.assign(e, change); emit('ext', structuredClone(s.extensions)); };
+  const later = (value, ms) => new Promise((r) => setTimeout(r, ms, value));
   const handlers = {
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.1.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, win, blocked_total: 18423 }),
+    'ext.list': () => structuredClone(s.extensions), 'ext.on': (a) => ext(a.id, { on: a.on }), 'ext.pin': (a) => ext(a.id, { pinned: a.on }),
+    'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
+    'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
+    'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.1.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
     'tab.select': (a) => { s.active = a.id; tabs(); },
     'tab.pin': (a) => { const t = s.tabs.find((t) => t.id === a.id); t.pinned = a.on; s.tabs.sort((x, y) => y.pinned - x.pinned); tabs(); },
@@ -80,7 +94,8 @@
   const overlay = { listeners: [], wanted: false, send: (event, data) => overlay.listeners.forEach((f) => f({ data: { event, data } })) };
   const receive = ({ id, cmd, args }, from) => {
     window.mock.calls.push({ cmd, args });
-    setTimeout(() => { const r = handlers[cmd]?.(args) ?? null; (from ? overlay.listeners : listeners).forEach((f) => f({ data: { id, ok: r } })); }, cmd === 'suggest.search' ? 90 + Math.random() * 160 : 15);
+    const answer = (data) => (from ? overlay.listeners : listeners).forEach((f) => f({ data: { id, ...data } }));
+    setTimeout(() => Promise.resolve(handlers[cmd]?.(args)).then((r) => answer({ ok: r ?? null }), (e) => answer({ err: e.message })), cmd === 'suggest.search' ? 90 + Math.random() * 160 : 15);
   };
   addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.background = win.dark ? '#1b1e22' : '#e4e8ec';
