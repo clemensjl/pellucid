@@ -97,6 +97,8 @@ pub struct Found {
     bookmarks: HashMap<String, (String, String, i64)>,
     /// Adresse → (Titel, Besuche, letzter Besuch in ms)
     history: HashMap<String, (String, i64, i64)>,
+    /// Eine vorhandene Datei ließ sich nicht lesen.
+    pub failed: Option<String>,
 }
 
 impl Found {
@@ -125,7 +127,6 @@ pub fn read(dirs: &ImportDirs, id: &str) -> Result<Found> {
         return Err("Keine Daten dieses Browsers gefunden".into());
     }
     let mut found = Found::default();
-    let mut failed = None;
     let mut read_any = false;
     for profile in profiles {
         let results = if id == "firefox" {
@@ -139,11 +140,11 @@ pub fn read(dirs: &ImportDirs, id: &str) -> Result<Found> {
         for result in results {
             match result {
                 Ok(did) => read_any |= did,
-                Err(e) => failed = Some(e),
+                Err(e) => found.failed = Some(e),
             }
         }
     }
-    match failed {
+    match &found.failed {
         Some(e) if !read_any => Err(format!(
             "Import nicht möglich, schließe den Browser und versuche es noch einmal ({e})"
         )),

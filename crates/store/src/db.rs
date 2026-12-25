@@ -14,7 +14,9 @@ const DATA: &str = "
 ";
 
 pub fn open_state(path: &Path) -> Connection {
-    open(path, STATE, Duration::from_millis(200))
+    // Großzügig: gewartet wird nur, wenn gerade ein zweiter Prozess schließt, und ohne die
+    // Datei gäbe es nur Vorgaben, die nicht gespeichert werden.
+    open(path, STATE, Duration::from_secs(2))
 }
 
 pub fn open_data(path: &Path) -> Connection {

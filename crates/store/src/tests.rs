@@ -14,7 +14,13 @@ impl Dir {
 }
 impl Drop for Dir {
     fn drop(&mut self) {
-        _ = std::fs::remove_dir_all(&self.0);
+        // Die Hintergrund-Threads schließen ihre Dateien erst kurz nach dem Drop des Speichers.
+        for _ in 0..50 {
+            if std::fs::remove_dir_all(&self.0).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 fn open(dir: &Dir) -> Store {
@@ -266,6 +272,15 @@ fn import_chromium_and_firefox() {
     assert_eq!(history[0]["url"], "https://zweites.example/");
     assert_eq!(history[1]["time"], 1_700_000_000_000_i64);
     assert_eq!(store.suggest("zwei", 8)[0].fill, "zweites.example");
+    // Ein unlesbarer Teil wird gemeldet, der Rest trotzdem übernommen.
+    std::fs::write(chrome.join("Default/History"), "keine Datenbank").unwrap();
+    let partly = store
+        .command("import.run", &json!({"id": "chrome"}))
+        .unwrap_err();
+    assert!(
+        partly.starts_with("Nur teilweise importiert (2 Lesezeichen, 1 "),
+        "{partly}"
+    );
 }
 
 /// `cargo test -p pellucid-store --release -- --ignored --nocapture`

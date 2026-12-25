@@ -294,7 +294,7 @@ impl Store {
                 let db = self.db();
                 db.execute("DELETE FROM history WHERE id=?1", [id])
                     .map_err(err)?;
-                self.reload(&db)?;
+                self.after_delete(&db)?;
                 Ok(Value::Null)
             }
             "history.clear" => {
@@ -369,6 +369,14 @@ impl Store {
                 let mut db = self.db();
                 let counts = import::write(&mut db, &found).map_err(err)?;
                 self.reload(&db)?;
+                if let Some(e) = found.failed {
+                    // Das Gelesene bleibt; ein zweiter Lauf ergänzt den Rest ohne Dubletten.
+                    return Err(format!(
+                        "Nur teilweise importiert ({} Lesezeichen, {} Verlaufseinträge). \
+                         Schließe den Browser und versuche es noch einmal. ({e})",
+                        counts.0, counts.1
+                    ));
+                }
                 Ok(json!({ "bookmarks": counts.0, "history": counts.1 }))
             }
             _ => Err(format!("Unbekannter Befehl: {cmd}")),
@@ -379,9 +387,12 @@ impl Store {
         let db = self.db();
         db.execute("DELETE FROM history WHERE last>=?1", [since])
             .map_err(err)?;
-        // Gelöschtes soll auch nicht im Protokoll der Datenbank liegen bleiben.
+        self.after_delete(&db)
+    }
+    /// Gelöschtes soll auch nicht im Protokoll der Datenbank liegen bleiben.
+    fn after_delete(&self, db: &Connection) -> Result<()> {
         _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        self.reload(&db)
+        self.reload(db)
     }
 }
 
