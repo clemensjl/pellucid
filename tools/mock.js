@@ -1,0 +1,56 @@
+// Stellt die App für die Vorschau nach. ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many
+(() => {
+  const q = new URLSearchParams(location.search);
+  const listeners = [];
+  const emit = (event, data) => listeners.forEach((f) => f({ data: { event, data } }));
+  const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: true, blocked: 12, asleep: false, ...more });
+  const s = {
+    tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
+    active: 1,
+    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, ai: { provider: 'claude_code', model: '', base_url: '', commands: [] } },
+  };
+  if (q.has('many')) for (let i = 4; i < 34; i++) s.tabs.push(tab(i, `https://beispiel${i}.at/`, `Beispielseite Nummer ${i}`));
+  if (q.has('tab')) { s.tabs[0] = tab(1, q.get('tab'), q.get('tab')); }
+  const tabs = () => emit('tabs', { tabs: s.tabs, active: s.active });
+  const win = { maximized: false, fullscreen: false, page_fullscreen: false, dark: s.settings.theme === 'dark' || (s.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches), buttons: { w: 138, h: 31 } };
+  const handlers = {
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.1.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, win, blocked_total: 18423 }),
+    'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
+    'tab.select': (a) => { s.active = a.id; tabs(); },
+    'tab.close': (a) => { s.tabs = s.tabs.filter((t) => t.id !== a.id); if (s.active === a.id) s.active = s.tabs[0]?.id; tabs(); },
+    'tab.move': (a) => { const i = s.tabs.findIndex((t) => t.id === a.id); const [t] = s.tabs.splice(i, 1); s.tabs.splice(a.index, 0, t); tabs(); },
+    'nav.go': (a) => { Object.assign(s.tabs.find((t) => t.id === (a.id ?? s.active)), { url: a.text, title: a.text }); tabs(); },
+    'settings.set': (a) => { s.settings = { ...s.settings, [a.key]: a.value }; emit('settings', s.settings); return s.settings; },
+    'suggest.query': (a) => a.text ? [{ kind: 'site', title: 'YouTube', url: 'https://www.youtube.com/', fill: 'youtube.com' }, { kind: 'history', title: 'Glas – Wikipedia', url: 'https://de.wikipedia.org/wiki/Glas', fill: 'de.wikipedia.org/wiki/Glas' }, { kind: 'search', title: `${a.text} wetter`, url: '', fill: '' }] : [],
+    'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
+    'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
+    'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
+    'import.sources': () => [{ id: 'chrome', name: 'Google Chrome' }, { id: 'comet', name: 'Comet' }], 'import.run': () => ({ bookmarks: 214, history: 5120 }),
+    'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }],
+    'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
+    'ai.providers': () => [
+      { id: 'claude_code', name: 'Claude Code', needs: 'login', state: 'ready', detail: '' }, { id: 'codex', name: 'Codex', needs: 'login', state: 'signed_out', detail: '' },
+      { id: 'anthropic', name: 'Anthropic', needs: 'key', state: 'no_key', detail: '' }, { id: 'openai', name: 'OpenAI', needs: 'key', state: 'no_key', detail: '' }, { id: 'openrouter', name: 'OpenRouter', needs: 'key', state: 'no_key', detail: '' },
+      { id: 'ollama', name: 'Ollama', needs: 'none', state: 'offline', detail: '' }, { id: 'lmstudio', name: 'LM Studio', needs: 'none', state: 'missing', detail: '' }, { id: 'compatible', name: 'Eigener Server', needs: 'key', state: 'no_key', detail: '' }],
+    'ai.models': () => [{ id: 'claude-opus-5-6', name: 'Claude Opus 5.6' }, { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' }], 'ai.test': () => ({ ok: true }),
+    'ai.send': (a) => {
+      const c = a.chat; let n = 0;
+      emit('ai.step', { chat: c, id: 's1', label: 'Liest „Glas – Wikipedia“', state: 'running' });
+      setTimeout(() => emit('ai.step', { chat: c, id: 's1', label: 'Liest „Glas – Wikipedia“', state: 'done' }), 500);
+      const answer = 'Glas ist ein **amorpher Feststoff**. [[tab:2|Glas ist ein Sammelbegriff für eine Gruppe amorpher Feststoffe]]\n\n- Quarzsand bildet das Netzwerk\n- Soda senkt den Schmelzpunkt\n';
+      const words = answer.split(/(?<= )/);
+      const step = () => { if (n < words.length) { emit('ai.text', { chat: c, text: words[n++] }); setTimeout(step, 25); } else if (a.act) { emit('ai.ask', { chat: c, request: 'r1', kind: 'action', host: 'shop.example', action: 'click', element: 'Jetzt kaufen', text: '' }); } else emit('ai.done', { chat: c }); };
+      setTimeout(step, 700);
+    },
+    'ai.answer': () => { setTimeout(() => emit('ai.done', { chat: 'main' }), 400); },
+  };
+  window.mock = { emit, state: s, calls: [] };
+  window.chrome ??= {};
+  window.chrome.webview = {
+    addEventListener: (_, f) => listeners.push(f),
+    postMessage: ({ id, cmd, args }) => {
+      window.mock.calls.push({ cmd, args });
+      setTimeout(() => { const r = handlers[cmd]?.(args) ?? null; listeners.forEach((f) => f({ data: { id, ok: r } })); }, 15);
+    },
+  };
+})();

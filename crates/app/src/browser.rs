@@ -1,0 +1,785 @@
+//! Der ganze Browser-Zustand: Fenster, Tabs, Anordnung.
+use pellucid_shield::{Kind, Shield};
+use pellucid_store::Store;
+use serde_json::{Value, json};
+use std::{path::PathBuf, sync::Arc, time::Instant};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::{
+        Foundation::{HWND, RECT},
+        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+    core::{BOOL, Interface, PCWSTR, Result},
+};
+
+use crate::{background, brand, ipc::Reply, overlay::Overlay, page, ui_thread, view::{View, text}, wide, window};
+
+/// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
+pub const START: &str = "pellucid:start";
+
+pub struct Tab {
+    pub id: u32,
+    pub url: String,
+    pub title: String,
+    pub favicon: String,
+    pub color: String,
+    pub loading: bool,
+    pub pinned: bool,
+    pub audible: bool,
+    pub muted: bool,
+    pub back: bool,
+    pub forward: bool,
+    pub secure: bool,
+    pub blocked: u32,
+    pub opener: Option<u32>,
+    pub view: Option<View>,
+    pub last_used: Instant,
+}
+
+impl Tab {
+    pub fn internal(&self) -> bool { self.url.starts_with("pellucid:") }
+    pub fn json(&self) -> Value {
+        json!({
+            "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
+            "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
+            "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
+            "asleep": self.view.is_none() && !self.internal(),
+        })
+    }
+}
+
+pub struct Browser {
+    pub hwnd: HWND,
+    pub dir: PathBuf,
+    pub env: Option<ICoreWebView2Environment>,
+    pub ui: Option<View>,
+    pub overlay: Overlay,
+    pub store: Arc<Store>,
+    pub shield: Arc<Shield>,
+    pub settings: Value,
+    pub tabs: Vec<Tab>,
+    pub active: u32,
+    pub closed: Vec<(String, usize)>,
+    pub started: Instant,
+    timing: bool,
+    next_id: u32,
+    /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
+    top: f64,
+    right: f64,
+    full_page: bool,
+    restore_placement: Option<WINDOWPLACEMENT>,
+}
+
+/// Adresse oder Suche? Gibt immer eine ladbare Adresse zurück.
+pub fn resolve(input: &str, search: &str) -> String {
+    let t = input.trim();
+    if t.is_empty() { return START.into() }
+    let lower = t.to_ascii_lowercase();
+    if ["http://", "https://", "file://", "pellucid:", "about:blank", "view-source:"].iter().any(|p| lower.starts_with(p)) {
+        return t.into();
+    }
+    let host = t.split(['/', '?', '#']).next().unwrap_or_default();
+    let (name, port) = host.rsplit_once(':').map_or((host, None), |(n, p)| (n, Some(p)));
+    let port_ok = port.is_none_or(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()));
+    let is_ip = name.parse::<std::net::Ipv4Addr>().is_ok();
+    let tld_ok = name.rsplit_once('.').is_some_and(|(n, tld)| {
+        !n.is_empty() && !n.ends_with('.') && tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic)
+    });
+    let local = name.eq_ignore_ascii_case("localhost");
+    if !t.contains(char::is_whitespace) && !host.contains('@') && port_ok && (is_ip || tld_ok || local) {
+        return format!("{}://{t}", if is_ip || local { "http" } else { "https" });
+    }
+    let mut q = String::new();
+    for byte in t.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(byte as char),
+            b' ' => q.push('+'),
+            _ => q.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    let base = match search {
+        "duckduckgo" => "https://duckduckgo.com/?q=",
+        "bing" => "https://www.bing.com/search?q=",
+        "brave" => "https://search.brave.com/search?q=",
+        "ecosia" => "https://www.ecosia.org/search?q=",
+        "startpage" => "https://www.startpage.com/do/search?q=",
+        _ => "https://www.google.com/search?q=",
+    };
+    format!("{base}{q}")
+}
+
+impl Browser {
+    pub fn start(dir: PathBuf, urls: Vec<String>, started: Instant) -> Result<()> {
+        _ = std::fs::create_dir_all(&dir);
+        let store = Arc::new(Store::open(&dir).expect("Datenordner nicht beschreibbar"));
+        let shield = Arc::new(Shield::open(&dir));
+        let session = store.session();
+        let place = &session["window"];
+        let num = |k: &str| place[k].as_i64().map(|v| v as i32);
+        let rect = match (num("x"), num("y"), num("w"), num("h")) {
+            (Some(x), Some(y), Some(w), Some(h)) if w > 200 && h > 200 => Some(RECT { left: x, top: y, right: x + w, bottom: y + h }),
+            _ => None,
+        };
+        let hwnd = window::create_main(rect)?;
+        ui_thread::set_target(hwnd);
+        unsafe { _ = ShowWindow(hwnd, if place["maximized"] == true { SW_SHOWMAXIMIZED } else { SW_SHOW }) };
+
+        let mut b = Browser {
+            hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
+            tabs: vec![], active: 0, closed: vec![], next_id: 1, top: 84.0, right: 0.0, full_page: false,
+            restore_placement: None, started, dir,
+            timing: std::env::args().any(|a| a == "--timing"),
+        };
+        if b.settings["restore"] == true {
+            for t in session["tabs"].as_array().into_iter().flatten() {
+                let id = b.add_tab(t["url"].as_str().unwrap_or(START), None);
+                let tab = b.tab_mut(id).unwrap();
+                tab.title = t["title"].as_str().unwrap_or_default().into();
+                tab.favicon = t["favicon"].as_str().unwrap_or_default().into();
+                tab.pinned = t["pinned"] == true;
+            }
+            let i = session["active"].as_u64().unwrap_or(0) as usize;
+            b.active = b.tabs.get(i).or(b.tabs.last()).map_or(0, |t| t.id);
+        }
+        for url in &urls { b.active = b.add_tab(&resolve(url, ""), None) }
+        if b.tabs.is_empty() { b.active = b.add_tab(START, None) }
+
+        let shield = b.shield.clone();
+        background(move || shield.load());
+        b.mark("Fenster sichtbar");
+        b.create_environment()?;
+        b.mark("Laufzeit angefordert");
+        ui_thread::install(b);
+        Ok(())
+    }
+
+    fn create_environment(&self) -> Result<()> {
+        let options = CoreWebView2EnvironmentOptions::default();
+        unsafe {
+            // Eigener Blocker, darum kein zweiter. Edge-Zusätze braucht hier niemand.
+            options.set_enable_tracking_prevention(false);
+            options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=user-gesture-required".into());
+        }
+        let options: ICoreWebView2EnvironmentOptions = options.into();
+        let data = wide(&self.dir.join("web").to_string_lossy());
+        let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {
+            ui_thread::later(move |b| match (hr, env) {
+                (Ok(()), Some(env)) => b.environment_ready(env),
+                (hr, _) => b.fatal(&format!("Die WebView2-Laufzeit konnte nicht starten. {hr:?}")),
+            });
+            Ok(())
+        }));
+        unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), PCWSTR(data.as_ptr()), &options, &handler) }
+    }
+
+    /// Mit `--timing`: hält fest, wann welcher Startabschnitt fertig war.
+    fn mark(&self, step: &str) {
+        if !self.timing { return }
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("start.log")) {
+            _ = writeln!(f, "{:>5} ms  {step}", self.started.elapsed().as_millis());
+        }
+    }
+
+    fn fatal(&self, message: &str) {
+        let (m, t) = (wide(message), wide(brand::NAME));
+        unsafe {
+            MessageBoxW(Some(self.hwnd), PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_ICONERROR);
+            _ = DestroyWindow(self.hwnd);
+        }
+    }
+
+    fn environment_ready(&mut self, env: ICoreWebView2Environment) {
+        self.mark("Laufzeit bereit");
+        let env2 = env.clone();
+        View::create(&env, self.hwnd, true, move |b, view| match view {
+            Ok(view) => {
+                b.mark("Oberfläche angelegt");
+                if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
+                b.watch_keys(&view);
+                b.ui = Some(view);
+                b.arrange();
+            }
+            Err(e) => b.fatal(&e.to_string()),
+        });
+        self.env = Some(env);
+        // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
+        self.wake(self.active);
+    }
+
+    // ---- Nachrichten an die Oberfläche
+
+    pub fn send_ui(&self, json: &str) {
+        if let Some(ui) = &self.ui { ui.send(json) }
+    }
+    pub fn emit(&self, event: &str, data: Value) {
+        self.send_ui(&json!({"event": event, "data": data}).to_string());
+    }
+    fn emit_tabs(&self) {
+        self.emit("tabs", json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active}));
+    }
+    pub fn emit_tab(&self, id: u32) {
+        if let Some(t) = self.tab(id) { self.emit("tab", t.json()) }
+    }
+    fn win_state(&self) -> Value {
+        json!({"maximized": unsafe { IsZoomed(self.hwnd) }.as_bool(), "fullscreen": self.restore_placement.is_some(),
+               "page_fullscreen": self.full_page, "buttons": self.button_size(), "dark": self.dark()})
+    }
+    /// Platz, den die Oberfläche oben rechts freihält, in CSS-Pixeln.
+    fn button_size(&self) -> Value {
+        if self.restore_placement.is_some() { return json!({"w": 0, "h": 0}) }
+        let (r, s) = (window::caption_buttons(self.hwnd), window::scale(self.hwnd));
+        json!({"w": (r.right - r.left) as f64 / s, "h": r.bottom as f64 / s})
+    }
+    pub fn dark(&self) -> bool {
+        match self.settings["theme"].as_str() { Some("dark") => true, Some("light") => false, _ => window::dark_mode() }
+    }
+
+    // ---- Tabs
+
+    pub fn tab(&self, id: u32) -> Option<&Tab> { self.tabs.iter().find(|t| t.id == id) }
+    pub fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> { self.tabs.iter_mut().find(|t| t.id == id) }
+    fn index(&self, id: u32) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
+
+    /// Neben den Tab, aus dem er kommt, sonst ans Ende.
+    fn add_tab(&mut self, url: &str, opener: Option<u32>) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let at = opener.and_then(|o| self.index(o)).map_or(self.tabs.len(), |i| {
+            i + 1 + self.tabs[i + 1..].iter().take_while(|t| t.opener == opener).count()
+        });
+        self.tabs.insert(at, Tab {
+            id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
+            pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
+            opener, view: None, last_used: Instant::now(),
+        });
+        id
+    }
+
+    pub fn open(&mut self, url: &str, opener: Option<u32>, background: bool) -> u32 {
+        let id = self.add_tab(url, opener);
+        if background { self.wake(id); self.emit_tabs() } else { self.select(id) }
+        id
+    }
+
+    pub fn open_from_outside(&mut self, url: &str) {
+        if !url.is_empty() { self.open(&resolve(url, ""), None, false); }
+        unsafe {
+            if IsIconic(self.hwnd).as_bool() { _ = ShowWindow(self.hwnd, SW_RESTORE) }
+            _ = SetForegroundWindow(self.hwnd);
+        }
+    }
+
+    pub fn select(&mut self, id: u32) {
+        if self.tab(id).is_none() { return }
+        let before = std::mem::replace(&mut self.active, id);
+        for i in [before, id] {
+            if let Some(t) = self.tab_mut(i) { t.last_used = Instant::now() }
+        }
+        self.overlay.hide();
+        self.wake(id);
+        self.arrange();
+        if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
+        self.emit_tabs();
+        if self.tab(id).is_some_and(Tab::internal) { self.focus_address() } else { self.focus_page() }
+    }
+
+    pub fn close(&mut self, id: u32) {
+        let Some(i) = self.index(id) else { return };
+        let gone = self.tabs.remove(i);
+        if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
+        drop(gone.view);
+        if self.tabs.is_empty() {
+            return self.quit();
+        }
+        if self.active == id {
+            // Wie in Chrome: zurück zum Ausgangs-Tab, sonst zum Nachbarn.
+            let next = gone.opener.filter(|o| self.tab(*o).is_some()).unwrap_or_else(|| self.tabs[i.min(self.tabs.len() - 1)].id);
+            self.select(next);
+        } else {
+            self.emit_tabs();
+        }
+    }
+
+    pub fn go(&mut self, id: u32, url: &str) {
+        let Some(tab) = self.tab_mut(id) else { return };
+        tab.url = url.into();
+        if url.starts_with("pellucid:") {
+            tab.view = None;
+            (tab.title, tab.favicon, tab.color) = Default::default();
+            (tab.loading, tab.back, tab.forward) = (false, false, false);
+            self.arrange();
+        } else if let Some(v) = &tab.view {
+            v.navigate(url);
+            v.focus();
+        } else {
+            self.wake(id);
+        }
+        self.emit_tab(id);
+    }
+
+    /// Legt die WebView eines Tabs an, falls er noch keine hat.
+    pub fn wake(&mut self, id: u32) {
+        let Some(env) = self.env.clone() else { return };
+        let hwnd = self.hwnd;
+        let Some(tab) = self.tab_mut(id) else { return };
+        if tab.internal() || tab.view.is_some() || tab.loading { return }
+        tab.loading = true;
+        View::create(&env, hwnd, false, move |b, view| {
+            let Ok(view) = view else { return };
+            let Some(url) = b.tab(id).map(|t| t.url.clone()) else { return };
+            b.adopt(id, view);
+            if let Some(v) = b.tab(id).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
+            if b.active == id { b.arrange(); b.focus_page() }
+        });
+    }
+
+    /// Verdrahtet eine frische View mit ihrem Tab.
+    fn adopt(&mut self, id: u32, view: View) {
+        self.mark("Webseiten-View angelegt");
+        if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
+        self.watch_keys(&view);
+        page::attach(self, id, &view);
+        view.show(false);
+        if let Some(t) = self.tab_mut(id) { t.view = Some(view) }
+    }
+
+    fn watch(&self, id: u32, view: &View) -> Result<()> {
+        let web = &view.web;
+        let mut token = 0;
+        unsafe {
+            let s = web.Settings()?;
+            s.SetIsStatusBarEnabled(false)?;
+            if let Ok(s) = s.cast::<ICoreWebView2Settings4>() {
+                s.SetIsPasswordAutosaveEnabled(true)?;
+                s.SetIsGeneralAutofillEnabled(true)?;
+            }
+            web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |web, _| {
+                if let Some(web) = web {
+                    let url = text(|p| web.Source(p));
+                    ui_thread::later(move |b| b.navigated(id, url));
+                }
+                Ok(())
+            })), &mut token)?;
+            web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                ui_thread::later(move |b| b.patch(id, |t| { t.loading = true; t.blocked = 0 }));
+                Ok(())
+            })), &mut token)?;
+            web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, _| {
+                let title = web.map(|w| text(|p| w.DocumentTitle(p))).unwrap_or_default();
+                ui_thread::later(move |b| {
+                    b.patch(id, |t| t.loading = false);
+                    if let Some(t) = b.tab(id) {
+                        let (store, url) = (b.store.clone(), t.url.clone());
+                        background(move || store.visit(&url, &title));
+                    }
+                });
+                Ok(())
+            })), &mut token)?;
+            web.add_HistoryChanged(&HistoryChangedEventHandler::create(Box::new(move |web, _| {
+                if let Some(web) = web {
+                    let (mut back, mut forward) = (BOOL(0), BOOL(0));
+                    _ = web.CanGoBack(&mut back);
+                    _ = web.CanGoForward(&mut forward);
+                    ui_thread::later(move |b| b.patch(id, |t| (t.back, t.forward) = (back.as_bool(), forward.as_bool())));
+                }
+                Ok(())
+            })), &mut token)?;
+            web.add_DocumentTitleChanged(&DocumentTitleChangedEventHandler::create(Box::new(move |web, _| {
+                if let Some(web) = web {
+                    let title = text(|p| web.DocumentTitle(p));
+                    ui_thread::later(move |b| b.patch(id, |t| t.title = title));
+                }
+                Ok(())
+            })), &mut token)?;
+            if let Ok(web) = web.cast::<ICoreWebView2_15>() {
+                web.add_FaviconChanged(&FaviconChangedEventHandler::create(Box::new(move |web, _| {
+                    if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
+                        let icon = text(|p| web.FaviconUri(p));
+                        ui_thread::later(move |b| b.patch(id, |t| t.favicon = icon));
+                    }
+                    Ok(())
+                })), &mut token)?;
+            }
+            web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(move |web, _| {
+                let mut on = BOOL(0);
+                if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
+                ui_thread::later(move |b| if b.active == id { b.full_page = on.as_bool(); b.fullscreen(on.as_bool()) });
+                Ok(())
+            })), &mut token)?;
+            web.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                ui_thread::later(move |b| b.close(id));
+                Ok(())
+            })), &mut token)?;
+            // Neue Fenster werden immer Tabs. `window.opener` bleibt erhalten, sonst brechen Anmeldungen.
+            web.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                args.SetHandled(true)?;
+                let mut by_user = BOOL(0);
+                args.IsUserInitiated(&mut by_user)?;
+                if !by_user.as_bool() {
+                    ui_thread::later(move |b| b.emit("popup.blocked", json!({"tab": id})));
+                    return Ok(());
+                }
+                let quiet = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 || GetAsyncKeyState(VK_MBUTTON.0 as i32) < 0;
+                let deferral = args.GetDeferral()?;
+                ui_thread::later(move |b| b.open_child(id, args, deferral, quiet));
+                Ok(())
+            })), &mut token)?;
+        }
+        Ok(())
+    }
+
+    fn open_child(&mut self, opener: u32, args: ICoreWebView2NewWindowRequestedEventArgs, deferral: ICoreWebView2Deferral, quiet: bool) {
+        let Some(env) = self.env.clone() else { return };
+        let id = self.add_tab(&text(|p| unsafe { args.Uri(p) }), Some(opener));
+        if let Some(t) = self.tab_mut(id) { t.loading = true }
+        if !quiet { self.select(id) } else { self.emit_tabs() }
+        View::create(&env, self.hwnd, false, move |b, view| {
+            if let Ok(view) = view && b.tab(id).is_some() {
+                unsafe { _ = args.SetNewWindow(&view.web) };
+                b.adopt(id, view);
+                b.arrange();
+                if b.active == id { b.focus_page() }
+            }
+            unsafe { _ = deferral.Complete() };
+        });
+    }
+
+    /// Schild vor jede Anfrage. Der Zähler wandert gebündelt zur Oberfläche.
+    pub fn guard(&self, id: u32, web: &ICoreWebView2) -> Result<()> {
+        let (Some(env), shield) = (self.env.clone(), self.shield.clone()) else { return Ok(()) };
+        let mut token = 0;
+        unsafe {
+            let all = wide("*");
+            web.cast::<ICoreWebView2_22>()?.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                PCWSTR(all.as_ptr()), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            )?;
+            web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |web, args| {
+                let (Some(web), Some(args)) = (web, args) else { return Ok(()) };
+                let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                args.ResourceContext(&mut context)?;
+                let kind = match context {
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => Kind::Document,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => Kind::Stylesheet,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => Kind::Image,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => Kind::Media,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => Kind::Font,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => Kind::Script,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => Kind::Xhr,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => Kind::Websocket,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => Kind::Ping,
+                    _ => Kind::Other,
+                };
+                let request = args.Request()?;
+                let url = text(|p| request.Uri(p));
+                if shield.block(&url, &text(|p| web.Source(p)), kind) {
+                    let response = env.CreateWebResourceResponse(None, 403, windows::core::w!("Blocked"), windows::core::w!("Cache-Control: no-store"))?;
+                    args.SetResponse(&response)?;
+                    ui_thread::later(move |b| b.blocked(id));
+                }
+                Ok(())
+            })), &mut token)?;
+        }
+        Ok(())
+    }
+
+    fn blocked(&mut self, id: u32) {
+        self.store.add_blocked(1);
+        if let Some(t) = self.tab_mut(id) {
+            t.blocked += 1;
+            let n = t.blocked;
+            self.emit("blocked", json!({"tab": id, "count": n, "total": self.store.blocked_total()}));
+        }
+    }
+
+    pub fn patch(&mut self, id: u32, change: impl FnOnce(&mut Tab)) {
+        if let Some(t) = self.tab_mut(id) { change(t); self.emit_tab(id) }
+    }
+
+    fn navigated(&mut self, id: u32, url: String) {
+        self.patch(id, |t| { t.secure = url.starts_with("https://"); t.url = url });
+    }
+
+    // ---- Anordnung und Fenster
+
+    pub fn arrange(&self) {
+        let c = window::client(self.hwnd);
+        if c.right == 0 || c.bottom == 0 { return }
+        let s = window::scale(self.hwnd);
+        if let Some(ui) = &self.ui { ui.bounds(c); ui.cut(self.restore_placement.is_none().then(|| window::caption_buttons(self.hwnd))); ui.show(true) }
+        let Some(tab) = self.tab(self.active) else { return };
+        let Some(view) = &tab.view else { return };
+        view.bounds(if self.full_page { c } else {
+            RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
+        });
+        view.show(true);
+    }
+
+    pub fn window_changed(&mut self) {
+        self.overlay.hide();
+        self.arrange();
+        self.emit("win", self.win_state());
+    }
+    pub fn window_moved(&mut self) {
+        self.overlay.hide();
+        let views = self.ui.iter().chain(self.tab(self.active).and_then(|t| t.view.as_ref()));
+        for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
+    }
+    pub fn window_active(&mut self, active: bool) {
+        if !active { self.overlay.hide() }
+        self.emit("focus", json!(active));
+    }
+    pub fn theme_changed(&mut self) {
+        let dark = self.dark();
+        window::apply_glass(self.hwnd, dark, false);
+        self.overlay.theme(dark);
+        self.emit("win", self.win_state());
+    }
+    pub fn settings_changed(&mut self, all: Value) {
+        self.shield.set_enabled(all["shield"] == true);
+        self.settings = all;
+        self.emit("settings", self.settings.clone());
+        self.theme_changed();
+    }
+
+    pub fn fullscreen(&mut self, on: bool) {
+        if on == self.restore_placement.is_some() { return }
+        unsafe {
+            use windows::Win32::Graphics::Gdi::*;
+            let style = GetWindowLongW(self.hwnd, GWL_STYLE) as u32;
+            if on {
+                let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                _ = GetWindowPlacement(self.hwnd, &mut place);
+                self.restore_placement = Some(place);
+                let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                _ = GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
+                let m = info.rcMonitor;
+                SetWindowLongW(self.hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW.0) as i32);
+                _ = SetWindowPos(self.hwnd, Some(HWND_TOP), m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED);
+            } else if let Some(place) = self.restore_placement.take() {
+                SetWindowLongW(self.hwnd, GWL_STYLE, (style | WS_OVERLAPPEDWINDOW.0) as i32);
+                _ = SetWindowPlacement(self.hwnd, &place);
+                _ = SetWindowPos(self.hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+            }
+        }
+        self.arrange();
+        self.emit("win", self.win_state());
+    }
+
+    pub fn save_session(&self) {
+        let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        unsafe { _ = GetWindowPlacement(self.hwnd, &mut place) };
+        let place = self.restore_placement.unwrap_or(place);
+        let r = place.rcNormalPosition;
+        let tabs: Vec<_> = self.tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned})).collect();
+        self.store.save_session(&json!({
+            "tabs": tabs, "active": self.index(self.active).unwrap_or(0),
+            "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": place.showCmd == SW_SHOWMAXIMIZED.0 as u32},
+        }));
+    }
+
+    pub fn quit(&mut self) {
+        self.save_session();
+        self.tabs.clear();
+        self.ui = None;
+        self.overlay = Overlay::default();
+        unsafe { _ = DestroyWindow(self.hwnd) };
+    }
+
+    pub fn focus_page(&self) {
+        if let Some(v) = self.tab(self.active).and_then(|t| t.view.as_ref()) { v.focus() }
+    }
+    pub fn focus_address(&self) {
+        if let Some(ui) = &self.ui { ui.focus() }
+        self.emit("focus.address", Value::Null);
+    }
+
+    // ---- Tastatur
+
+    fn watch_keys(&self, view: &View) {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            unsafe {
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN { return Ok(()) }
+                let mut key = 0;
+                args.VirtualKey(&mut key)?;
+                let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
+                if let Some(name) = shortcut(key as u16, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) {
+                    args.SetHandled(true)?;
+                    ui_thread::later(move |b| b.shortcut(name));
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe { _ = view.controller.add_AcceleratorKeyPressed(&handler, &mut token) };
+    }
+
+    fn shortcut(&mut self, name: &'static str) {
+        let i = self.index(self.active).unwrap_or(0);
+        let n = self.tabs.len();
+        match name {
+            "new" => { self.open(START, None, false); }
+            "close" => self.close(self.active),
+            "reopen" => self.reopen(),
+            "next" => self.select(self.tabs[(i + 1) % n].id),
+            "previous" => self.select(self.tabs[(i + n - 1) % n].id),
+            "last" => self.select(self.tabs[n - 1].id),
+            "address" => self.focus_address(),
+            "fullscreen" => { let on = self.restore_placement.is_none(); self.fullscreen(on) }
+            _ => if let Some(d) = name.strip_prefix("tab") {
+                if let Some(t) = d.parse::<usize>().ok().and_then(|d| self.tabs.get(d - 1)) { self.select(t.id) }
+            } else if let Some(cmd) = name.strip_prefix("nav.") {
+                self.navigate_command(self.active, cmd);
+            } else {
+                // Alles Übrige (Suchen, Lesezeichen, Verlauf, Downloads, Assistent) regelt die Oberfläche.
+                self.emit("shortcut", json!(name));
+            }
+        }
+    }
+
+    fn reopen(&mut self) {
+        if let Some((url, at)) = self.closed.pop() {
+            let id = self.add_tab(&url, None);
+            let tab = self.tabs.pop().unwrap();
+            self.tabs.insert(at.min(self.tabs.len()), tab);
+            self.select(id);
+        }
+    }
+
+    fn navigate_command(&mut self, id: u32, cmd: &str) {
+        let Some(tab) = self.tab(id) else { return };
+        let Some(view) = &tab.view else { return };
+        unsafe {
+            _ = match cmd {
+                "back" => view.web.GoBack(),
+                "forward" => view.web.GoForward(),
+                "stop" => view.web.Stop(),
+                "hard" => view.web.CallDevToolsProtocolMethod(windows::core::w!("Page.reload"), windows::core::w!("{\"ignoreCache\":true}"), None),
+                _ => view.web.Reload(),
+            };
+        }
+    }
+
+    // ---- Befehle: app, tab, nav, win, layout, overlay
+
+    pub fn command(&mut self, cmd: &str, args: &Value, reply: Reply) {
+        let id = args["id"].as_u64().map_or(self.active, |v| v as u32);
+        match cmd {
+            "app.boot" => {
+                self.mark("Oberfläche geladen");
+                return reply.send(Ok(json!({
+                    "brand": brand::NAME, "version": brand::VERSION, "language": language(), "settings": self.settings,
+                    "tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active,
+                    "win": self.win_state(), "blocked_total": self.store.blocked_total(),
+                })));
+            }
+            // Oberfläche hat ihr erstes Bild gezeichnet.
+            "app.painted" => {
+                self.mark("Erstes Bild");
+                if self.tab(self.active).is_some_and(Tab::internal) { self.focus_address() }
+                if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
+            }
+            "app.quit" => self.quit(),
+            "tab.new" => {
+                let url = args["url"].as_str().map_or(START.into(), |u| resolve(u, self.settings["search"].as_str().unwrap_or("")));
+                let id = self.open(&url, None, args["background"] == true);
+                return reply.send(Ok(json!(id)));
+            }
+            "tab.select" => self.select(id),
+            "tab.close" => self.close(id),
+            "tab.reopen" => self.reopen(),
+            "tab.move" => if let Some(i) = self.index(id) {
+                let tab = self.tabs.remove(i);
+                let to = (args["index"].as_u64().unwrap_or(0) as usize).min(self.tabs.len());
+                self.tabs.insert(to, tab);
+                self.emit_tabs();
+            },
+            "tab.pin" => if let Some(i) = self.index(id) {
+                let mut tab = self.tabs.remove(i);
+                tab.pinned = args["on"] == true;
+                let to = self.tabs.iter().filter(|t| t.pinned).count();
+                self.tabs.insert(to, tab);
+                self.emit_tabs();
+            },
+            "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.url.clone()) { self.open(&url, Some(id), false); },
+            "nav.go" => {
+                let url = resolve(args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
+                self.overlay.hide();
+                self.go(id, &url);
+            }
+            "win.min" => unsafe { _ = ShowWindow(self.hwnd, SW_MINIMIZE) },
+            "win.max" => unsafe { _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }) },
+            "win.close" => self.quit(),
+            "win.resize_top" => window::resize_top(self.hwnd),
+            "win.fullscreen" => { let on = self.restore_placement.is_none(); self.fullscreen(on) }
+            "layout.set" => {
+                self.top = args["top"].as_f64().unwrap_or(self.top);
+                self.right = args["right"].as_f64().unwrap_or(self.right);
+                self.arrange();
+            }
+            "overlay.ready" => self.overlay.loaded(self.hwnd),
+            "overlay.show" => self.overlay.show(self.hwnd, args.clone()),
+            "overlay.place" => self.overlay.place(self.hwnd, args),
+            "overlay.hide" => self.overlay.hide(),
+            // Nachricht der einen vertrauenswürdigen Fläche an die andere.
+            "overlay.post" => self.overlay.send(&json!({"event": "overlay.post", "data": args}).to_string()),
+            "overlay.pick" => self.emit("overlay.pick", args.clone()),
+            _ => match cmd.strip_prefix("nav.") {
+                Some(nav) => self.navigate_command(id, nav),
+                None => return reply.send(Err(format!("{cmd} gibt es nicht"))),
+            },
+        }
+        reply.ok();
+    }
+}
+
+fn language() -> String {
+    let mut buffer = [0u16; 85];
+    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buffer) } as usize;
+    String::from_utf16_lossy(&buffer[..n.saturating_sub(1)])
+}
+
+fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str> {
+    const TABS: [&str; 8] = ["tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7", "tab8"];
+    Some(match (ctrl, shift, alt, VIRTUAL_KEY(key)) {
+        (true, false, false, VK_T) => "new",
+        (true, false, false, VK_W) | (true, false, false, VK_F4) => "close",
+        (true, true, false, VK_T) => "reopen",
+        (true, false, false, VK_TAB) | (true, false, false, VK_NEXT) => "next",
+        (true, true, false, VK_TAB) | (true, false, false, VK_PRIOR) => "previous",
+        (true, false, false, VK_L) | (false, false, true, VK_D) | (false, false, false, VK_F6) => "address",
+        (true, false, false, VK_R) | (false, false, false, VK_F5) => "nav.reload",
+        (true, true, false, VK_R) | (true, false, false, VK_F5) => "nav.hard",
+        (false, false, true, VK_LEFT) => "nav.back",
+        (false, false, true, VK_RIGHT) => "nav.forward",
+        (false, false, false, VK_F11) => "fullscreen",
+        (true, false, false, VK_F) => "find",
+        (true, false, false, VK_D) => "bookmark",
+        (true, false, false, VK_H) => "history",
+        (true, false, false, VK_J) => "downloads",
+        (true, false, false, VK_E) => "assistant",
+        (true, false, false, VK_OEM_COMMA) => "settings",
+        (true, false, false, VK_9) => "last",
+        (true, false, false, VIRTUAL_KEY(k @ 0x31..=0x38)) => TABS[(k - 0x31) as usize],
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn address_or_search() {
+        assert_eq!(resolve("orf.at", "google"), "https://orf.at");
+        assert_eq!(resolve("localhost:3000/x", "google"), "http://localhost:3000/x");
+        assert_eq!(resolve("192.168.0.1", "google"), "http://192.168.0.1");
+        assert_eq!(resolve("was ist rust", "google"), "https://www.google.com/search?q=was+ist+rust");
+        assert_eq!(resolve("3.14", "google"), "https://www.google.com/search?q=3.14");
+        assert_eq!(resolve("a@b.at", "duckduckgo"), "https://duckduckgo.com/?q=a%40b.at");
+        assert_eq!(resolve("javascript:alert(1)", "google"), "https://www.google.com/search?q=javascript%3Aalert%281%29");
+    }
+}

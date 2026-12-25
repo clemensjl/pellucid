@@ -1,0 +1,74 @@
+//! Alles, was den Browser-Zustand anfasst, läuft als Auftrag auf dem Fenster-Thread.
+//! WebView2-Ereignisse und Fensternachrichten greifen nie direkt zu, sie stellen Aufträge ein.
+//! So kann kein Ereignis mitten in eine andere Änderung hineinfunken.
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    sync::{Mutex, atomic::{AtomicIsize, Ordering}},
+};
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::{PostMessageW, WM_APP},
+};
+
+use crate::browser::Browser;
+
+pub const WM_RUN: u32 = WM_APP + 1;
+
+type Local = Box<dyn FnOnce(&mut Browser)>;
+type Remote = Box<dyn FnOnce(&mut Browser) + Send>;
+
+static TARGET: AtomicIsize = AtomicIsize::new(0);
+static REMOTE: Mutex<Vec<Remote>> = Mutex::new(Vec::new());
+thread_local! {
+    static QUEUE: RefCell<VecDeque<Local>> = const { RefCell::new(VecDeque::new()) };
+    static BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
+}
+
+pub fn set_target(hwnd: HWND) {
+    TARGET.store(hwnd.0 as isize, Ordering::Release);
+}
+
+fn wake() {
+    let target = TARGET.load(Ordering::Acquire);
+    if target != 0 {
+        unsafe { _ = PostMessageW(Some(HWND(target as _)), WM_RUN, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub fn install(browser: Browser) {
+    BROWSER.with_borrow_mut(|b| *b = Some(browser));
+    wake();
+}
+
+/// Beendet den Browser-Zustand geordnet, bevor das Fenster verschwindet.
+pub fn uninstall() {
+    drop(BROWSER.with(|b| b.try_borrow_mut().ok().and_then(|mut b| b.take())));
+}
+
+/// Vom Fenster-Thread aus.
+pub fn later(job: impl FnOnce(&mut Browser) + 'static) {
+    QUEUE.with_borrow_mut(|q| q.push_back(Box::new(job)));
+    wake();
+}
+
+/// Von jedem Thread aus.
+pub fn remote(job: impl FnOnce(&mut Browser) + Send + 'static) {
+    REMOTE.lock().unwrap().push(Box::new(job));
+    wake();
+}
+
+/// Arbeitet die Aufträge ab. Läuft gerade schon einer, übernimmt dessen Schleife den Rest.
+pub fn drain() {
+    BROWSER.with(|cell| {
+        let Ok(mut guard) = cell.try_borrow_mut() else { return };
+        let Some(browser) = guard.as_mut() else { return };
+        loop {
+            for job in std::mem::take(&mut *REMOTE.lock().unwrap()) {
+                job(browser);
+            }
+            let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else { break };
+            job(browser);
+        }
+    });
+}

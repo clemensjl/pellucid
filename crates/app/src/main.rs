@@ -1,0 +1,64 @@
+#![windows_subsystem = "windows"]
+
+mod ai_bridge;
+mod assets;
+mod brand;
+mod browser;
+mod data;
+mod ipc;
+mod overlay;
+mod page;
+mod ui_thread;
+mod view;
+mod window;
+
+use std::path::PathBuf;
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::{Com::{COINIT_APARTMENTTHREADED, CoInitializeEx}, DataExchange::COPYDATASTRUCT},
+    UI::{HiDpi::*, WindowsAndMessaging::*},
+};
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// Arbeit, die Datenträger oder Netz braucht, nie auf dem Fenster-Thread.
+pub fn background(job: impl FnOnce() + Send + 'static) {
+    _ = std::thread::Builder::new().stack_size(1 << 20).spawn(job);
+}
+
+fn main() -> windows::core::Result<()> {
+    let started = std::time::Instant::now();
+    let mut urls = Vec::new();
+    let mut dir = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if !arg.starts_with("--") { urls.push(arg) }
+    }
+    let own_data = dir.is_some();
+    let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
+
+    unsafe {
+        // Läuft Pellucid schon, bekommt das offene Fenster die Adresse. Testprofile laufen daneben.
+        if !own_data && let Some(hwnd) = window::find_running() {
+            _ = AllowSetForegroundWindow(ASFW_ANY);
+            for url in if urls.is_empty() { vec![String::new()] } else { urls } {
+                let data = COPYDATASTRUCT { dwData: window::OPEN_URL, cbData: url.len() as u32, lpData: url.as_ptr() as _ };
+                SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&data as *const _ as isize)));
+            }
+            return Ok(());
+        }
+        _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        window::register()?;
+        browser::Browser::start(dir, urls, started)?;
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        ui_thread::uninstall();
+    }
+    Ok(())
+}

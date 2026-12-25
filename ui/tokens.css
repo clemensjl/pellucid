@@ -1,0 +1,55 @@
+/* Gestaltungsgrundlage. Farbloses Glas; der einzige Farbton kommt von der offenen Website (--site). */
+:root {
+  color-scheme: light dark;
+  --font: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+
+  /* Von app.js gesetzt: Farbe der Website, sonst neutral. */
+  --site: #7d8794;
+  --site-amount: 0%;
+
+  --ink: light-dark(#1b2026, #eef1f4);
+  --ink-2: light-dark(#4d5661, #b3bcc6);
+  --ink-3: light-dark(#66707c, #929ca8);
+  /* Auswahl und Fokus: Tinte statt Akzentfarbe, damit nichts mit der Website streitet. */
+  --focus: light-dark(#1b2026, #eef1f4);
+  --danger: light-dark(#b3261e, #ff8a80);
+  --good: light-dark(#1f7a4d, #7ed6a5);
+
+  /* Glas: Grundton mit einem Hauch der Website-Farbe. */
+  --pane: color-mix(in oklab, light-dark(rgb(246 248 250 / .72), rgb(30 34 39 / .66)), var(--site) var(--site-amount));
+  --pane-solid: color-mix(in oklab, light-dark(#f3f5f7, #1f2328), var(--site) var(--site-amount));
+  --field: light-dark(rgb(255 255 255 / .62), rgb(255 255 255 / .07));
+  --field-on: light-dark(#ffffff, #14171a);
+  --hover: light-dark(rgb(20 28 38 / .07), rgb(255 255 255 / .08));
+  --press: light-dark(rgb(20 28 38 / .13), rgb(255 255 255 / .14));
+  --line: light-dark(rgb(20 28 38 / .11), rgb(255 255 255 / .1));
+  /* Lichtkante: oben hell, unten dunkel. Das macht aus einer Fläche Glas. */
+  --edge: inset 0 1px 0 light-dark(rgb(255 255 255 / .85), rgb(255 255 255 / .13)), inset 0 0 0 1px light-dark(rgb(20 28 38 / .07), rgb(255 255 255 / .06));
+  --lift: 0 1px 2px rgb(10 16 24 / .1), 0 6px 18px -6px rgb(10 16 24 / .22);
+
+  --r-s: 6px;    /* Knöpfe in Leisten */
+  --r-m: 10px;   /* Tabs, Felder, Zeilen */
+  --r-l: 16px;   /* Flächen */
+
+  --t-xs: 12px; --t-s: 13px; --t-m: 14px; --t-l: 17px; --t-xl: 24px; --t-xxl: 34px;
+
+  --out: cubic-bezier(.2, .8, .2, 1);
+  --fast: 120ms; --mid: 200ms; --slow: 280ms;
+
+  --tabs-h: 40px;
+  --bar-h: 46px;
+}
+[data-theme="light"] { color-scheme: light }
+[data-theme="dark"] { color-scheme: dark }
+
+@media (prefers-reduced-motion: reduce) { :root { --fast: 1ms; --mid: 1ms; --slow: 1ms } }
+@media (prefers-reduced-transparency: reduce) { :root { --pane: var(--pane-solid) } }
+@media (prefers-contrast: more) { :root { --line: currentColor; --ink-3: var(--ink-2) } }
+
+*, *::before, *::after { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: transparent; color: var(--ink); font: 400 var(--t-m)/1.4 var(--font); -webkit-user-select: none; user-select: none; cursor: default }
+button, input, select, textarea { font: inherit; color: inherit }
+button { border: 0; background: none; padding: 0; cursor: default }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+[hidden] { display: none !important }
