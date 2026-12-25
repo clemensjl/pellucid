@@ -125,6 +125,12 @@ pub struct Element {
     /// Adresse des Dokuments, in dem das Element gerade steht.
     #[serde(default)]
     pub page: String,
+    /// Kennung des Formulars in genau diesem Dokument, sonst leer.
+    #[serde(default)]
+    pub form: String,
+    /// Nur bei `inspect`: was im Formular steht, eine Zeile je Feld, ohne geheime Felder. Geht nie ans Modell.
+    #[serde(default)]
+    pub filled: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

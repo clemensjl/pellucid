@@ -11,6 +11,7 @@ const nameOf = (ask) => (ask.kind === 'site' ? 'site' : ask.action === 'click' &
 
 export const actionName = (ask, decision) => {
   const name = nameOf(ask);
+  if (decision === 'form') return t('ask.did.form');
   if (name === 'site') return t(decision === 'site' ? 'ask.did.site' : 'ask.did.page');
   return t(`ask.do.${name}`, name === 'other' ? { name: '…' } : undefined);
 };
@@ -64,6 +65,8 @@ export function showAsk(root, ask, { brand, answer }) {
   const deny = button('ask.deny', 'deny', 'as-solid');
   // `site` setzt die App nur bei harmlosen Klicks und beim Betreten einer Website. Fehlt es, gibt es den Knopf nicht.
   const wide = (site || known === 'click') && ask.site === true;
+  // Nur zum Ausfüllen. Das Absenden fragt die App immer.
+  const form = !site && ask.form === true;
   const problem = el('p', { class: 'ask-problem', role: 'alert', text: t('ask.failed'), hidden: true });
 
   const hostNode = literal(el('strong', { class: 'ask-host', dir: 'ltr' }), host ? asciiHost(host) : t('ask.no_host'), true);
@@ -83,6 +86,7 @@ export function showAsk(root, ask, { brand, answer }) {
     el('div', { class: 'ask-buttons' },
       deny,
       button('ask.once', 'once', 'as-line'),
+      form && button('ask.for_form', 'form', 'as-line ask-wide'),
       wide && button('ask.for_site', 'site', 'as-line ask-wide')));
 
   // Gehaltene Tasten lösen nichts aus, während der Sperre gar keine.

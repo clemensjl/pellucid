@@ -74,14 +74,14 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.test` | `provider, model` | `{ok}` nach einer echten Mini-Anfrage |
 | `ai.send` | `chat, text, tabs:[id], act: bool, selection?` | sofort `null`, Rest über Ereignisse. Eine laufende Anfrage desselben Gesprächs endet. `/name` wird durch den Kurzbefehl ersetzt. Mit `act` arbeitet die KI im aktiven der gewählten Tabs, die anderen darf sie nur lesen |
 | `ai.stop` | `chat` | |
-| `ai.answer` | `request, decision: "once"/"site"/"deny"` | |
+| `ai.answer` | `request, decision: "once"/"site"/"form"/"deny"` | |
 | `ai.reset` | `chat` | |
 | `ai.jump` | `tab, quote` | springt zur Textstelle und hebt sie hervor |
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
-Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
+Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site, form}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
-- `ai.ask`: `host` ist Host samt Port, bei unverschlüsselten Websites mit `http://` davor. `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI auf der Seite eingetragen hat. `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
+- `ai.ask`: `host` ist Host samt Port, bei unverschlüsselten Websites mit `http://` davor. `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI eingetragen hat und was sonst im Formular steht (geheime Felder nie). `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. `form: true` erlaubt den Knopf fürs ganze Formular ("form"): Tippen, Auswählen und Ankreuzen in genau diesem Formular, bis es abgeschickt ist oder die Seite wechselt. Folgenreiche Felder und das Absenden fragen weiter. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
 - `ai.step`: Schweigt das Modell länger als 2,5 Sekunden, kommt der Schritt „Denkt nach“, beim ersten Zeichen `done`. Er kann mehrmals je Anfrage auftreten, jedes Mal mit eigener `id`.
 - `ai.done` nach Stopp trägt `error.kind` "stopped".
 - `ai.selection` mit leerem `text`: Markierung ist weg. Mit `ai.selection_bar: false` kommt das Ereignis nie. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.

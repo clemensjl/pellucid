@@ -11,7 +11,7 @@ use std::{collections::HashMap, sync::Mutex};
 const SHOP: &str = "https://shop.example/";
 
 fn el(r: u32, role: &str, name: &str) -> Element {
-    Element { r, role: role.into(), name: name.into(), kind: String::new(), value: String::new(), href: String::new(), submits: false, sensitive: false, target: String::new(), options: vec![], page: String::new() }
+    Element { r, role: role.into(), name: name.into(), kind: String::new(), value: String::new(), href: String::new(), submits: false, sensitive: false, target: String::new(), options: vec![], page: String::new(), form: String::new(), filled: vec![] }
 }
 fn link(r: u32, name: &str, href: &str) -> Element { Element { href: href.into(), ..el(r, "link", name) } }
 fn input(r: u32, name: &str, kind: &str) -> Element { Element { kind: kind.into(), ..el(r, "input", name) } }
@@ -487,4 +487,40 @@ fn a_silent_model_shows_that_it_thinks() {
     task(&b, &mut chat, "Hallo?", &script, &Cancel::default()).unwrap();
     task(&b, &mut chat, "Und?", &script, &Cancel::default()).unwrap();
     assert_eq!(*b.steps.lock().unwrap(), ["Sieht sich die Seite an: done", "Denkt nach: done", "Sieht sich die Seite an: done"]);
+}
+
+#[test]
+fn form_permission_covers_filling_but_never_submitting() {
+    let within = |e: Element, form: &str| Element { form: form.into(), ..e };
+    let page = || vec![within(input(1, "Name:", "text"), "a-1"), within(input(2, "Notiz", "text"), "a-1"), within(Element { kind: "radio".into(), ..el(3, "checkbox", "Mittel") }, "a-1"),
+        within(Element { kind: "checkbox".into(), ..el(4, "checkbox", "Ich stimme den AGB zu") }, "a-1"), within(input(5, "Name", "text"), "a-2"),
+        within(Element { submits: true, filled: vec!["Name: Max".into(), "Größe: Mittel".into()], ..el(6, "button", "Los") }, "a-1")];
+    let b = Browser::new(SHOP).page(SHOP, "", page()).answer(&[Decision::Form, Once, Once, Once, Deny]);
+    with(&b, "", |g| {
+        let mut run = |a: Action| { g.snapshot().unwrap(); kind(g.perform(&a)) };
+        assert_eq!([run(typing(1, "Max", false)), run(typing(2, "Hallo", false)), run(click(3))], ["ok"; 3]);
+        assert_eq!(b.asked().len(), 1);
+        // Zustimmen, ein anderes Formular und Absenden fragen weiter. Nach dem Absenden gilt nichts mehr.
+        assert_eq!([run(click(4)), run(typing(5, "Max", false)), run(click(6)), run(typing(2, "x", false))], ["ok", "ok", "ok", "denied"]);
+    });
+    let asked = b.asked();
+    assert_eq!((asked.len(), asked[0].form, asked[1].form, asked[2].form), (4, false, true, false));
+    assert_eq!(asked[2].text, "Name: Max\nNotiz: Hallo\nName: Max\n\nAußerdem im Formular:\nGröße: Mittel");
+}
+
+#[test]
+fn form_permission_ends_where_foreign_text_begins() {
+    let other = "https://andere.example/";
+    let page = || vec![Element { form: "a-1".into(), ..input(1, "Notiz", "text") }];
+    let b = Browser::new(SHOP).page(SHOP, "", page()).page(other, "Code 4711", vec![]).answer(&[Decision::Form, Deny]);
+    b.tabs.lock().unwrap().push((2, other.into()));
+    with(&b, "Trag Hallo ein", |g| {
+        assert_eq!(kind(g.perform(&typing(1, "Hallo", false))), "ok");
+        g.read(Some(2)).unwrap();
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&typing(1, "Hallo", false))), "ok");
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&typing(1, "4711", false))), "denied");
+    });
+    assert!(!b.asked()[1].form);
 }

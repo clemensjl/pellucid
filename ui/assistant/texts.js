@@ -42,7 +42,7 @@ add({
   'ask.host': 'Website', 'ask.action': 'Aktion', 'ask.element': 'Element', 'ask.text': 'Text', 'ask.text_type': 'Wird eingetippt', 'ask.text_submit': 'Wird abgeschickt', 'ask.text_both': 'Wird eingetippt und abgeschickt', 'ask.note': 'Achtung', 'ask.gap_lines': '{n} leere Zeilen', 'ask.gap_spaces': '{n} Leerzeichen', 'ask.address': 'Adresse', 'ask.no_host': 'Unbekannt',
   'ask.do.site': 'Öffnen und lesen, bei der ganzen Website auch Links folgen', 'ask.did.page': 'Eine Seite lesen', 'ask.did.site': 'Lesen und Links folgen', 'ask.do.click': 'Klicken', 'ask.do.type': 'Text eintippen', 'ask.do.submit': 'Klicken und absenden', 'ask.do.type_submit': 'Text eintippen und absenden', 'ask.do.select': 'Auswählen', 'ask.do.open': 'Adresse öffnen', 'ask.do.download': 'Datei herunterladen', 'ask.do.other': 'Nicht näher benannt: {name}',
   'ask.foreign': 'Was in den Rahmen steht, kommt nicht von {brand}.', 'ask.length': '{n} Zeichen', 'ask.more': '{n} Zeichen, geht unten weiter',
-  'ask.deny': 'Ablehnen', 'ask.once': 'Einmal erlauben', 'ask.for_site': 'Für diese Website in dieser Aufgabe',
+  'ask.deny': 'Ablehnen', 'ask.once': 'Einmal erlauben', 'ask.for_site': 'Für diese Website in dieser Aufgabe', 'ask.for_form': 'Ganzes Formular ausfüllen, vor dem Absenden fragen', 'ask.did.form': 'Formular ausfüllen',
   'ask.failed': 'Deine Antwort kam nicht an. Versuch es nochmal.', 'ask.log_yes': 'Erlaubt: {what}', 'ask.log_no': 'Abgelehnt: {what}', 'ask.on': '{what} auf {host}',
 }, {
   'as.name': 'Assistant', 'as.new': 'New chat', 'as.close': 'Close', 'as.open': 'Open assistant', 'as.width': 'Assistant width',
@@ -86,6 +86,6 @@ add({
   'ask.host': 'Website', 'ask.action': 'Action', 'ask.element': 'Element', 'ask.text': 'Text', 'ask.text_type': 'Will be typed', 'ask.text_submit': 'Will be submitted', 'ask.text_both': 'Will be typed and submitted', 'ask.note': 'Caution', 'ask.gap_lines': '{n} empty lines', 'ask.gap_spaces': '{n} spaces', 'ask.address': 'Address', 'ask.no_host': 'Unknown',
   'ask.do.site': 'Open and read, for the whole website also follow links', 'ask.did.page': 'Read one page', 'ask.did.site': 'Read and follow links', 'ask.do.click': 'Click', 'ask.do.type': 'Type text', 'ask.do.submit': 'Click and submit', 'ask.do.type_submit': 'Type text and submit', 'ask.do.select': 'Select', 'ask.do.open': 'Open address', 'ask.do.download': 'Download file', 'ask.do.other': 'Not specified: {name}',
   'ask.foreign': 'Text inside the frames does not come from {brand}.', 'ask.length': '{n} characters', 'ask.more': '{n} characters, continues below',
-  'ask.deny': 'Deny', 'ask.once': 'Allow once', 'ask.for_site': 'For this website during this task',
+  'ask.deny': 'Deny', 'ask.once': 'Allow once', 'ask.for_site': 'For this website during this task', 'ask.for_form': 'Fill in the whole form, ask before submitting', 'ask.did.form': 'Fill in form',
   'ask.failed': 'Your answer did not get through. Try again.', 'ask.log_yes': 'Allowed: {what}', 'ask.log_no': 'Denied: {what}', 'ask.on': '{what} on {host}',
 });

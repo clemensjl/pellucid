@@ -113,6 +113,32 @@ if (window.top === window && !__pl.look) (() => {
     return own.trim() ? resolve(own) : location.href;
   }
 
+  // Formulare bekommen eine Nummer, die nur in diesem Dokument gilt. Die Freigabe zum Ausfüllen hängt daran.
+  const forms = new WeakMap(), here = crypto.randomUUID();
+  let count = 0;
+  const formId = (f) => { if (!f) return ''; if (!forms.has(f)) forms.set(f, `${here}-${++count}`); return forms.get(f); };
+
+  // Was im Formular steht, eine Zeile je Feld. Geheime und versteckte Felder fehlen.
+  function filled(form) {
+    if (!form) return [];
+    const out = [];
+    for (const e of getter(HTMLFormElement.prototype, 'elements')(form)) {
+      if (!(isInput(e) || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement) || e.disabled || /^(hidden|submit|button|reset|image)$/.test(type(e))) continue;
+      const name = nameOf(e).replace(/[\s:*]+$/, '');
+      if (pl.secret(e, name)) continue;
+      if (isInput(e) && /^(checkbox|radio)$/.test(type(e))) {
+        if (!e.checked) continue;
+        const group = e.closest('fieldset')?.querySelector('legend');
+        const about = group ? squash(group.textContent).replace(/[\s:*]+$/, '') : '';
+        out.push(about ? `${about}: ${name}` : `[x] ${name}`);
+      } else {
+        const v = e instanceof HTMLSelectElement ? [...e.selectedOptions].map(choice).join(', ') : isInput(e) && type(e) === 'file' ? [...(e.files ?? [])].map((f) => f.name).join(', ') : String(e.value ?? '');
+        if (v.trim()) out.push(`${name}: ${v}`);
+      }
+    }
+    return out;
+  }
+
   const choice = (o) => squash(o.text).slice(0, 120);
   function describe(e) {
     // Eine Beschriftung wirkt auf ihr Feld, ein Teil eines Knopfes auf den Knopf.
@@ -141,6 +167,7 @@ if (window.top === window && !__pl.look) (() => {
       options: real instanceof HTMLSelectElement && !sensitive ? [...real.options].slice(0, 500).map(choice) : [],
       kind: what === 'link' && has(a, 'download') ? 'download' : isInput(real) ? type(real) : real instanceof HTMLTextAreaElement ? 'textarea' : editable ? 'editable' : '',
       target: by ? target(owner(by), by) : what === 'input' ? target(owner(real)) : '',
+      form: formId(owner(by ?? real)),
     };
   }
   const print = (d) => JSON.stringify({ ...d, value: '' });
@@ -227,7 +254,9 @@ if (window.top === window && !__pl.look) (() => {
     if (!point(e)) return { err: 'covered' };
     const d = describe(e);
     approved = { r, e, print: print(d) };
-    return { r, ...d };
+    const real = e instanceof HTMLLabelElement ? control(e) : e;
+    const by = climb(real, (n) => submitter(n) && owner(n));
+    return { r, ...d, filled: by || d.role === 'input' ? filled(owner(by ?? real)) : [] };
   };
   const still = (r) => approved && approved.r === r && approved.e.isConnected && print(describe(approved.e)) === approved.print;
 

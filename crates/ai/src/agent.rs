@@ -142,6 +142,7 @@ pub fn run(chat: &mut Chat, turn: &Turn) -> Result<()> {
     let tabs: Vec<_> = turn.host.tabs().into_iter().filter(|t| turn.tabs.contains(&t.id)).collect();
     let work = tabs.iter().find(|t| t.active).or(tabs.first()).map(|t| t.id);
     let mut gate = Gate::new(turn.host, events, turn.cancel, lang, turn.text, &tabs, work);
+    gate.recalls = !chat.recent(turn.budget.history).is_empty();
     events.acting(work);
     let (mut said, result) = (String::new(), work_through(chat, turn, &mut gate, &tabs, work));
     events.acting(None);

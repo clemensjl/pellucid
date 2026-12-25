@@ -187,7 +187,7 @@ fn has_card_number(text: &str) -> bool {
 
 fn same(a: &Element, b: &Element) -> bool {
     a.role == b.role && a.name == b.name && a.kind == b.kind && a.href == b.href && a.submits == b.submits
-        && a.sensitive == b.sensitive && a.target == b.target && a.page == b.page
+        && a.sensitive == b.sensitive && a.target == b.target && a.page == b.page && a.form == b.form
 }
 
 // ---- Fragen
@@ -207,12 +207,14 @@ pub struct Ask {
     pub note: String,
     /// Ob "für diese Website" überhaupt mehr bewirkt als "einmal".
     pub site: bool,
+    /// Ob "für dieses Formular" angeboten wird. Das Absenden fragt trotzdem.
+    pub form: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Decision { Once, Site, Deny }
+pub enum Decision { Once, Site, Form, Deny }
 impl Decision {
-    pub fn parse(s: &str) -> Self { match s { "once" => Self::Once, "site" => Self::Site, _ => Self::Deny } }
+    pub fn parse(s: &str) -> Self { match s { "once" => Self::Once, "site" => Self::Site, "form" => Self::Form, _ => Self::Deny } }
 }
 
 fn refused<T>(why: &str) -> Result<T> { Err(Error::new("refused", why)) }
@@ -236,6 +238,10 @@ pub struct Gate<'a> {
     visit: Option<Site>,
     /// Hier sind harmlose Klicks freigegeben.
     clicks: Vec<Site>,
+    /// Dieses Formular darf die KI ausfüllen, bis es abgeschickt ist oder die Seite wechselt.
+    form: Option<String>,
+    /// Kennt das Modell Früheres aus dem Gespräch? Dann kann fremder Text darin stecken, den `texts` nicht kennt.
+    pub recalls: bool,
     /// Vom Nutzer mitgegebene Tabs mit der Adresse von damals.
     assigned: Vec<(u32, String)>,
     /// Vom Agenten selbst geöffnete Tabs.
@@ -260,7 +266,7 @@ impl<'a> Gate<'a> {
             sites: work.and_then(|t| Site::parse(&t.url)).into_iter().collect(),
             assigned: tabs.iter().map(|t| (t.id, t.url.clone())).collect(),
             tab: work.map(|t| t.id),
-            visit: None, clicks: vec![], opened: vec![], seen: None, links: HashSet::new(), texts: vec![], typed: vec![], denied: vec![],
+            visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashSet::new(), texts: vec![], typed: vec![], denied: vec![],
         }
     }
 
@@ -405,24 +411,53 @@ impl<'a> Gate<'a> {
                 }
             }
             if matches!(action, Action::Click { .. }) {
-                text = self.typed.iter().map(|(name, text)| format!("{name}: {text}")).collect::<Vec<_>>().join("\n");
+                text = self.typed.iter().map(|(name, text)| line(name, text)).collect::<Vec<_>>().join("\n");
+            }
+            // Auch Angekreuztes, Ausgewähltes und schon vorher Eingetragenes geht mit hinaus.
+            let own = line(&tidy(&now.name, 80), &text);
+            let rest: Vec<_> = now.filled.iter().filter(|l| **l != own && !text.lines().any(|t| t == *l)).map(String::as_str).collect();
+            if !rest.is_empty() {
+                let gap = if text.is_empty() { "" } else { "\n\n" };
+                text += &format!("{gap}{}\n{}", self.lang.pick("Außerdem im Formular:", "Also in the form:"), rest.join("\n"));
             }
         }
         let mild = matches!(action, Action::Click { .. }) && harmless(&now);
-        if !(mild && self.clicks.iter().any(|s| s.covers(&here))) {
-            let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 200), text, note: note.trim().into(), site: mild };
-            if self.consult(ask)? == Decision::Site && mild { self.clicks.push(here) }
+        let fills = !submits && note.is_empty() && self.fills(&clean, &now);
+        if !(mild && self.clicks.iter().any(|s| s.covers(&here)) || fills && self.form.as_ref() == Some(&now.form)) {
+            let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 200), text, note: note.trim().into(), site: mild, form: fills };
+            match self.consult(ask)? {
+                Decision::Site if mild => self.clicks.push(here),
+                Decision::Form if fills => self.form = Some(now.form.clone()),
+                _ => {}
+            }
             // Während der Frage kann viel Zeit vergangen sein.
             let again = self.host.inspect(tab, r)?;
-            if !same(&now, &again) || self.host.url(tab)? != url { return refused(CHANGED) }
+            if !same(&now, &again) || (submits && now.filled != again.filled) || self.host.url(tab)? != url { return refused(CHANGED) }
         }
         // Auch wenn die Eingabe scheitert, kann ein Teil im Feld stehen.
         if let Action::Type { text, .. } = &clean { self.typed.push((tidy(&now.name, 80), text.clone())) }
+        if submits { self.form = None }
         self.act(&clean)?;
         // Suchseiten ändern oft nur den Teil hinter `?`, das Formular bleibt dabei stehen.
         let path = |u: &str| u.split(['?', '#']).next().unwrap_or_default().to_owned();
-        if path(&self.host.url(tab)?) != path(&url) { self.typed.clear() }
+        if path(&self.host.url(tab)?) != path(&url) { self.typed.clear(); self.form = None }
         Ok(())
+    }
+
+    /// Reines Ausfüllen, das eine Freigabe "für dieses Formular" abdecken darf.
+    /// Die Seite kann Getipptes sofort lesen. Es muss darum aus dem Auftrag stammen, oder die KI kennt gar nichts Fremdes.
+    fn fills(&self, action: &Action, e: &Element) -> bool {
+        if e.form.is_empty() { return false }
+        match action {
+            Action::Type { text, .. } => {
+                let (text, own) = (flat(text), Site::parse(&e.page));
+                let alone = !self.recalls && self.texts.iter().all(|(s, _)| Some(s) == own.as_ref());
+                alone || (!text.is_empty() && flat(&self.user).contains(&text))
+            }
+            Action::Select { option, .. } => !weighty(&e.name) && !weighty(option),
+            Action::Click { .. } => matches!(e.kind.as_str(), "checkbox" | "radio") && !weighty(&e.name),
+            _ => false,
+        }
     }
 
     /// Alle Wege zu einer Adresse führen hier durch.
@@ -454,7 +489,7 @@ impl<'a> Gate<'a> {
         // Auf einer gerade erst freigegebenen Website reicht die eine Frage, sie zeigte die ganze Adresse.
         if download || weighty_url(&address) || (short && weighty(&element)) || (!fresh && !known) {
             let action = if download { "download" } else { "open" };
-            self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false })?;
+            self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false, form: false })?;
         }
         if new_tab || self.tab.is_none() {
             self.cancel.check()?;
@@ -464,6 +499,7 @@ impl<'a> Gate<'a> {
             self.events.acting(Some(id));
         }
         self.typed.clear();
+        self.form = None;
         self.act(&Action::Navigate { url: address.into() })
     }
 
@@ -514,7 +550,7 @@ impl<'a> Gate<'a> {
     /// Fragt, ob die KI auf einer Website arbeiten darf.
     fn enter(&mut self, site: &Site, element: &str, url: &str, note: String) -> Result<()> {
         if self.sites.iter().any(|s| s.covers(site)) { return Ok(()) }
-        let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 200), text: url.into(), note, site: true };
+        let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 200), text: url.into(), note, site: true, form: false };
         match self.consult(ask)? {
             Decision::Site => self.sites.push(site.clone()),
             _ => self.visit = Some(site.clone()),
@@ -550,6 +586,9 @@ impl<'a> Gate<'a> {
         from.map_or(String::new(), |(s, _)| format!("{} {s}.", self.lang.pick("Enthält Text von", "Contains text from")))
     }
 }
+
+/// Eine Zeile der Absende-Frage. Beschriftungen enden oft schon mit einem Doppelpunkt.
+fn line(name: &str, value: &str) -> String { format!("{}: {value}", name.trim_end_matches([':', '*', ' '])) }
 
 fn decoded(url: &Url) -> String {
     let query: String = url.query_pairs().map(|(k, v)| format!("{k} {v} ")).collect();
