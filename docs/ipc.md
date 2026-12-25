@@ -29,6 +29,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
+| `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. Fehlt der Befehl, zählt die Oberfläche in `history.list` |
 | `history.delete` / `history.clear` | `id` / `since` (ms, 0 = alles) | |
 | `bookmark.list` | | `[{id, url, title, folder}]` |
 | `bookmark.set` | `url, title, folder?, on` | `{on}` |
@@ -42,7 +43,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet |
 | `page.zoom` | `delta: 1/-1/0` | `{percent}` |
 | `page.print`, `page.devtools`, `page.view_source` | | |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state, time?}]`, `state`: running, paused, done, failed; `time`: Beginn in ms, für die Gruppen nach Tagen |
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
@@ -54,7 +55,7 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.pos
 `win.buttons`: Diese Ecke oben rechts gehört den echten Windows-Knöpfen. Die Oberfläche ist dort ausgestanzt und lässt sie frei.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}]}`.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `bookmark_bar` bool (Vorgabe false), `shield` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}]}`.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

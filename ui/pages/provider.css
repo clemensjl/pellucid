@@ -1,0 +1,24 @@
+.pg-prov { display: grid; gap: 8px; width: 100% }
+.pg-prov-group { border-radius: var(--r-m); box-shadow: inset 0 0 0 1px var(--line); transition: background var(--mid) }
+.pg-prov-group[data-open="true"] { background: var(--field); box-shadow: var(--edge) }
+.pg-prov-head { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: start; padding: 13px 14px; border-radius: var(--r-m) }
+.pg-prov-head:active { background: var(--press) }
+.pg-prov-head input { appearance: none; width: 18px; height: 18px; margin: 1px 0 0; border-radius: 50%; border: 1.5px solid var(--ink-3); outline-offset: 3px }
+.pg-prov-head input:checked { border: 5.5px solid var(--ink) }
+.pg-prov-head strong, .pg-prov-row strong { display: block; font-weight: 600 }
+.pg-prov-ok { display: flex; align-items: center; gap: 4px; color: var(--good); font-size: var(--t-s); font-weight: 550 }
+.pg-prov-ok .pg-ic { width: 18px; height: 18px }
+.pg-prov-body { padding: 2px 14px 16px 46px }
+.pg-prov-form { display: grid; gap: 14px }
+.pg-prov-field { display: grid; gap: 5px; justify-items: start }
+.pg-prov-field > span:first-child, .pg-prov-field label { font-size: var(--t-s); font-weight: 550 }
+.pg-prov-field small { font-size: var(--t-s); color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere }
+.pg-prov-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
+.pg-prov-list { display: grid; gap: 4px; justify-items: start }
+.pg-prov-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center; width: 100%; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.pg-prov-out { grid-column: 1 / -1; display: grid; gap: 10px }
+.pg-prov-out:empty { display: none }
+.pg-prov-model { display: flex; align-items: center; gap: 12px; font-size: var(--t-s); font-weight: 550 }
+.pg-prov-note { padding: 10px 0 4px }
+@media (hover: hover) { .pg-prov-group[data-open="false"] .pg-prov-head:hover { background: var(--hover) } }
+@container (width < 520px) { .pg-prov-body { padding-left: 14px } .pg-prov-row { grid-template-columns: 1fr } .pg-prov-row .pg-btn { justify-self: start } }
