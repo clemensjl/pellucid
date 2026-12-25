@@ -209,8 +209,10 @@ fn remove(place: &Place, data: &Path, wipe: bool) -> (bool, PathBuf) {
     if let Some(link) = menu_entry(place) { _ = fs::remove_file(link) }
     let key = wide(&entry(place));
     unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr())) };
+    // Zuerst der Merker: Solange dort eine Probe steht, lässt `tidy` die alte Version liegen.
+    _ = fs::remove_file(place.dir.join(program::STAND));
     program::tidy(&place.dir);
-    for name in PAPERS.iter().map(|p| p.0).chain([NEW, program::STAND]) { _ = fs::remove_file(place.dir.join(name)) }
+    for name in PAPERS.iter().map(|p| p.0).chain([NEW]) { _ = fs::remove_file(place.dir.join(name)) }
 
     // Sich selbst kann ein laufendes Programm nicht löschen, aber beiseitelegen. Den Rest erledigt cmd, sobald es beendet ist.
     let away = std::env::temp_dir().join(format!("pellucid-entfernt-{}.exe", std::process::id()));
@@ -309,6 +311,8 @@ mod tests {
         let fill = || {
             fs::create_dir_all(&dir).unwrap();
             for name in [EXE, NEW, program::STAND, "LICENSE", "Pellucid.lnk", "pellucid.alt.exe"] { fs::write(dir.join(name), "{}").unwrap() }
+            // Mitten in der Probe einer neuen Version entfernt: Auch dann bleibt keine alte liegen.
+            program::set_stand(&dir, &json!({"trial": {"version": "9.0.0", "previous": "pellucid.alt.exe"}})).unwrap();
             register(&place).unwrap();
             assert_eq!(installed_version(&place).as_deref(), Some(brand::VERSION));
         };

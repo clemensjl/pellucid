@@ -17,6 +17,13 @@ $schluessel = Join-Path $HOME '.pellucid-signing\ed25519.pem'
 $openssl = @((Get-Command openssl -ErrorAction SilentlyContinue).Source, "$env:ProgramFiles\Git\mingw64\bin\openssl.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $openssl) { throw 'openssl fehlt. Es kommt mit Git für Windows.' }
 if (-not (Test-Path $schluessel)) { throw "Der private Schlüssel fehlt: $schluessel" }
+# Andere Programme tragen sich hier gern ein, etwa die Codex-Sandbox. Lesen darf nur dieser Benutzer.
+foreach ($ort in (Split-Path $schluessel), $schluessel) {
+    $erbe = if (Test-Path $ort -PathType Container) { '(OI)(CI)F' } else { 'F' }
+    icacls $ort /reset /q | Out-Null
+    icacls $ort /inheritance:r /grant:r "${env:USERDOMAIN}\${env:USERNAME}:$erbe" /q | Out-Null
+    if ($LASTEXITCODE) { throw "Die Rechte lassen sich nicht setzen: $ort" }
+}
 
 function Invoke-Step($was, [scriptblock]$befehl) {
     Write-Host "== $was"

@@ -12,7 +12,7 @@ Aus einem anderen Ordner als `%LOCALAPPDATA%\Programs\Pellucid` oder ohne Schrei
 `update.json`: `{"signed": "<Text>", "signature": "<Ed25519, hex>"}`. Unterschrieben ist `pellucid-update-1`, ein Zeilenumbruch und der Text. Darin steht:
 `{"version", "oldest", "size", "sha256", "notes": {"de", "en"}}`. Versionen vor `oldest` können nicht direkt wechseln und bekommen den Link.
 
-Der öffentliche Schlüssel liegt in `assets/update-key.pub` und fest in der exe, der private in `~/.pellucid-signing/ed25519.pem`. **Geht der private verloren, bekommt keine ausgelieferte Version je wieder ein Update.** Er braucht eine Sicherung außerhalb dieses PCs.
+Der öffentliche Schlüssel liegt in `assets/update-key.pub` und fest in der exe, der private in `~/.pellucid-signing/ed25519.pem`. **Geht der private verloren, bekommt keine ausgelieferte Version je wieder ein Update.** Er braucht eine Sicherung außerhalb dieses PCs. Lesen darf ihn nur der eigene Benutzer: Das Skript setzt die Rechte vor jedem Lauf neu, weil sich andere Programme dort eintragen können.
 
 ## Veröffentlichen
 `version` in `crates/app/Cargo.toml` erhöhen, committen, pushen, dann:

@@ -178,6 +178,8 @@ fn look(b: &mut Browser, by_hand: bool) {
         ui_thread::remote(move |b| {
             let u = &mut b.update;
             u.busy = false;
+            // Mitten im Einsetzen zählt nur dessen Ausgang. Der nächste Prüflauf findet die Antwort im Zwischenspeicher.
+            if u.phase == Phase::Installing { return }
             u.checked = found.checked;
             u.due = if found.error.is_empty() { found.checked + EVERY } else { now() + RETRY };
             // Ohne Netz bleibt gültig, was schon bereitliegt.
@@ -276,7 +278,13 @@ fn go(b: &mut Browser) {
 }
 
 /// Beim Beenden doch geblieben.
-pub fn stay(b: &mut Browser) { b.update.wanted = false }
+pub fn stay(b: &mut Browser) {
+    let u = &mut b.update;
+    u.wanted = false;
+    // Nach dem Einrichten wartet keine neue Version. Dieses Pellucid sucht weiter und bietet das Einrichten wieder an.
+    if u.phase != Phase::Ready { u.swapped = false }
+    tell(b);
+}
 
 /// Aus `Browser::quit`, wenn nichts mehr dagegenspricht. `true`: Der Tausch läuft noch, `quit` kommt danach wieder.
 pub fn before_quit(b: &mut Browser) -> bool {
@@ -292,16 +300,16 @@ pub fn before_quit(b: &mut Browser) -> bool {
     tell(b);
     background(move || {
         let result = program::swap(&place().dir, &offer);
-        ui_thread::remote(move |b| finish(b, result, Phase::None));
+        ui_thread::remote(move |b| finish(b, result, Phase::Ready, Phase::None));
     });
     true
 }
 
-fn finish(b: &mut Browser, result: Result<(), &'static str>, otherwise: Phase) {
+fn finish(b: &mut Browser, result: Result<(), &'static str>, done: Phase, otherwise: Phase) {
     let u = &mut b.update;
     match result {
         Ok(()) => {
-            (u.swapped, u.phase) = (true, Phase::Ready);
+            (u.swapped, u.phase) = (true, done);
             b.quit();
         }
         Err(why) => {
@@ -315,12 +323,14 @@ fn finish(b: &mut Browser, result: Result<(), &'static str>, otherwise: Phase) {
 
 /// Aus den Einstellungen eines nicht eingerichteten Pellucid. Danach läuft das eingerichtete weiter.
 fn set_up(b: &mut Browser) {
-    let before = std::mem::replace(&mut b.update.phase, Phase::Installing);
+    // Ein laufender Prüflauf meldet sich nicht mehr, „wird geprüft“ bliebe sonst stehen.
+    let before = if b.update.phase == Phase::Manual { Phase::Manual } else { Phase::None };
+    b.update.phase = Phase::Installing;
     b.update.wanted = true;
     tell(b);
     background(move || {
         unsafe { _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
         let result = setup::install(place()).map_err(|_| "setup");
-        ui_thread::remote(move |b| finish(b, result, before));
+        ui_thread::remote(move |b| finish(b, result, before, before));
     });
 }

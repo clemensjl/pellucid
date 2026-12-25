@@ -16,7 +16,8 @@ let now = {};
 /** Einträge für das Menü, leer ohne Update. */
 export function items() {
   const { phase, version, back } = now;
-  const item = phase === 'installing' ? { label: t('up.menu_running'), off: true }
+  // Ohne Version wird Pellucid nur eingerichtet, das ist kein Update.
+  const item = phase === 'installing' && version ? { label: t('up.menu_running'), off: true }
     : phase === 'ready' ? { label: t('up.menu_ready', { version }), hint: t('up.menu_ready_hint') }
       : phase === 'manual' ? { label: t('up.menu_manual', { version }) }
         : back ? { label: t('up.menu_back') } : null;
