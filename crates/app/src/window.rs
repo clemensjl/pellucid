@@ -83,6 +83,13 @@ pub fn apply_glass(hwnd: HWND, dark: bool, popup: bool) {
     }
 }
 
+/// Liegt die Titelleiste auf einem Bildschirm? Sonst käme das Fenster nach dem Abstecken eines Monitors nie wieder.
+/// Der Rand zählt nicht, er ist zum Teil unsichtbar.
+pub fn reachable(r: &RECT) -> bool {
+    let bar = RECT { left: r.left + 50, top: r.top, right: r.right - 50, bottom: r.top + 50 };
+    unsafe { !MonitorFromRect(&bar, MONITOR_DEFAULTTONULL).is_invalid() }
+}
+
 pub fn create_main(rect: Option<RECT>) -> Result<HWND> {
     unsafe {
         let r = rect.unwrap_or(RECT { left: CW_USEDEFAULT, top: 0, right: CW_USEDEFAULT, bottom: 0 });
@@ -272,6 +279,12 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 ui_thread::later(|b| b.quit());
                 LRESULT(0)
             }
+            // Nach der Rückkehr kann der Prozess sofort enden, darum nicht erst in die Schlange.
+            WM_ENDSESSION if wp.0 != 0 => {
+                ui_thread::later(|b| b.windows_ends());
+                ui_thread::drain();
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -311,4 +324,15 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
 
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lost_windows() {
+        assert!(reachable(&RECT { left: 100, top: 100, right: 900, bottom: 700 }));
+        assert!(!reachable(&RECT { left: 90_000, top: 100, right: 91_000, bottom: 700 }));
+        assert!(!reachable(&RECT { left: -993, top: -900, right: 7, bottom: 7 }));
+    }
 }

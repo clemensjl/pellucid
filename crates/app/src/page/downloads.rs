@@ -16,6 +16,8 @@ use crate::{background, brand, browser::{Browser, START}, ipc::Reply, ui_thread,
 pub struct Downloads {
     /// Neueste zuerst.
     list: Vec<Download>,
+    /// Zuletzt aus der Liste genommen und wo er stand, für `download.restore`.
+    removed: Option<(usize, Download)>,
     next: u64,
     /// Views geschlossener Tabs, deren Download noch läuft. Mit der View würde er abbrechen.
     kept: Vec<(u32, View)>,
@@ -108,7 +110,10 @@ impl Downloads {
         }
     }
     /// Leert die Liste. Laufende bleiben, die Dateien auch.
-    pub fn forget(&mut self) { self.list.retain(Download::active) }
+    pub fn forget(&mut self) {
+        self.list.retain(Download::active);
+        self.removed = None;
+    }
     fn json(&self) -> Value { self.list.iter().map(Download::json).collect() }
     fn find(&mut self, id: u64) -> Option<&mut Download> { self.list.iter_mut().find(|d| d.id == id) }
     pub fn running_in(&self, tab: u32) -> bool {
@@ -304,6 +309,12 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
     let id = args["id"].as_u64().unwrap_or(0);
+    if cmd == "download.restore" {
+        let d = &mut b.page.downloads;
+        if let Some((at, gone)) = d.removed.take_if(|r| r.1.id == id) { d.list.insert(at.min(d.list.len()), gone) }
+        super::save(b);
+        return reply.send(Ok(b.page.downloads.json()));
+    }
     let Some(d) = b.page.downloads.find(id) else { return reply.send(Err("Diesen Download gibt es nicht mehr".into())) };
     let op = d.live.as_ref().map(|l| l.0.clone());
     match cmd {
@@ -325,7 +336,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "download.cancel" => if let Some(op) = op { unsafe { _ = op.Cancel() } },
         "download.remove" => {
             if let Some(op) = op.filter(|_| d.active()) { unsafe { _ = op.Cancel() } }
-            b.page.downloads.list.retain(|d| d.id != id);
+            let d = &mut b.page.downloads;
+            if let Some(at) = d.list.iter().position(|d| d.id == id) {
+                let mut gone = d.list.remove(at);
+                if gone.active() { gone.state = "failed" }
+                (gone.live, gone.unknown) = (None, false);
+                d.removed = Some((at, gone));
+            }
             super::save(b);
             release(b);
         }

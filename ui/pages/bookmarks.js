@@ -1,11 +1,11 @@
-import { h, empty, toast, flush } from './kit.js';
+import { h, empty, toast } from './kit.js';
 import { frame, group, pageRow, lift } from './list.js';
 import { state as line } from './rows.js';
 
 export function render(root, ctx) {
   const { call, t } = ctx;
   let all = [], query = '';
-  const body = frame(root, ctx, { title: t('bookmarks.title'), find: t('bookmarks.search'), oninput: (q) => { query = q; flush(); draw(); } });
+  const body = frame(root, ctx, { title: t('bookmarks.title'), find: t('bookmarks.search'), oninput: (q) => { query = q; draw(); } });
 
   function draw() {
     const q = query.toLowerCase(), hits = all.filter((b) => `${b.title} ${b.url} ${b.folder ?? ''}`.toLowerCase().includes(q));
@@ -23,7 +23,10 @@ export function render(root, ctx) {
         all = all.filter((o) => o !== b);
         if (!all.length) draw();
         const undo = () => { all = before; el.isConnected ? back() : draw(); };
-        toast(ctx, t('bookmarks.deleted'), { undo, commit: () => call('bookmark.set', { url: b.url, title: b.title, folder: b.folder, on: false }).catch((e) => { undo(); toast(ctx, t('pg.error', { why: e.message })); }) });
+        const failed = (e) => toast(ctx, t('pg.error', { why: e.message }));
+        call('bookmark.set', { url: b.url, on: false }).then(
+          () => toast(ctx, t('bookmarks.deleted'), { undo: () => call('bookmark.set', { ...b, on: true }).then(undo, failed) }),
+          (e) => { undo(); failed(e); });
       })));
       return g.el;
     }));

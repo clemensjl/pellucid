@@ -2,7 +2,7 @@
 use pellucid_shield::Shield;
 use pellucid_store::Store;
 use serde_json::{Value, json};
-use std::{path::PathBuf, rc::Rc, sync::Arc, time::Instant};
+use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
@@ -37,6 +37,8 @@ pub struct Tab {
     pub last_used: Instant,
     /// View ist da, aber angehalten.
     pub napping: bool,
+    /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
+    moves: u32,
 }
 
 impl Tab {
@@ -72,9 +74,13 @@ pub struct Browser {
     pub top: f64,
     right: f64,
     full_page: bool,
+    /// Das Fenster ist nur wegen der Webseite im Vollbild, nicht wegen F11.
+    full_for_page: bool,
     restore_placement: Option<WINDOWPLACEMENT>,
     /// Neue Tabs, bei denen noch offen ist, ob sie nach vorn kommen.
     undecided: Vec<u32>,
+    /// Die Sitzung wird gleich geschrieben, siehe `save_soon`.
+    saving: Cell<bool>,
 }
 
 /// Adresse oder Suche? Gibt immer eine ladbare Adresse zurück.
@@ -145,15 +151,15 @@ impl Browser {
         let rect = match (num("x"), num("y"), num("w"), num("h")) {
             (Some(x), Some(y), Some(w), Some(h)) if w > 200 && h > 200 => Some(RECT { left: x, top: y, right: x + w, bottom: y + h }),
             _ => None,
-        };
+        }.filter(window::reachable);
         let hwnd = window::create_main(rect)?;
         ui_thread::set_target(hwnd);
         unsafe { _ = ShowWindow(hwnd, if place["maximized"] == true { SW_SHOWMAXIMIZED } else { SW_SHOW }) };
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false,
-            restore_placement: None, started, dir, page: Default::default(), undecided: vec![],
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false, full_for_page: false,
+            restore_placement: None, started, dir, page: Default::default(), undecided: vec![], saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true {
@@ -237,7 +243,7 @@ impl Browser {
     /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
     pub fn restart_engine(&mut self) {
         self.overlay.hide();
-        if std::mem::take(&mut self.full_page) { self.fullscreen(false) }
+        self.page_fullscreen(false);
         self.env = None;
         self.ui = None;
         self.overlay = Overlay::default();
@@ -259,10 +265,12 @@ impl Browser {
     fn emit_tabs(&self) {
         self.emit("tabs", json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active}));
         self.name_window();
+        self.save_soon();
     }
     pub fn emit_tab(&self, id: u32) {
         if let Some(t) = self.tab(id) { self.emit("tab", t.json()) }
         if id == self.active { self.name_window() }
+        self.save_soon();
     }
     /// Seitentitel für Taskleiste und Alt+Tab.
     fn name_window(&self) {
@@ -307,7 +315,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
-            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, moves: 0,
         });
         id
     }
@@ -335,9 +343,9 @@ impl Browser {
         self.overlay.hide();
         self.wake(id);
         // Das Vollbild gehört dem Video im alten Tab.
-        if before != id && std::mem::take(&mut self.full_page) {
+        if before != id && self.full_page {
             if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
-            self.fullscreen(false);
+            self.page_fullscreen(false);
         }
         self.arrange();
         if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
@@ -382,7 +390,7 @@ impl Browser {
             (tab.title, tab.favicon, tab.color) = Default::default();
             (tab.loading, tab.back, tab.forward, tab.audible) = (false, false, false, false);
             page::closing(self, id, view);
-            if self.active == id && std::mem::take(&mut self.full_page) { self.fullscreen(false) }
+            if self.active == id { self.page_fullscreen(false) }
             self.arrange();
         } else if let Some(v) = &tab.view {
             v.navigate(url);
@@ -406,12 +414,17 @@ impl Browser {
         if tab.internal() || tab.view.is_some() || tab.loading { return }
         tab.loading = true;
         View::create(&env, hwnd, false, move |b, view| {
-            let Ok(view) = view else { return };
-            let Some(url) = b.tab(id).map(|t| t.url.clone()) else { return };
+            let Ok(view) = view else { return b.patch(id, |t| t.loading = false) };
+            let Some(url) = b.awaits_view(id) else { return };
             b.adopt(id, view);
             if let Some(v) = b.tab(id).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
             if b.active == id { b.arrange(); b.focus_page() }
         });
+    }
+
+    /// Adresse eines Tabs, der noch auf seine View wartet. Inzwischen kann er zu oder auf einer internen Seite sein.
+    fn awaits_view(&self, id: u32) -> Option<String> {
+        self.tab(id).filter(|t| t.view.is_none() && !t.internal()).map(|t| t.url.clone())
     }
 
     /// Verdrahtet eine frische View mit ihrem Tab.
@@ -435,10 +448,12 @@ impl Browser {
                 s.SetIsPasswordAutosaveEnabled(true)?;
                 s.SetIsGeneralAutofillEnabled(true)?;
             }
-            web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |web, _| {
+            web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |web, args| {
+                let mut fresh = BOOL(1);
+                if let Some(a) = args { a.IsNewDocument(&mut fresh)? }
                 if let Some(web) = web {
                     let url = text(|p| web.Source(p));
-                    ui_thread::later(move |b| b.navigated(id, url));
+                    ui_thread::later(move |b| b.navigated(id, url, fresh.as_bool()));
                 }
                 Ok(())
             })), &mut token)?;
@@ -453,10 +468,7 @@ impl Browser {
                 ui_thread::later(move |b| {
                     b.page_says(id, |t| t.loading = false);
                     // Fehlerseiten, Downloads und Quelltext gehören nicht in den Verlauf.
-                    if let Some(t) = b.tab(id).filter(|t| ok.as_bool() && t.view.is_some() && !t.url.starts_with("view-source:")) {
-                        let (store, url) = (b.store.clone(), t.url.clone());
-                        background(move || store.visit(&url, &title));
-                    }
+                    if ok.as_bool() { b.visited(id, title) }
                 });
                 Ok(())
             })), &mut token)?;
@@ -488,7 +500,7 @@ impl Browser {
             web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(move |web, _| {
                 let mut on = BOOL(0);
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
-                ui_thread::later(move |b| if b.active == id { b.full_page = on.as_bool(); b.fullscreen(on.as_bool()) });
+                ui_thread::later(move |b| if b.active == id { b.page_fullscreen(on.as_bool()) });
                 Ok(())
             })), &mut token)?;
             web.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
@@ -517,7 +529,7 @@ impl Browser {
     }
 
     fn open_child(&mut self, opener: u32, args: ICoreWebView2NewWindowRequestedEventArgs, deferral: ICoreWebView2Deferral, quiet: bool) {
-        let Some(env) = self.env.clone() else { return };
+        let Some(env) = self.env.clone() else { unsafe { _ = deferral.Complete() }; return };
         let url = text(|p| unsafe { args.Uri(p) });
         let scheme = url.split(':').next().unwrap_or_default().to_ascii_lowercase();
         if !matches!(scheme.as_str(), "" | "http" | "https" | "about" | "blob" | "data" | "file" | "javascript") {
@@ -547,7 +559,8 @@ impl Browser {
             ui_thread::after(500, move |b| decide(b, "null"));
         }
         View::create(&env, self.hwnd, false, move |b, view| {
-            if let Ok(view) = view && b.tab(id).is_some() {
+            if view.is_err() { b.patch(id, |t| t.loading = false) }
+            if let Ok(view) = view && b.awaits_view(id).is_some() {
                 // Erst verdrahten, dann übergeben: Danach lädt die Seite schon.
                 let web = view.web.clone();
                 b.adopt(id, view);
@@ -569,13 +582,34 @@ impl Browser {
         if self.tab(id).is_some_and(|t| t.view.is_some()) { self.patch(id, change) }
     }
 
-    fn navigated(&mut self, id: u32, url: String) {
+    /// `fresh`: neues Dokument. Sonst hat die Seite nur ihre Adresse gewechselt, wie YouTube beim nächsten Video.
+    fn navigated(&mut self, id: u32, url: String, fresh: bool) {
+        let page = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
+        let Some(tab) = self.tab_mut(id) else { return };
+        if page(&tab.url) != page(&url) {
+            tab.moves += 1;
+            let moves = tab.moves;
+            // Neue und noch ladende Dokumente trägt `NavigationCompleted` ein. Der Titel kommt meist erst nach der Adresse.
+            if !fresh && !tab.loading {
+                ui_thread::after(1500, move |b| {
+                    let title = b.tab(id).filter(|t| t.moves == moves && !t.loading).map(|t| t.title.clone());
+                    if let Some(title) = title { b.visited(id, title) }
+                });
+            }
+        }
         self.page_says(id, |t| {
             // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
             if t.url.strip_prefix("view-source:") == Some(&url) { return }
             t.secure = url.starts_with("https://");
             t.url = url;
         });
+    }
+
+    /// Trägt die Seite in den Verlauf ein.
+    fn visited(&self, id: u32, title: String) {
+        let Some(t) = self.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")) else { return };
+        let (store, url) = (self.store.clone(), t.url.clone());
+        background(move || store.visit(&url, &title));
     }
 
     // ---- Anordnung und Fenster
@@ -601,9 +635,11 @@ impl Browser {
         self.overlay.hide();
         self.arrange();
         self.emit("win", self.win_state());
+        self.save_soon();
     }
     pub fn window_moved(&mut self) {
         self.overlay.hide();
+        self.save_soon();
         let views = self.ui.iter().chain(self.tab(self.active).and_then(|t| t.view.as_ref()));
         for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
@@ -626,7 +662,24 @@ impl Browser {
         self.theme_changed();
     }
 
-    pub fn fullscreen(&mut self, on: bool) {
+    /// Video im Vollbild. War das Fenster schon vorher mit F11 im Vollbild, bleibt es danach dabei.
+    fn page_fullscreen(&mut self, on: bool) {
+        if std::mem::replace(&mut self.full_page, on) == on { return }
+        if on { self.full_for_page = self.restore_placement.is_none() }
+        if on == self.restore_placement.is_some() || !self.full_for_page {
+            self.arrange();
+            self.emit("win", self.win_state());
+        } else {
+            self.fullscreen(on);
+        }
+    }
+    /// F11. Was der Nutzer selbst wählt, macht das Ende eines Videos nicht rückgängig.
+    fn toggle_fullscreen(&mut self) {
+        self.full_for_page = false;
+        self.fullscreen(self.restore_placement.is_none());
+    }
+
+    fn fullscreen(&mut self, on: bool) {
         if on == self.restore_placement.is_some() { return }
         unsafe {
             use windows::Win32::Graphics::Gdi::*;
@@ -650,21 +703,38 @@ impl Browser {
         self.emit("win", self.win_state());
     }
 
-    pub fn save_session(&self) {
+    fn session(&self) -> Value {
         let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         unsafe { _ = GetWindowPlacement(self.hwnd, &mut place) };
         let place = self.restore_placement.unwrap_or(place);
         let r = place.rcNormalPosition;
         let tabs: Vec<_> = self.tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned})).collect();
-        self.store.save_session(&json!({
+        json!({
             "tabs": tabs, "active": self.index(self.active).unwrap_or(0),
             "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": place.showCmd == SW_SHOWMAXIMIZED.0 as u32},
-        }));
+        })
+    }
+
+    /// Hält die Sitzung auf der Platte aktuell, für Absturz und Stromausfall. Höchstens alle zwei Sekunden und nur,
+    /// wenn sich etwas geändert hat. Ohne Tabs ist der Browser gerade am Beenden und hat schon gespeichert.
+    fn save_soon(&self) {
+        if self.saving.replace(true) { return }
+        ui_thread::after(2000, |b| {
+            b.saving.set(false);
+            if b.tabs.is_empty() || !b.store.keep_session(b.session()) { return }
+            let store = b.store.clone();
+            background(move || store.write_session());
+        });
+    }
+
+    /// Windows fährt herunter oder meldet ab. Danach darf der Prozess jederzeit weg sein.
+    pub fn windows_ends(&self) {
+        if !self.tabs.is_empty() { self.store.save_session(&self.session()) }
     }
 
     pub fn quit(&mut self) {
         if !page::may_quit(self) { return }
-        self.save_session();
+        self.store.save_session(&self.session());
         self.tabs.clear();
         self.ui = None;
         self.overlay = Overlay::default();
@@ -722,7 +792,7 @@ impl Browser {
             "previous" => self.select(self.tabs[(i + n - 1) % n].id),
             "last" => self.select(self.tabs[n - 1].id),
             "address" => self.focus_address(),
-            "fullscreen" => { let on = self.restore_placement.is_none(); self.fullscreen(on) }
+            "fullscreen" => self.toggle_fullscreen(),
             _ => if let Some(d) = name.strip_prefix("tab") {
                 if let Some(t) = d.parse::<usize>().ok().and_then(|d| self.tabs.get(d - 1)) { self.select(t.id) }
             } else if let Some(cmd) = name.strip_prefix("nav.") {
@@ -815,7 +885,7 @@ impl Browser {
             "win.max" => unsafe { _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }) },
             "win.close" => self.quit(),
             "win.resize_top" => window::resize_top(self.hwnd),
-            "win.fullscreen" => { let on = self.restore_placement.is_none(); self.fullscreen(on) }
+            "win.fullscreen" => self.toggle_fullscreen(),
             "layout.set" => {
                 self.top = args["top"].as_f64().unwrap_or(self.top);
                 self.right = args["right"].as_f64().unwrap_or(self.right);

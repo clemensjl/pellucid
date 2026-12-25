@@ -6,7 +6,7 @@
 use super::{crypto, error, http::{Endpoint, form}, keys::{self, Key}, openai::{self, OpenAi}, stopped};
 use crate::{Cancel, Error, Model, Part, Provider, Request, Result};
 use serde_json::{Value, json};
-use std::{io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, sync::Mutex, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, sync::{Mutex, MutexGuard}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 const AUTH: &str = "https://auth.openai.com";
 /// Fester Einstieg für die erste Anmeldung. Danach gilt die Kennung, die OpenAI vergibt.
@@ -33,6 +33,13 @@ fn signed_out() -> Error { error("auth", "Du bist nicht mit ChatGPT angemeldet. 
 fn sign_in_failed(why: &str) -> Error { error("auth", format!("Die Anmeldung bei ChatGPT hat nicht geklappt: {why} Versuch es noch einmal.")) }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs()) }
 
+/// Wer den Datensatz ändert, hält diese Sperre vom Lesen bis zum Schreiben. Sonst schriebe eine laufende
+/// Erneuerung die Anmeldung nach dem Abmelden wieder zurück.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl ChatGpt {
     pub fn new() -> Self { Self { auth: AUTH.into(), api: openai::BASE.into(), store: "chatgpt" } }
     #[cfg(test)]
@@ -48,11 +55,15 @@ impl ChatGpt {
     /// Meldet an. `open` öffnet eine Adresse im Browser. Wartet, bis der Nutzer fertig ist, oder bis `cancel`.
     pub fn sign_in(&self, attempt: Option<Attempt>, open: &dyn Fn(&str), cancel: &Cancel) -> Result<()> {
         let attempt = attempt.unwrap_or_else(Attempt::new);
-        let mut record = self.load()?;
-        if !record["host"].is_string() {
-            record["host"] = json!(host_id());
-            self.save(&record)?;
-        }
+        let record = {
+            let _alone = alone();
+            let mut record = self.load()?;
+            if !record["host"].is_string() {
+                record["host"] = json!(host_id());
+                self.save(&record)?;
+            }
+            record
+        };
         let listener = TcpListener::bind("127.0.0.1:0").and_then(|listener| { listener.set_nonblocking(true)?; Ok(listener) })
             .map_err(|_| sign_in_failed("Pellucid konnte keine lokale Adresse für die Rückkehr öffnen."))?;
         let port = listener.local_addr().map_err(|_| sign_in_failed("Es gibt keine lokale Adresse für die Rückkehr."))?.port();
@@ -93,6 +104,11 @@ impl ChatGpt {
         let keyring = Endpoint { name: "OpenAI", base: self.auth.clone(), headers: Vec::new(), key: None }.get("/.well-known/jwks.json", TIMEOUT)?;
         let claims = tokens["id_token"].as_str().and_then(|token| claims(token, &keyring, &client, &attempt.nonce, now()))
             .ok_or_else(|| sign_in_failed("Der Ausweis von OpenAI war ungültig."))?;
+        // Die Anmeldung im Browser dauert Minuten. Inzwischen kann abgebrochen, abgemeldet oder erneuert worden sein.
+        let _alone = alone();
+        if cancel.stopped() { return Err(stopped()); }
+        let mut record = self.load()?;
+        if record["client_id"].as_str() != known.as_deref() { return Err(sign_in_failed("Die gespeicherte Anmeldung hat sich inzwischen geändert.")); }
         if record["subject"].as_str().is_some_and(|known| claims["sub"] != known) {
             return Err(error("auth", "Das ist ein anderes ChatGPT-Konto als bisher. Melde dich in Pellucid zuerst ab, dann mit dem neuen Konto an."));
         }
@@ -118,6 +134,7 @@ impl ChatGpt {
 
     /// Meldet ab und widerruft den Zugang bei OpenAI. Danach ist auch ein anderes Konto möglich.
     pub fn sign_out(&self) -> Result<()> {
+        let _alone = alone();
         let record = self.load()?;
         let revoked = match (record["refresh_token"].as_str(), record["client_id"].as_str()) {
             (Some(token), Some(client)) => form("OpenAI", &format!("{}/api/accounts/oauth/revoke", self.auth),
@@ -134,8 +151,7 @@ impl ChatGpt {
     /// Ein gültiger Zugang, bei Bedarf erneuert. Jede Erneuerung ersetzt auch das alte `refresh_token`,
     /// darum läuft immer nur eine.
     fn token(&self) -> Result<Key> {
-        static ONE: Mutex<()> = Mutex::new(());
-        let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _alone = alone();
         let mut record = self.load()?;
         let (Some(refresh), Some(client)) = (record["refresh_token"].as_str(), record["client_id"].as_str()) else { return Err(signed_out()) };
         if record["expires"].as_u64().is_some_and(|expires| expires > now() + 120)

@@ -57,30 +57,31 @@ export function provider(ctx, { onready = () => {} } = {}) {
     draw();
   }
 
-  /** Speichert, holt Modelle und stellt eine echte Mini-Anfrage. Klappt es nicht, gilt wieder der alte Anbieter. */
+  /** Holt Modelle und stellt eine echte Mini-Anfrage. Gespeichert wird erst, wenn beides klappt, bis dahin gilt der alte Anbieter samt Schlüssel. */
   async function connect(id, { key, base } = {}) {
     if (running) return;
     running = true;
     const before = ai(), name = info(id)?.name ?? id;
+    const base_url = base ?? (id === 'compatible' ? before.base_url : '');
     try {
-      // Ein alter Schlüssel darf nie an eine andere Adresse gehen.
-      if (key || (id === 'compatible' && base !== before.base_url)) await call('ai.key', { provider: id, key: key ?? '' });
-      const same = before.provider === id;
-      await save(ctx, 'ai', { ...before, provider: id, base_url: base ?? (id === 'compatible' ? before.base_url : ''), model: same ? before.model : '' });
-      const list = await call('ai.models', { provider: id }) ?? [];
+      const list = await call('ai.models', { provider: id, key, base_url }) ?? [];
       if (!list.length) throw new Error(t('ai.no_models'));
-      const model = list.some((m) => m.id === ai().model) ? ai().model : list[0].id;
-      const r = await call('ai.test', { provider: id, model });
+      const model = before.provider === id && list.some((m) => m.id === before.model) ? before.model : list[0].id;
+      const r = await call('ai.test', { provider: id, model, key, base_url });
       if (!r?.ok) throw new Error(r?.message ?? t('ai.no_answer'));
-      await save(ctx, 'ai', { ...ai(), model });
+      await save(ctx, 'ai', { ...ai(), provider: id, base_url, model });
+      try {
+        // Zieht der eigene Server ohne Schlüssel um, braucht den alten niemand mehr.
+        if (key || (id === 'compatible' && before.base_url && base_url !== before.base_url)) await call('ai.key', { provider: id, key, base_url });
+      } catch (e) {
+        // Nur den Anbieter zurücksetzen: Kurzbefehle können sich inzwischen geändert haben.
+        await save(ctx, 'ai', { ...ai(), provider: before.provider, model: before.model, base_url: before.base_url }).catch(() => {});
+        throw e;
+      }
       models = list; connected = id;
       result = { id, el: line('good', t('ai.ok', { name })) };
       onready(true);
     } catch (e) {
-      // Nur den Anbieter zurücksetzen: Kurzbefehle können sich inzwischen geändert haben.
-      await save(ctx, 'ai', { ...ai(), provider: before.provider, model: before.model, base_url: before.base_url }).catch(() => {});
-      // Der alte Schlüssel ist schon ersetzt, also stimmt „verbunden“ nicht mehr.
-      if (key && connected === id) { connected = ''; onready(false); }
       result = { id, el: line('bad', t('ai.fail', { name, why: e.message })) };
     }
     running = false;
@@ -100,7 +101,9 @@ export function provider(ctx, { onready = () => {} } = {}) {
     stop.remove();
   }
   const signOut = async () => {
-    try { await call('ai.sign_out', { provider: 'codex' }); } catch (err) { result = { id: 'codex', el: line('bad', err.message) }; return draw(); }
+    result = null;
+    // Ohne Netz ist man hier trotzdem abgemeldet, nur OpenAI weiß es noch nicht.
+    try { await call('ai.sign_out', { provider: 'codex' }); } catch (err) { result = { id: 'codex', el: line('bad', err.message) }; }
     if (ai().provider === 'codex') { connected = ''; await save(ctx, 'ai', { ...ai(), provider: '', model: '' }); onready(false); }
     await look();
   };

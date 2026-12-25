@@ -16,6 +16,7 @@ mod protocol;
 mod tests;
 
 use crate::{Cancel, Error, Message, Part, Provider, Result, Role};
+use keys::Key;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -73,7 +74,7 @@ fn probe(id: &str, base_url: &str) -> (&'static str, String) {
         "codex" => codex::state(PROBE),
         "ollama" => ollama::state(PROBE),
         "lmstudio" => chat::state_lmstudio(PROBE),
-        "compatible" => chat::state_compatible(base_url, PROBE),
+        "compatible" => chat::state_compatible(base_url, stored(id, base_url).ok().flatten(), PROBE),
         _ => match keys::read(id) {
             Ok(Some(_)) => ("ready", String::new()),
             Ok(None) => ("no_key", "Trag einen API-Schlüssel ein.".into()),
@@ -82,16 +83,35 @@ fn probe(id: &str, base_url: &str) -> (&'static str, String) {
     }
 }
 
+/// Trennt den Schlüssel von `compatible` von der Adresse, für die er gilt. Kommt in keinem von beiden vor.
+const BOUND: char = '\n';
+
+/// Der gespeicherte Schlüssel. Der von `compatible` gilt nur für die Adresse, mit der er gespeichert wurde.
+fn stored(id: &str, base_url: &str) -> Result<Option<Key>> {
+    let key = keys::read(id)?;
+    if id == "compatible" { for_address(key, base_url) } else { Ok(key) }
+}
+fn bind(key: &str, base_url: &str) -> Result<String> { Ok(format!("{key}{BOUND}{}", chat::normalize(base_url)?)) }
+fn for_address(key: Option<Key>, base_url: &str) -> Result<Option<Key>> {
+    let base = chat::normalize(base_url)?;
+    Ok(key.and_then(|key| key.expose().split_once(BOUND).filter(|(_, bound)| *bound == base).map(|(key, _)| Key::new(key))))
+}
+
 /// `base_url` gilt nur für `compatible`. Ollama folgt der Umgebungsvariable `OLLAMA_HOST`.
-pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> {
-    let key = |name: &str| keys::read(id)?
+pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> { open_with(id, base_url, "") }
+
+/// `candidate`: neuer Schlüssel zum Ausprobieren, noch nicht gespeichert. Leer heißt: der gespeicherte.
+pub fn open_with(id: &str, base_url: &str, candidate: &str) -> Result<Arc<dyn Provider>> {
+    let candidate = clean(candidate)?;
+    let find = || if candidate.is_empty() { stored(id, base_url) } else { Ok(Some(Key::new(candidate))) };
+    let key = |name: &str| find()?
         .ok_or_else(|| error("auth", format!("Für {name} ist kein Schlüssel hinterlegt. Trag ihn in den Einstellungen unter KI ein.")));
     Ok(match id {
         "anthropic" => Arc::new(anthropic::Anthropic::new(anthropic::BASE, key("Anthropic")?)),
         "openai" => Arc::new(openai::OpenAi::new(openai::BASE, key("OpenAI")?)),
         "openrouter" => Arc::new(chat::Chat::openrouter(chat::OPENROUTER, key("OpenRouter")?)),
-        "compatible" => Arc::new(chat::Chat::compatible(base_url, keys::read(id)?)?),
-        "lmstudio" => Arc::new(chat::Chat::lmstudio(keys::read(id)?)),
+        "compatible" => Arc::new(chat::Chat::compatible(base_url, find()?)?),
+        "lmstudio" => Arc::new(chat::Chat::lmstudio(find()?)),
         "ollama" => Arc::new(ollama::Ollama::new(&ollama::address())),
         "claude_code" => Arc::new(claude_code::ClaudeCode::find()?),
         // Der von OpenAI vorgesehene Weg zuerst; sonst das Programm, an dem der Nutzer schon angemeldet ist.
@@ -101,17 +121,27 @@ pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> {
     })
 }
 
-/// Speichert den Schlüssel in den Windows-Anmeldeinformationen, ein leerer löscht ihn.
-pub fn set_key(id: &str, key: &str) -> Result<()> {
-    if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
-        return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
-    }
+/// Landet in einer Kopfzeile: nur sichtbares ASCII.
+fn clean(key: &str) -> Result<&str> {
     let key = key.trim();
-    // Landet in einer Kopfzeile: nur sichtbares ASCII.
     if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(error("auth", "Der Schlüssel enthält Leerzeichen oder Sonderzeichen. Kopier ihn noch einmal vollständig."));
     }
-    keys::write(id, key)
+    Ok(key)
+}
+
+/// Speichert den Schlüssel in den Windows-Anmeldeinformationen, ein leerer löscht ihn.
+/// Der von `compatible` braucht eine Adresse, siehe `set_key_for`.
+pub fn set_key(id: &str, key: &str) -> Result<()> { set_key_for(id, key, "") }
+
+/// Der Schlüssel von `compatible` gilt danach nur für `base_url`.
+pub fn set_key_for(id: &str, key: &str, base_url: &str) -> Result<()> {
+    if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
+        return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
+    }
+    let key = clean(key)?;
+    if id != "compatible" || key.is_empty() { return keys::write(id, key) }
+    keys::write(id, &bind(key, base_url)?)
 }
 
 /// „Sign in with ChatGPT“ für `codex`. `open` öffnet die übergebene Adresse in einem Tab; die Funktion

@@ -60,8 +60,8 @@ export function busy(btn, label, work) {
 }
 
 let box, current;
-/** Meldung unten. `undo` macht sie rückgängig, sonst läuft nach Ablauf `commit`. */
-export function toast(ctx, text, { undo, commit } = {}) {
+/** Meldung unten. Was sie meldet, ist schon passiert, `undo` macht es rückgängig. */
+export function toast(ctx, text, { undo } = {}) {
   flush();
   box ??= h('div.pg-toasts', { role: 'status' });
   if (!box.isConnected) document.body.append(box);
@@ -70,14 +70,13 @@ export function toast(ctx, text, { undo, commit } = {}) {
   const el = h('div.pg-toast', { onmouseenter: () => { clearTimeout(me.timer); el.classList.add('hold'); }, onmouseleave: () => { el.classList.remove('hold'); start(); } }, h('span', {}, text),
     undo && h('button.pg-link', { onclick: () => end(undo) }, ctx.t('pg.undo')));
   if (undo) el.append(h('i.pg-toast-time', { 'aria-hidden': 'true' }));
-  const me = { flush: () => end(commit), timer: 0 };
+  const me = { flush: () => end(), timer: 0 };
   const start = () => { me.timer = setTimeout(me.flush, life); };
   current = me; start();
   box.append(el);
 }
-/** Führt ein noch offenes Löschen sofort aus, z. B. beim Verlassen der Seite. Wartbar. */
-export async function flush() { await current?.flush(); }
-addEventListener('pagehide', flush);
+/** Nimmt die Meldung weg, z. B. beim Verlassen der Seite. */
+export function flush() { current?.flush(); }
 
 /** Rückfrage nur für Endgültiges. Löst mit true auf, wenn bestätigt wurde. */
 export function ask({ title, body, yes, no, danger = true }) {

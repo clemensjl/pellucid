@@ -33,9 +33,11 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |
-| `history.delete` / `history.clear` | `id` / `since` (ms, 0 = alles) | |
-| `bookmark.list` | | `[{id, url, title, folder}]` |
-| `bookmark.set` | `url, title, folder?, on` | `{on}` |
+| `history.delete` | `id` | der gelöschte Eintrag `{url, title, visits, time}`, `null` wenn es ihn nicht gab |
+| `history.restore` | Antwort von `history.delete` | `{id}`, die Nummer ist neu |
+| `history.clear` | `since` (ms, 0 = alles) | |
+| `bookmark.list` | | `[{id, url, title, folder, added}]` |
+| `bookmark.set` | `url, title, folder?, added?, on` | `{on}`. `added` (ms) legt ein gelöschtes wieder an seinen alten Platz |
 | `bookmark.has` | `url` | bool |
 | `import.sources` | | `[{id, name}]` gefundene Browser |
 | `import.run` | `id` | `{bookmarks, history}` Anzahl |
@@ -47,6 +49,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
+| `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
@@ -69,9 +72,9 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 |---|---|---|
 | `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail, account}]`, `account`: in Pellucid selbst angemeldet |
 | `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab, antwortet erst nach Abschluss oder Fehler. Ein zweiter Aufruf, `ai.sign_in_cancel` (ohne `provider`), `ai.sign_out` und der Wechsel zu Lite brechen eine laufende Anmeldung ab, sie endet mit einem Fehler |
-| `ai.models` | `provider` | `[{id, name}]` |
-| `ai.key` | `provider, key` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück |
-| `ai.test` | `provider, model` | `{ok}` nach einer echten Mini-Anfrage |
+| `ai.models` | `provider, base_url?, key?` | `[{id, name}]`. Mit `base_url` eine Probe: `key` und Adresse werden benutzt, aber nicht gespeichert, ohne `key` gilt der gespeicherte |
+| `ai.key` | `provider, key, base_url?` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück. Der von `compatible` gilt nur für `base_url`, ohne Angabe für die Adresse aus den Einstellungen |
+| `ai.test` | `provider, model, base_url?, key?` | `{ok}` nach einer echten Mini-Anfrage. Probe wie bei `ai.models` |
 | `ai.send` | `chat, text, tabs:[id], act: bool, selection?` | sofort `null`, Rest über Ereignisse. Eine laufende Anfrage desselben Gesprächs endet. `/name` wird durch den Kurzbefehl ersetzt. Mit `act` arbeitet die KI im aktiven der gewählten Tabs, die anderen darf sie nur lesen |
 | `ai.stop` | `chat` | |
 | `ai.answer` | `request, decision: "once"/"site"/"deny"` | |
@@ -95,4 +98,5 @@ Oberfläche des Assistenten:
 - `ai.ask`: Unbekannte `action` wird als „Nicht näher benannt“ gezeigt. Steht bei `click` ein `text`, schickt der Klick ein Formular mit diesem Inhalt ab. „Für diese Website“ gibt es nur bei `kind: "site"` oder `action: "click"`, jeweils nur mit `site: true`.
 - `ai.done.error.kind`: `auth`, `limit`, `offline`, `missing`, `stopped`, sonst allgemeine Meldung mit `message`.
 - `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
+- `overlay.pick {from: "bookmark", url, on}` ohne `nr`: Die Lesezeichen-Fläche hat selbst gespeichert.
 - Leiste an markiertem Text: `ai.*`-Ereignisse kommen nur in der Oberfläche an. `selection_host.js` reicht sie weiter: `overlay.pick {from: "selection", nr, do, …}` und `overlay.post {to: "selection", id, type, …}`. `nr` ist hier ein Text (`sel1`), damit er nie einer Fläche der Leiste gleicht.

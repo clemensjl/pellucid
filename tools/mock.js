@@ -53,10 +53,12 @@
     'suggest.search': (a) => (s.settings.search_suggest && a.text ? ['', ' wetter', ' österreich', ' bedeutung', ' kaufen', ' in der nähe'].map((x) => ({ kind: 'search', title: a.text + x, url: '', fill: '' })) : []),
     'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
     'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
+    'history.delete': () => ({ url: 'https://orf.at/', title: 'news.ORF.at', visits: 1, time: Date.now() }), 'history.restore': () => ({ id: 9 }),
     'history.top': () => [{ url: 'https://orf.at/', title: 'news.ORF.at' }, { url: 'https://de.wikipedia.org/', title: 'Wikipedia' }, { url: 'https://github.com/', title: 'GitHub' }, { url: 'https://www.derstandard.at/', title: 'derStandard.at' }],
     'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }, { id: 2, url: 'https://www.willhaben.at/', title: 'willhaben', folder: '' }, { id: 3, url: 'https://git.htl-klu.at/', title: 'GitLab', folder: 'Schule' }, { id: 4, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas', folder: 'Schule/Chemie' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
     'import.sources': () => [{ id: 'chrome', name: 'Google Chrome' }, { id: 'comet', name: 'Comet' }], 'import.run': () => ({ bookmarks: 214, history: 5120 }),
     'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
+    'download.restore': () => handlers['download.list'](),
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
     'ai.providers': () => [
       { id: 'claude_code', name: 'Claude Code', needs: 'login', state: 'ready', detail: '' }, { id: 'codex', name: 'Codex', needs: 'login', state: 'signed_out', detail: '' },

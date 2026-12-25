@@ -11,7 +11,7 @@ mod suggest;
 #[cfg(test)]
 mod tests;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -268,14 +268,26 @@ impl Store {
     pub fn session(&self) -> Value {
         lock(&self.session).clone()
     }
+    /// Merkt sich den Stand, ohne die Platte anzufassen. `false`: Es hat sich nichts geändert.
+    pub fn keep_session(&self, value: Value) -> bool {
+        let mut session = lock(&self.session);
+        let changed = *session != value;
+        *session = value;
+        changed
+    }
     /// Schreibt sofort (WAL ohne fsync, unter einer Millisekunde), samt Blockzähler.
     /// Danach darf der Prozess jederzeit enden.
     pub fn save_session(&self, value: &Value) {
-        *lock(&self.session) = value.clone();
+        self.keep_session(value.clone());
+        self.write_session();
+    }
+    /// Schreibt immer den zuletzt gemerkten Stand. So überschreibt ein verspäteter Auftrag nie einen neueren.
+    pub fn write_session(&self) {
         let db = lock(&self.state.db);
+        let value = lock(&self.session).to_string();
         let write = || -> rusqlite::Result<()> {
             let tx = db.unchecked_transaction()?;
-            State::put(&tx, "session", &value.to_string())?;
+            State::put(&tx, "session", &value)?;
             State::put(
                 &tx,
                 "blocked",
@@ -332,10 +344,37 @@ impl Store {
             "history.delete" => {
                 let id = args["id"].as_i64().ok_or("id fehlt")?;
                 let db = self.db();
-                db.execute("DELETE FROM history WHERE id=?1", [id])
-                    .map_err(err)?;
+                let gone = db.query_row(
+                    "DELETE FROM history WHERE id=?1 RETURNING url,title,visits,last",
+                    [id],
+                    |r| {
+                        Ok(json!({
+                            "url": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?,
+                            "visits": r.get::<_, i64>(2)?, "time": r.get::<_, i64>(3)?,
+                        }))
+                    },
+                );
+                let gone = gone.optional().map_err(err)?;
                 self.after_delete(&db)?;
-                Ok(Value::Null)
+                Ok(gone.unwrap_or(Value::Null))
+            }
+            "history.restore" => {
+                let url = suggest::clean_url(text("url")).ok_or("url fehlt")?;
+                let visits = args["visits"].as_i64().unwrap_or(1).max(1);
+                let time = args["time"].as_i64().ok_or("time fehlt")?;
+                let db = self.db();
+                // Inzwischen wieder besucht? Dann zählt beides zusammen.
+                let id: i64 = db
+                    .query_row(
+                        "INSERT INTO history(url,title,visits,last) VALUES(?1,?2,?3,?4)
+                         ON CONFLICT(url) DO UPDATE SET visits=visits+?3, last=max(last,?4)
+                         RETURNING id",
+                        params![url, text("title"), visits, time],
+                        |r| r.get(0),
+                    )
+                    .map_err(err)?;
+                self.reload(&db)?;
+                Ok(json!({ "id": id }))
             }
             "history.clear" => {
                 self.clear_history(args["since"].as_i64().ok_or("since fehlt")?)?;
@@ -354,13 +393,14 @@ impl Store {
             "bookmark.list" => {
                 let db = self.db();
                 let mut q = db
-                    .prepare("SELECT id,url,title,folder FROM bookmarks ORDER BY folder, added, id")
+                    .prepare("SELECT id,url,title,folder,added FROM bookmarks ORDER BY folder, added, id")
                     .map_err(err)?;
                 let rows = q
                     .query_map([], |r| {
                         Ok(json!({
                             "id": r.get::<_, i64>(0)?, "url": r.get::<_, String>(1)?,
                             "title": r.get::<_, String>(2)?, "folder": r.get::<_, String>(3)?,
+                            "added": r.get::<_, i64>(4)?,
                         }))
                     })
                     .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
@@ -389,7 +429,12 @@ impl Store {
                     db.execute(
                         "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)
                          ON CONFLICT(url) DO UPDATE SET title=?2, folder=COALESCE(?3,folder)",
-                        params![url, text("title"), args["folder"].as_str(), now_ms()],
+                        params![
+                            url,
+                            text("title"),
+                            args["folder"].as_str(),
+                            args["added"].as_i64().unwrap_or_else(now_ms)
+                        ],
                     )
                     .map_err(err)?;
                 } else {

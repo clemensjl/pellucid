@@ -1,4 +1,4 @@
-import { h, empty, toast, flush, ask, choice, debounce } from './kit.js';
+import { h, empty, toast, ask, choice, debounce } from './kit.js';
 import { frame, group, dayName, pageRow, lift } from './list.js';
 import { state as line } from './rows.js';
 
@@ -6,7 +6,7 @@ const PAGE = 100;
 
 export function render(root, ctx) {
   const { call, t } = ctx;
-  let query = '', turn = 0, offset = 0, last = null, live = 0;
+  let query = '', turn = 0, offset = 0, last = null, live = 0, deleting;
   const end = h('div', { style: 'height:1px' });
   const body = frame(root, ctx, {
     title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); }, 120),
@@ -16,8 +16,8 @@ export function render(root, ctx) {
   ctx.end(() => watch.disconnect());
 
   async function load(fresh) {
-    // Ein noch offenes Löschen zuerst ausführen, sonst käme der Eintrag mit der neuen Liste zurück.
-    if (fresh) await flush();
+    // Läuft gerade ein Löschen, käme der Eintrag sonst mit der neuen Liste zurück.
+    if (fresh) await deleting;
     const mine = ++turn;
     watch.unobserve(end);
     if (fresh) offset = 0;
@@ -36,10 +36,16 @@ export function render(root, ctx) {
         const back = lift(el);
         live--;
         if (!live) none();
-        toast(ctx, t('history.deleted'), {
-          undo: () => { body.querySelector('.pg-empty')?.remove(); live++; back(); },
-          commit: () => call('history.delete', { id: e.id }).then(() => { offset--; }, (x) => { live++; back(); toast(ctx, t('pg.error', { why: x.message })); }),
-        });
+        const show = () => { body.querySelector('.pg-empty')?.remove(); live++; back(); };
+        const failed = (x) => toast(ctx, t('pg.error', { why: x.message }));
+        deleting = call('history.delete', { id: e.id }).then((gone) => {
+          offset--;
+          toast(ctx, t('history.deleted'), { undo: gone && (() => call('history.restore', gone).then(({ id }) => {
+            // Wurde inzwischen gesucht, ist die Zeile weg und die Liste kommt neu.
+            if (!el.isConnected) return load(true);
+            e.id = id; offset++; show();
+          }, failed)) });
+        }, (x) => { show(); failed(x); });
       }));
     }
     if (!live) none();
