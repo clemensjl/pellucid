@@ -5,7 +5,7 @@ import { state } from './state.js';
 import { icon, siteIcon, hostOf } from './icons.js';
 import { open } from './float.js';
 
-const MAX = 224, MIN = 40, PIN = 40, NEW = 36, FREE = 44, LEFT = 6;
+const MAX = 224, MIN = 40, PIN = 40, NEW = 36, FREE = 44, LEFT = 6, CAPS = 132;
 const strip = document.getElementById('strip');
 const run = document.getElementById('run');
 const lit = document.getElementById('lit');
@@ -78,7 +78,7 @@ function paint(el, tab) {
 }
 
 /** Wie viel Platz es höchstens gibt. Rechts bleibt immer eine Fläche zum Ziehen des Fensters frei. */
-const room = () => Math.max(120, innerWidth - LEFT - NEW - FREE - state.win.buttons.w);
+const room = () => Math.max(120, innerWidth - LEFT - NEW - FREE - CAPS);
 const pins = () => state.tabs.filter((x) => x.pinned).length;
 const slot = (i, p = pins()) => (i < p ? i * PIN : p * PIN + (i - p) * width);
 

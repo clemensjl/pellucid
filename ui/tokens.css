@@ -15,6 +15,7 @@
   --focus: light-dark(#1b2026, #eef1f4);
   --danger: light-dark(#b3261e, #ff8a80);
   --good: light-dark(#1f7a4d, #7ed6a5);
+  --close: #c42b1c;  /* Schließen beim Überfahren, das Rot von Windows */
 
   /* Glas: Grundton mit einem Hauch der Website-Farbe. */
   --pane: color-mix(in oklab, light-dark(rgb(246 248 250 / .72), rgb(30 34 39 / .66)), var(--site) var(--site-amount));
@@ -41,8 +42,9 @@
   --pop: linear(0, .05, .174, .336, .508, .67, .811, .923, 1.007, 1.062, 1.094, 1.106, 1.104, 1.093, 1.077, 1.059, 1.041, 1.025, 1.012, 1.002, .995, .991, .989, .989, .99, .991, .993, .995, 1);
 
   --tabs-h: 40px;
-  --bar-h: 46px;
-  --marks-h: 34px;
+  --caps-w: 132px;   /* drei Fensterknöpfe zu 44 */
+  --bar-h: 50px;
+  --marks-h: 36px;
 }
 [data-theme="light"] { color-scheme: light }
 [data-theme="dark"] { color-scheme: dark }

@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -37,6 +37,8 @@ pub struct Tab {
     pub last_used: Instant,
     /// View ist da, aber angehalten.
     pub napping: bool,
+    /// Frische View, die noch nichts gezeichnet hat. Sie liegt neben dem Fenster, sonst blitzt sie weiß auf.
+    veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
     moves: u32,
 }
@@ -73,6 +75,11 @@ pub struct Browser {
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
     pub top: f64,
     right: f64,
+    /// Unsichtbares Fenster über dem Maximieren-Knopf der Oberfläche, für die Andock-Vorschau von Windows.
+    max_button: Option<caption::MaxButton>,
+    max_place: Option<caption::Place>,
+    /// Verlassener Tab, der noch zu sehen ist, bis der neue sein erstes Bild hat.
+    leaving: Option<u32>,
     full_page: bool,
     /// Das Fenster ist nur wegen der Webseite im Vollbild, nicht wegen F11.
     full_for_page: bool,
@@ -158,7 +165,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
             restore_placement: None, started, dir, page: Default::default(), undecided: vec![], saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -281,13 +288,7 @@ impl Browser {
     }
     fn win_state(&self) -> Value {
         json!({"maximized": unsafe { IsZoomed(self.hwnd) }.as_bool(), "fullscreen": self.restore_placement.is_some(),
-               "page_fullscreen": self.full_page, "buttons": self.button_size(), "dark": self.dark()})
-    }
-    /// Platz, den die Oberfläche oben rechts freihält, in CSS-Pixeln.
-    fn button_size(&self) -> Value {
-        if self.restore_placement.is_some() { return json!({"w": 0, "h": 0}) }
-        let (r, s) = (window::caption_buttons(self.hwnd), window::scale(self.hwnd));
-        json!({"w": (r.right - r.left) as f64 / s, "h": r.bottom as f64 / s})
+               "page_fullscreen": self.full_page, "dark": self.dark()})
     }
     pub fn dark(&self) -> bool {
         match self.settings["theme"].as_str() { Some("dark") => true, Some("light") => false, _ => window::dark_mode() }
@@ -314,7 +315,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
-            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, moves: 0,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
         });
         id
     }
@@ -346,11 +347,43 @@ impl Browser {
             if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
             self.page_fullscreen(false);
         }
+        if before != id { self.hand_over(before) }
         self.arrange();
-        if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
         if before != id { ai_bridge::switched(self, before) }
         self.emit_tabs();
         self.focus_content();
+    }
+
+    /// Der alte Tab bleibt stehen, bis der neue gezeichnet hat, sonst klafft dazwischen das leere Fenster.
+    fn hand_over(&mut self, before: u32) {
+        self.leave();
+        let view = |id| self.tab(id).and_then(|t| t.view.as_ref());
+        let Some(old) = view(before) else { return };
+        let new = view(self.active).filter(|_| self.tab(self.active).is_some_and(|t| !t.veiled));
+        let Some(new) = new.filter(|_| !ai_bridge::acting(self, before)) else { return old.show(false) };
+        new.below(old);
+        let id = self.active;
+        let done = move |b: &mut Browser| if b.active == id && b.leaving == Some(before) { b.leave() };
+        new.painted(false, move |b, _| done(b));
+        ui_thread::after(150, done);
+        self.leaving = Some(before);
+    }
+    fn leave(&mut self) {
+        let Some(id) = self.leaving.take() else { return };
+        if id == self.active { return }
+        if let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) { v.show(false) }
+        // Die KI kann inzwischen dort angefangen haben.
+        ai_bridge::switched(self, id);
+    }
+
+    /// Schaut nach, ob die frische Seite schon Inhalt zeigt.
+    fn look(&self, id: u32) {
+        let Some(tab) = self.tab(id).filter(|t| t.veiled) else { return };
+        if let Some(v) = &tab.view { v.painted(true, move |b, ok| if ok { b.unveil(id) }) }
+    }
+    fn unveil(&mut self, id: u32) {
+        let Some(tab) = self.tab_mut(id) else { return };
+        if std::mem::take(&mut tab.veiled) && self.active == id { self.arrange() }
     }
 
     pub fn close(&mut self, id: u32) {
@@ -418,6 +451,9 @@ impl Browser {
             let Ok(view) = view else { return b.patch(id, |t| t.loading = false) };
             let Some(url) = b.awaits_view(id) else { return };
             b.adopt(id, view);
+            if let Some(t) = b.tab_mut(id) { t.veiled = true }
+            // Länger als das wartet niemand vor einer leeren Fläche, ohne zu wissen, ob etwas kommt.
+            ui_thread::after(1000, move |b| b.unveil(id));
             if let Some(v) = b.tab(id).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
             if b.active == id { b.arrange(); b.focus_page() }
         });
@@ -468,11 +504,23 @@ impl Browser {
                 let title = web.map(|w| text(|p| w.DocumentTitle(p))).unwrap_or_default();
                 ui_thread::later(move |b| {
                     b.page_says(id, |t| t.loading = false);
+                    // Fertig geladen ist nicht gezeichnet. Eine leere Seite zeichnet aber nie etwas.
+                    ui_thread::after(300, move |b| b.unveil(id));
                     // Fehlerseiten, Downloads und Quelltext gehören nicht in den Verlauf.
                     if ok.as_bool() { b.visited(id, title) }
                 });
                 Ok(())
             })), &mut token)?;
+            web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                ui_thread::later(move |b| b.look(id));
+                Ok(())
+            })), &mut token)?;
+            if let Ok(web) = web.cast::<ICoreWebView2_2>() {
+                web.add_DOMContentLoaded(&DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+                    ui_thread::later(move |b| b.look(id));
+                    Ok(())
+                })), &mut token)?;
+            }
             web.add_HistoryChanged(&HistoryChangedEventHandler::create(Box::new(move |web, _| {
                 if let Some(web) = web {
                     let (mut back, mut forward) = (BOOL(0), BOOL(0));
@@ -622,18 +670,27 @@ impl Browser {
     pub fn arrange(&self) {
         let c = window::client(self.hwnd);
         if c.right == 0 || c.bottom == 0 { return }
-        if let Some(ui) = &self.ui { ui.bounds(c); ui.cut(self.restore_placement.is_none().then(|| window::caption_buttons(self.hwnd))); ui.show(true) }
+        if let Some(ui) = &self.ui { ui.bounds(c); ui.show(true) }
+        if let Some(m) = &self.max_button { m.place(self.max_place, c.right, window::scale(self.hwnd)) }
         let Some(tab) = self.tab(self.active) else { return };
         let Some(view) = &tab.view else { return };
-        self.place(view);
+        if tab.veiled {
+            // Gleich groß, aber links neben dem Fenster: Die Seite rechnet und zeichnet, zu sehen ist sie nicht.
+            let r = self.page_area();
+            view.bounds(RECT { left: r.left - r.right, right: r.left, ..r });
+        } else {
+            self.place(view);
+        }
         view.show(true);
     }
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
     pub fn place(&self, view: &View) {
+        view.bounds(self.page_area());
+    }
+    fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
-        view.bounds(if self.full_page { c } else {
-            RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
-        });
+        if self.full_page { return c }
+        RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
     }
 
     pub fn window_changed(&mut self) {
@@ -678,6 +735,9 @@ impl Browser {
             self.fullscreen(on);
         }
     }
+    pub fn toggle_max(&self) {
+        unsafe { _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }) }
+    }
     /// F11. Was der Nutzer selbst wählt, macht das Ende eines Videos nicht rückgängig.
     fn toggle_fullscreen(&mut self) {
         self.full_for_page = false;
@@ -699,7 +759,7 @@ impl Browser {
                 SetWindowLongW(self.hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW.0) as i32);
                 _ = SetWindowPos(self.hwnd, Some(HWND_TOP), m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED);
             } else if let Some(place) = self.restore_placement.take() {
-                SetWindowLongW(self.hwnd, GWL_STYLE, (style | WS_OVERLAPPEDWINDOW.0) as i32);
+                SetWindowLongW(self.hwnd, GWL_STYLE, (style | WS_OVERLAPPEDWINDOW.0 & !WS_SYSMENU.0) as i32);
                 _ = SetWindowPlacement(self.hwnd, &place);
                 _ = SetWindowPos(self.hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
             }
@@ -808,6 +868,8 @@ impl Browser {
             "last" => self.select(self.tabs[n - 1].id),
             "address" => self.focus_address(),
             "fullscreen" => self.toggle_fullscreen(),
+            "window_menu" => caption::ask_menu(self.hwnd, false),
+            "window_close" => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default()) },
             _ => if let Some(d) = name.strip_prefix("tab") {
                 if let Some(t) = d.parse::<usize>().ok().and_then(|d| self.tabs.get(d - 1)) { self.select(t.id) }
             } else if let Some(cmd) = name.strip_prefix("nav.") {
@@ -898,16 +960,23 @@ impl Browser {
                 self.go(id, &url);
             }
             "win.min" => unsafe { _ = ShowWindow(self.hwnd, SW_MINIMIZE) },
-            "win.max" => unsafe { _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }) },
+            "win.max" => self.toggle_max(),
+            "win.menu" => caption::ask_menu(self.hwnd, true),
             "win.close" => self.quit(),
-            "win.resize_top" => window::resize_top(self.hwnd),
+            "win.resize_top" => window::resize_top(self.hwnd, args["corner"] == true),
             "win.fullscreen" => self.toggle_fullscreen(),
             "layout.set" => {
                 self.top = args["top"].as_f64().unwrap_or(self.top);
                 self.right = args["right"].as_f64().unwrap_or(self.right);
+                if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
                 self.arrange();
             }
-            "overlay.ready" => self.overlay.loaded(),
+            "overlay.ready" => {
+                self.overlay.loaded();
+                self.emit("overlay.ready", Value::Null);
+            }
+            "overlay.warm" => self.overlay.warm(self.hwnd, args),
+            "overlay.warmed" => self.overlay.warmed(),
             "overlay.show" => self.overlay.show(args.clone()),
             "overlay.place" => self.overlay.place(self.hwnd, args),
             "overlay.hide" => self.overlay.hide(),
@@ -943,6 +1012,8 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (false, false, true, VK_LEFT) => "nav.back",
         (false, false, true, VK_RIGHT) => "nav.forward",
         (false, false, false, VK_F11) => "fullscreen",
+        (false, false, true, VK_SPACE) => "window_menu",
+        (false, false, true, VK_F4) => "window_close",
         (true, false, false, VK_OEM_PLUS | VK_ADD) | (true, true, false, VK_OEM_PLUS) => "page.zoom_in",
         (true, false, false, VK_OEM_MINUS | VK_SUBTRACT) => "page.zoom_out",
         (true, false, false, VK_0 | VK_NUMPAD0) => "page.zoom_reset",

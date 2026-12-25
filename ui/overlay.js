@@ -41,6 +41,22 @@ on('overlay.show', async (a) => {
   const size = mod.render(root, a.data ?? {}, ctx);
   place(size ?? {});
 });
+// Probelauf gleich nach dem Start, im verhüllten Fenster. Danach liegen Schrift, Symbole und Flächen bereit.
+on('overlay.warm', async (a) => {
+  const frame = () => new Promise((done) => { requestAnimationFrame(done); setTimeout(done, 200); });
+  setLanguage(a.ui?.language ?? 'auto', a.ui?.system ?? 'de');
+  document.documentElement.dataset.theme = a.ui?.theme ?? '';
+  const mod = await load(a.kind).catch(() => null);
+  if (mod && !now) {
+    root.className = 'in';
+    root.style.width = `${a.w}px`;
+    mod.render(root, a.data ?? {}, ctx);
+    for (const b of [null, ...root.querySelectorAll('button')].slice(0, 3)) { if (now) break; b?.focus(); await frame(); }
+    if (!now) root.replaceChildren();
+    await frame();
+  }
+  call('overlay.warmed');
+});
 on('overlay.post', (m) => { if (now?.mod && (m.nr === undefined || m.nr === now.nr)) now.mod.update?.(m, ctx); });
 on('overlay.hidden', () => {
   now?.mod?.leave?.();
