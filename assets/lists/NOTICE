@@ -1,0 +1,30 @@
+Filterlisten und Scriptlets im Schild
+=====================================
+
+Der Inhalt der Listen ist unverändert, nur mit gzip gepackt. Aufbau dieses Hinweises nach dem Vorbild von
+Zephium (MPL-2.0). Erneuern: node tools/filterlisten.mjs. Die Urheber stehen in keiner Verbindung zu Pellucid.
+
+EasyList, EasyPrivacy, EasyList Germany
+  Urheber: The EasyList authors (https://easylist.to/)
+  Gewählte Lizenz: CC BY-SA 3.0 Unported, siehe LICENSE-CC-BY-SA-3.0.txt
+  Bedingungen: https://easylist.to/pages/licence.html
+
+uBlock filters, Badware risks, Privacy, Unbreak, Quick fixes
+  Urheber: uBlock Origin, uAssets (https://github.com/uBlockOrigin/uAssets)
+  Lizenz: GPL-3.0, siehe LICENSE-GPL-3.0.txt. Ohne Gewähr.
+
+scriptlets.json.gz: Scriptlets und Ersatzdateien aus uBlock Origin, Version in stand.txt
+  Urheber: Raymond Hill und Mitwirkende (https://github.com/gorhill/uBlock)
+  Lizenz: GPL-3.0, siehe LICENSE-GPL-3.0.txt. Ohne Gewähr.
+  Änderung: nur umgepackt in das JSON-Format von Braves `adblock` (tools/filterlisten.mjs), der Code selbst
+  ist gleich. Quelltext: https://github.com/gorhill/uBlock/tree/<Version>
+
+Quellen des Startbestands. Fassung in den Kopfzeilen der Liste, Zeitpunkt in stand.txt:
+  easylist: https://easylist.to/easylist/easylist.txt
+  easyprivacy: https://easylist.to/easylist/easyprivacy.txt
+  easylist-germany: https://easylist.to/easylistgermany/easylistgermany.txt
+  ublock-filters: https://ublockorigin.github.io/uAssets/filters/filters.min.txt
+  ublock-badware: https://ublockorigin.github.io/uAssets/filters/badware.min.txt
+  ublock-privacy: https://ublockorigin.github.io/uAssets/filters/privacy.min.txt
+  ublock-unbreak: https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt
+  ublock-quick-fixes: https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt
