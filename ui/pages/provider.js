@@ -14,6 +14,7 @@ add({
   'ai.recheck': 'Neu prüfen', 'ai.loading': 'Anbieter werden geprüft …', 'ai.model': 'Modell', 'ai.connected': 'Verbunden',
   'ai.login_ready': 'Installiert und angemeldet', 'ai.login_missing': 'Auf diesem PC nicht gefunden. Installiere es zuerst.', 'ai.login_out': 'Installiert, aber nicht angemeldet. Öffne ein Terminal, tippe „{cmd}“ und melde dich an.', 'ai.offline': 'Läuft gerade nicht. Starte das Programm, dann neu prüfen.', 'ai.running': 'Läuft auf diesem PC', 'ai.local_missing': 'Auf diesem PC nicht gefunden. Installiere es zuerst.',
   'ai.claude_note': '{brand} startet nur dein selbst installiertes und angemeldetes Claude Code. Dafür gelten die Bedingungen von Anthropic. Der sicherste Weg ist der API-Schlüssel.',
+  'ai.gpt_in': 'Mit ChatGPT anmelden', 'ai.gpt_wait': 'Warte auf Anmeldung …', 'ai.gpt_cancel': 'Abbrechen', 'ai.gpt_out': 'Abmelden', 'ai.gpt_ready': 'Mit ChatGPT angemeldet. Anfragen nutzen dein ChatGPT-Abo.', 'ai.gpt_usage': 'Nutzung ansehen', 'ai.gpt_program': 'Läuft über das installierte Programm. Von OpenAI vorgesehen ist für neue Apps die Anmeldung mit ChatGPT.', 'ai.gpt_none': 'Melde dich mit deinem ChatGPT-Konto an. Das Programm Codex brauchst du dafür nicht.',
   'ai.privacy': 'Seiteninhalt geht nur an den gewählten Anbieter, und nur wenn du fragst.',
 }, {
   'ai.key': 'Your own API key', 'ai.key_text': 'You pay the provider only for what you use. The most direct way.',
@@ -25,6 +26,7 @@ add({
   'ai.recheck': 'Check again', 'ai.loading': 'Checking providers …', 'ai.model': 'Model', 'ai.connected': 'Connected',
   'ai.login_ready': 'Installed and signed in', 'ai.login_missing': 'Not found on this PC. Install it first.', 'ai.login_out': 'Installed, but not signed in. Open a terminal, type “{cmd}” and sign in.', 'ai.offline': 'Not running. Start the program, then check again.', 'ai.running': 'Running on this PC', 'ai.local_missing': 'Not found on this PC. Install it first.',
   'ai.claude_note': '{brand} only starts the Claude Code you installed and signed in to yourself. Anthropic’s terms apply. The safest way is the API key.',
+  'ai.gpt_in': 'Continue with ChatGPT', 'ai.gpt_wait': 'Waiting for sign-in …', 'ai.gpt_cancel': 'Cancel', 'ai.gpt_out': 'Sign out', 'ai.gpt_ready': 'Signed in with ChatGPT. Requests use your ChatGPT plan.', 'ai.gpt_usage': 'Manage usage', 'ai.gpt_program': 'Runs through the installed program. For new apps, OpenAI intends sign-in with ChatGPT.', 'ai.gpt_none': 'Sign in with your ChatGPT account. You do not need the Codex program.',
   'ai.privacy': 'Page content goes only to the provider you choose, and only when you ask.',
 });
 
@@ -85,6 +87,27 @@ export function provider(ctx, { onready = () => {} } = {}) {
     draw();
   }
 
+  /** Anmeldung im Tab bei OpenAI, danach gleich verbinden und testen. */
+  async function signIn(e) {
+    const btn = e.currentTarget, stop = h('button.pg-link', { type: 'button', onclick: () => call('ai.sign_in_cancel').catch(() => {}) }, t('ai.gpt_cancel'));
+    btn.after(stop);
+    await busy(btn, t('ai.gpt_wait'), async () => {
+      try { await call('ai.sign_in', { provider: 'codex' }); } catch (err) { result = { id: 'codex', el: line('bad', err.message) }; return draw(); }
+      await look();
+      await connect('codex');
+    });
+    stop.remove();
+  }
+  const signOut = async () => {
+    try { await call('ai.sign_out', { provider: 'codex' }); } catch (err) { result = { id: 'codex', el: line('bad', err.message) }; return draw(); }
+    if (ai().provider === 'codex') { connected = ''; await save(ctx, 'ai', { ...ai(), provider: '', model: '' }); onready(false); }
+    await look();
+  };
+  function codexExtra(p) {
+    if (p.account) return h('div.pg-prov-act', {}, h('button.pg-link', { type: 'button', onclick: () => ctx.newTab('https://chatgpt.com/settings/usage') }, t('ai.gpt_usage')), h('button.pg-link', { type: 'button', onclick: signOut }, t('ai.gpt_out')));
+    return h('div.pg-prov-act', {}, h('button.pg-btn', { type: 'button', onclick: signIn }, t('ai.gpt_in')));
+  }
+
   const outcome = (id) => h('div.pg-prov-out', { role: 'status' }, result?.id === id && result.el, connected === id && models.length > 1 && h('label.pg-prov-model', {}, h('span', {}, t('ai.model')),
     select(t('ai.model'), models.map((m) => [m.id, m.name || m.id]), ai().model, (model) => save(ctx, 'ai', { ...ai(), model }))));
 
@@ -115,9 +138,10 @@ export function provider(ctx, { onready = () => {} } = {}) {
     const cmd = { claude_code: 'claude', codex: 'codex login' };
     return h('div.pg-prov-list', {}, ids.map((id) => {
       const p = info(id) ?? { id, name: id, state: 'missing' }, ready = p.state === 'ready';
-      const text = ready ? t(login ? 'ai.login_ready' : 'ai.running') : p.state === 'signed_out' ? t('ai.login_out', { cmd: cmd[id] }) : p.state === 'offline' ? t('ai.offline') : t(login ? 'ai.login_missing' : 'ai.local_missing');
+      const codex = id === 'codex';
+      const text = codex ? t(p.account ? 'ai.gpt_ready' : ready ? 'ai.gpt_program' : 'ai.gpt_none') : ready ? t(login ? 'ai.login_ready' : 'ai.running') : p.state === 'signed_out' ? t('ai.login_out', { cmd: cmd[id] }) : p.state === 'offline' ? t('ai.offline') : t(login ? 'ai.login_missing' : 'ai.local_missing');
       const btn = ready && h('button.pg-btn', { type: 'button', 'aria-label': `${p.name}: ${t('ai.use')}`, onclick: () => busy(btn, t('ai.testing'), () => connect(id)) }, t('ai.use'));
-      return h('div.pg-prov-row', {}, h('div', {}, h('strong', {}, p.name), h('p.pg-note', {}, text, p.detail ? ` ${p.detail}` : '')), btn, outcome(id));
+      return h('div.pg-prov-row', {}, h('div', {}, h('strong', {}, p.name), h('p.pg-note', {}, text, ready && p.detail ? ` ${p.detail}` : ''), codex && codexExtra(p)), btn, outcome(id));
     }), login && h('p.pg-note.pg-prov-note', {}, t('ai.claude_note', { brand: state.brand })),
     ids.some((id) => info(id)?.state !== 'ready') && h('button.pg-link', { type: 'button', onclick: (e) => busy(e.currentTarget, t('ai.loading'), look) }, t('ai.recheck')));
   }

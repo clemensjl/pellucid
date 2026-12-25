@@ -30,6 +30,8 @@ pub struct Info {
     pub state: &'static str,
     /// Ein Satz für den Menschen, leer wenn alles bereit ist.
     pub detail: String,
+    /// In Pellucid selbst angemeldet (nur `codex`), nicht bloß im Programm auf dem Rechner.
+    pub account: bool,
 }
 
 const ALL: [(&str, &str, &str); 8] = [
@@ -53,7 +55,7 @@ pub fn list(base_url: &str) -> Vec<Info> {
         let probes: Vec<_> = ALL.iter().map(|&(id, name, needs)| {
             scope.spawn(move || {
                 let (state, detail) = probe(id, base_url);
-                Info { id, name, needs, state, detail }
+                Info { id, name, needs, state, detail, account: id == "codex" && chatgpt::ChatGpt::new().signed_in() }
             })
         }).collect();
         probes.into_iter().filter_map(|probe| probe.join().ok()).collect()
@@ -62,7 +64,11 @@ pub fn list(base_url: &str) -> Vec<Info> {
 
 fn probe(id: &str, base_url: &str) -> (&'static str, String) {
     match id {
-        "claude_code" => claude_code::state(PROBE),
+        "claude_code" => match claude_code::state(PROBE) {
+            // Sonst zahlt der Nutzer ahnungslos doppelt.
+            ("ready", _) if std::env::var_os("ANTHROPIC_API_KEY").is_some() => ("ready", "Achtung: In Windows ist ANTHROPIC_API_KEY gesetzt. Claude Code rechnet darüber ab statt über dein Abo.".into()),
+            state => state,
+        },
         "codex" if chatgpt::ChatGpt::new().signed_in() => ("ready", String::new()),
         "codex" => codex::state(PROBE),
         "ollama" => ollama::state(PROBE),
