@@ -195,6 +195,7 @@ function notices() {
   address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
 }
 function showAsk(ask, at, focus) {
+  asks.forEach((a) => { a.shown = a === ask; });
   const answer = (allow, remember) => {
     asks.splice(asks.indexOf(ask), 1);
     call('permission.answer', { request: ask.request, allow, remember }).catch(quiet);
@@ -209,6 +210,14 @@ function nextAsk() {
   if (ask && !address.editing() && !state.win.page_fullscreen) showAsk(ask, $('lead'), false);
 }
 on('permission', (d) => { asks.push({ tab: state.active, ...d }); notices(); nextAsk(); });
+// Die Frage hat sich erledigt: Seite verlassen oder zu lange keine Antwort.
+on('permission.done', (d) => {
+  const i = asks.findIndex((a) => a.request === d.request);
+  if (i < 0) return;
+  const [gone] = asks.splice(i, 1);
+  if (gone.shown && float.showing('permission')) float.close();
+  notices(); nextAsk();
+});
 on('popup.blocked', (d) => {
   const list = popups.get(d.tab) ?? [];
   if (/^https?:/i.test(d.url) && !list.includes(d.url)) list.push(d.url);
