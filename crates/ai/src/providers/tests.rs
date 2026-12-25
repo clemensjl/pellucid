@@ -356,3 +356,59 @@ fn chatgpt_sign_in_refresh_and_sign_out() {
     keys::write_long(store, "").unwrap();
     assert!(keys::read_long(store).unwrap().is_none());
 }
+
+/// Der Schlüssel eines eigenen Servers geht nie an eine andere Adresse, und eine Probe speichert nichts.
+#[test]
+fn compatible_key_stays_with_its_address() {
+    let id = format!("test-{}", nonce());
+    let key = |base: &str| for_address(keys::read(&id).unwrap(), base).unwrap().map(|key| key.expose().to_owned());
+    assert_eq!(bind("geheim-a", "a.example").unwrap(), bind("geheim-a", "https://a.example/v1/").unwrap());
+    keys::write(&id, &bind("geheim-a", "https://a.example").unwrap()).unwrap();
+    let (same, other, broken) = (key("https://a.example/v1"), key("https://b.example/v1"), for_address(keys::read(&id).unwrap(), ""));
+    // Aus der Zeit vor der Bindung: Niemand weiß, wohin er gehört.
+    keys::write(&id, "geheim-alt").unwrap();
+    let old = key("https://a.example/v1");
+    keys::write(&id, "").unwrap();
+    assert_eq!((same.as_deref(), other, old), (Some("geheim-a"), None, None));
+    assert!(broken.is_err() && bind("geheim-a", "").is_err());
+
+    let (address, seen) = server(200, r#"{"data":[{"id":"m"}]}"#, false);
+    assert_eq!(open_with("compatible", &address, " geheim-b ").unwrap().models().unwrap()[0].id, "m");
+    assert!(seen.recv().unwrap().to_ascii_lowercase().contains("authorization: bearer geheim-b"));
+    assert!(open_with("openai", "", "a\r\nb: c").is_err());
+}
+
+/// Abmelden, während eine Erneuerung läuft: Danach darf nichts zurückkommen.
+#[test]
+fn chatgpt_sign_out_beats_a_running_refresh() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let auth = format!("http://{}", listener.local_addr().unwrap());
+    let (send, asked) = channel();
+    std::thread::spawn(move || for answer in [r#"{"access_token":"neu","refresh_token":"r-2"}"#, "{}"] {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut line, mut length) = (String::new(), 0);
+        while reader.read_line(&mut line).unwrap() > 2 {
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = value.trim().parse().unwrap(); }
+            line.clear();
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        send.send(String::from_utf8(body).unwrap()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        write!(stream, "HTTP/1.1 200 X\r\nconnection: close\r\n\r\n{answer}").unwrap();
+    });
+    let store: &'static str = format!("test-{}", nonce()).leak();
+    keys::write_long(store, r#"{"host":"h","client_id":"c","refresh_token":"r-1","access_token":"alt","expires":0}"#).unwrap();
+    let chatgpt = chatgpt::ChatGpt::test(&auth, "http://127.0.0.1:1", store);
+    let revoked = std::thread::scope(|scope| {
+        scope.spawn(|| chatgpt.models());
+        assert!(asked.recv().unwrap().contains("refresh_token=r-1"));
+        chatgpt.sign_out().unwrap();
+        asked.recv().unwrap()
+    });
+    let left = chatgpt.signed_in();
+    keys::write_long(store, "").unwrap();
+    // Widerrufen wird der neue Zugang, nicht der gerade ersetzte.
+    assert!(revoked.contains("token=r-2") && !left, "{revoked}");
+}

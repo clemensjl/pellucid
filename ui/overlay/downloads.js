@@ -36,7 +36,7 @@ function line(d, ctx) {
     if (cmd === 'download.remove') { items = items.filter((x) => x.id !== d.id); draw(ctx); ctx.place({}); }
   } }, icon(name));
   const share = d.total > 0 ? Math.min(1, d.received / d.total) : 0;
-  const text = d.state === 'failed' ? t('dl.failed') : d.state === 'done' ? size(d.total > 0 ? d.total : d.received)
+  const text = d.unknown ? t('dl.unknown') : d.state === 'failed' ? t('dl.failed') : d.state === 'done' ? size(d.total > 0 ? d.total : d.received)
     : `${d.state === 'paused' ? `${t('dl.paused')}, ` : ''}${d.total > 0 ? t('dl.of', { a: size(d.received), b: size(d.total) }) : size(d.received)}`;
   return el('div', { class: 'd-row' },
     el('span', { class: 'd-kind', 'aria-hidden': 'true', text: (/\.([\p{L}\d]{1,4})$/u.exec(d.name)?.[1] ?? '').toUpperCase() }),
@@ -44,7 +44,9 @@ function line(d, ctx) {
       el('button', { class: 'd-name', text: d.name, title: d.name, 'aria-label': d.state === 'done' ? t('dl.open', { name: d.name }) : d.name, onclick: () => { if (d.state === 'done') { call('download.open', { id: d.id }).catch(() => {}); ctx.hide(); } } }),
       live && el('div', { class: 'd-bar' }, el('i', { style: `transform:scaleX(${share})` })),
       el('div', { class: 'd-state', text })),
-    d.state === 'running' && act('pause', 'dl.pause', 'download.pause'), d.state === 'paused' && act('play', 'dl.resume', 'download.resume'),
+    // Erst schließen: Die Rückfrage geht wieder zu, sobald die Tastatur danach zurück an die Seite geht.
+    d.unknown && el('button', { class: 'o-btn', title: t('dl.review_text'), text: t('dl.review'), onclick: () => ctx.hide().then(() => call('download.review')).catch(() => {}) }),
+    d.state === 'running' && !d.unknown && act('pause', 'dl.pause', 'download.pause'), d.state === 'paused' && act('play', 'dl.resume', 'download.resume'),
     live && act('close', 'dl.cancel', 'download.cancel'), d.state === 'done' && act('folder', 'dl.folder', 'download.folder'), !live && act('trash', 'dl.remove', 'download.remove'));
 }
 export function update(m, ctx) {
@@ -55,7 +57,7 @@ export function update(m, ctx) {
   if (i < 0) { items = [d, ...items].slice(0, 6); draw(ctx); return ctx.place({}); }
   items[i] = d;
   const row = rows.get(d.id);
-  if (old.state === d.state && row) {
+  if (old.state === d.state && old.unknown === d.unknown && row) {
     // Nur Zahl und Balken anfassen, damit Knöpfe unter der Maus bleiben.
     const next = line(d, ctx);
     row.querySelector('.d-state').textContent = next.querySelector('.d-state').textContent;

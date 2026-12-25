@@ -334,13 +334,14 @@ export async function bookmark() {
   toggle('bookmark', {
     at: star, align: 'end', w: 320, h: 420,
     data: { ...entry, folders: [...new Set(all.map((b) => b.folder).filter(Boolean))], known },
-    onPick: async (d) => {
-      await call('bookmark.set', { url, title: d.title ?? entry.title, folder: d.folder ?? '', on: d.on }).catch(() => {});
-      if (activeTab()?.url === url) marked(d.on);
-      dispatchEvent(new Event('bookmarks-change'));
-    },
   });
 }
+// Die Fläche speichert selbst und meldet es nur.
+on('overlay.pick', (d) => {
+  if (d?.from !== 'bookmark') return;
+  if (activeTab()?.url === d.url) marked(d.on);
+  dispatchEvent(new Event('bookmarks-change'));
+});
 export function refreshStar() { drawn = ''; draw(); }
 
 export function start() {

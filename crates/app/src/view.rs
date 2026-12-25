@@ -1,5 +1,6 @@
 //! Dünne Hülle um eine WebView2-Instanz.
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use std::{cell::Cell, rc::Rc};
 use windows::{
     Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
@@ -31,6 +32,7 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
 
 impl View {
     /// `transparent` für Oberfläche und Overlay, damit das Fensterglas durchscheint.
+    /// `done` kommt genau einmal, auch wenn schon der Aufruf scheitert.
     pub fn create(
         env: &ICoreWebView2Environment,
         parent: HWND,
@@ -41,7 +43,8 @@ impl View {
             Ok(host) => host,
             Err(e) => return ui_thread::later(move |b| done(b, Err(e))),
         };
-        let mut done = Some(done);
+        let done = Rc::new(Cell::new(Some(done)));
+        let failed = done.clone();
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, controller| {
             let view = hr.and_then(|_| {
                 let controller = controller.ok_or_else(windows::core::Error::empty)?;
@@ -60,6 +63,8 @@ impl View {
         }));
         if let Err(e) = unsafe { env.CreateCoreWebView2Controller(host, &handler) } {
             eprintln!("WebView konnte nicht angelegt werden: {e}");
+            unsafe { _ = DestroyWindow(host) };
+            if let Some(done) = failed.take() { ui_thread::later(move |b| done(b, Err(e))) }
         }
     }
 

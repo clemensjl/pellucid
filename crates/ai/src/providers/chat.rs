@@ -1,5 +1,5 @@
 //! Chat Completions: OpenRouter, LM Studio und jeder Server, der dieselbe Schnittstelle spricht.
-use super::{arguments, error, finish, http::{Endpoint, Sse, is_local}, keys::{self, Key}, nonce, refused, turns};
+use super::{arguments, error, finish, http::{Endpoint, Sse, is_local}, keys::Key, nonce, refused, turns};
 use crate::{Cancel, Model, Part, Provider, Request, Result, Role};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
@@ -161,9 +161,9 @@ pub fn state_lmstudio(limit: Duration) -> (&'static str, String) {
     }
 }
 
-pub fn state_compatible(base_url: &str, limit: Duration) -> (&'static str, String) {
+pub fn state_compatible(base_url: &str, key: Option<Key>, limit: Duration) -> (&'static str, String) {
     if base_url.trim().is_empty() { return ("missing", "Trag die Adresse deines Servers ein.".into()); }
-    match Chat::compatible(base_url, keys::read("compatible").ok().flatten()).and_then(|chat| chat.server.get("/models", limit)) {
+    match Chat::compatible(base_url, key).and_then(|chat| chat.server.get("/models", limit)) {
         Ok(_) => ("ready", String::new()),
         Err(error) if error.kind == "auth" => ("no_key", error.message),
         Err(error) => ("offline", error.message),

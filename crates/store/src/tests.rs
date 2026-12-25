@@ -173,6 +173,61 @@ fn settings_session_and_counter_survive() {
 }
 
 #[test]
+fn session_writes_only_changes_and_never_older_ones() {
+    let dir = Dir::new("sitzung");
+    let store = open(&dir);
+    let tabs = |url: &str| json!({"tabs": [{"url": url, "pinned": true}], "active": 0});
+    assert!(store.keep_session(tabs("https://a.example/")));
+    assert!(!store.keep_session(tabs("https://a.example/")));
+    // Ein Auftrag vom Stand davor kommt erst nach dem Beenden dran.
+    store.save_session(&tabs("https://b.example/"));
+    store.write_session();
+    assert_eq!(
+        Store::open(&dir.0).unwrap().session(),
+        tabs("https://b.example/")
+    );
+}
+
+#[test]
+fn deleted_history_and_bookmarks_come_back() {
+    let dir = Dir::new("zurueck");
+    let store = open(&dir);
+    let list = |cmd: &str| store.command(cmd, &json!({})).unwrap();
+    store.record("https://a.example/", "A", 1000);
+    store.record("https://a.example/", "A", 2000);
+    let entry = list("history.list")[0].clone();
+    let gone = store
+        .command("history.delete", &json!({"id": entry["id"]}))
+        .unwrap();
+    assert_eq!(list("history.list"), json!([]));
+    assert_eq!((&gone["visits"], &gone["time"]), (&json!(2), &json!(2000)));
+    let back = store.command("history.restore", &gone).unwrap();
+    assert_eq!(list("history.list")[0]["id"], back["id"]);
+    assert_eq!(list("history.list")[0]["time"], 2000);
+    assert_eq!(list("history.top")[0]["url"], "https://a.example/");
+    // Ein zweites Löschen derselben Nummer ist kein Fehler.
+    store.command("history.delete", &back).unwrap();
+    assert_eq!(
+        store.command("history.delete", &back).unwrap(),
+        Value::Null
+    );
+
+    for url in ["https://a.example/", "https://b.example/"] {
+        store
+            .command("bookmark.set", &json!({"url": url, "title": "", "on": true}))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    let before = list("bookmark.list");
+    let mut first = before[0].clone();
+    for on in [false, true] {
+        first["on"] = json!(on);
+        store.command("bookmark.set", &first).unwrap();
+    }
+    assert_eq!(list("bookmark.list")[0]["url"], before[0]["url"]);
+}
+
+#[test]
 fn broken_files_are_set_aside() {
     let dir = Dir::new("kaputt");
     for name in ["state.db", "data.db"] {
