@@ -6,6 +6,7 @@ mod brand;
 mod browser;
 mod data;
 mod ipc;
+mod mini;
 mod overlay;
 mod page;
 mod shield_bridge;

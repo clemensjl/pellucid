@@ -52,11 +52,13 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `permission.answer` | `request, allow, remember` | |
+| `mini.open` | `id?` | öffnet das Video des Tabs im Mini-Player, auch ein angehaltenes. Ohne Video kommt `mini.none` |
+| `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt), `mini.none {tab}`, `theme`.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
 An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.post`.
@@ -64,7 +66,12 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.pos
 `win.buttons`: Diese Ecke oben rechts gehört den echten Windows-Knöpfen. Die Oberfläche ist dort ausgestanzt und lässt sie frei.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+
+## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
+Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
+Bekommt `mini.look {language, system, site}`, `mini.state {t, from, to, live, buffered, rate, paused, ended, waiting, muted, volume, …}` (Sekunden), `mini.focus` (bool), `mini.leave`, `mini.hidden`.
+Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

@@ -76,6 +76,16 @@ impl View {
         }
     }
 
+    pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
+    /// Zieht mitsamt der laufenden Seite in ein anderes Fenster um.
+    pub fn move_to(&self, parent: HWND, on_top: bool) {
+        unsafe {
+            if self.parent() != parent { _ = SetParent(self.host, Some(parent)); }
+            _ = SetWindowPos(self.host, Some(if on_top { HWND_TOP } else { HWND_BOTTOM }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            _ = self.controller.NotifyParentWindowPositionChanged();
+        }
+    }
+
     pub fn show(&self, on: bool) {
         unsafe {
             _ = self.controller.SetIsVisible(on);

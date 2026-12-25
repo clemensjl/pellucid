@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -68,6 +68,7 @@ pub struct Browser {
     pub closed: Vec<(String, usize)>,
     pub started: Instant,
     pub page: page::State,
+    pub mini: mini::Mini,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -159,7 +160,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false, full_for_page: false,
-            restore_placement: None, started, dir, page: Default::default(), undecided: vec![], saving: Cell::new(false),
+            restore_placement: None, started, dir, page: Default::default(), mini: Default::default(), undecided: vec![], saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true {
@@ -178,6 +179,7 @@ impl Browser {
 
         b.start_shield();
         page::start(&b);
+        mini::start(&b);
         b.mark("Fenster sichtbar");
         b.create_environment()?;
         b.mark("Laufzeit angefordert");
@@ -251,6 +253,7 @@ impl Browser {
             t.view = None;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
+        mini::reset(self);
         if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
     }
 
@@ -347,7 +350,8 @@ impl Browser {
             self.page_fullscreen(false);
         }
         self.arrange();
-        if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
+        mini::release(self, id);
+        if before != id { mini::left(self, before) }
         if before != id { ai_bridge::switched(self, before) }
         self.emit_tabs();
         self.focus_content();
@@ -355,6 +359,7 @@ impl Browser {
 
     pub fn close(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
+        mini::forget(self, id);
         let gone = self.tabs.remove(i);
         if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
         page::closing(self, id, gone.view);
@@ -387,6 +392,8 @@ impl Browser {
         tab.url = url.into();
         tab.moves += 1;
         if url.starts_with("pellucid:") {
+            mini::forget(self, id);
+            let Some(tab) = self.tab_mut(id) else { return };
             let view = tab.view.take();
             (tab.title, tab.favicon, tab.color) = Default::default();
             (tab.loading, tab.back, tab.forward, tab.audible) = (false, false, false, false);
@@ -607,6 +614,7 @@ impl Browser {
             t.secure = url.starts_with("https://");
             t.url = url;
         });
+        mini::navigated(self, id);
     }
 
     /// Trägt die Seite in den Verlauf ein. Ihr Titel gehört auch in die Sitzung, spätere Titelwechsel nicht: Manche Seiten blinken damit.
@@ -630,15 +638,20 @@ impl Browser {
     }
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
     pub fn place(&self, view: &View) {
+        // Im Mini-Player bestimmt der die Größe.
+        if view.parent() == self.hwnd { view.bounds(self.page_area()) }
+    }
+    /// Platz der Webseite in der Fensterfläche.
+    pub fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
-        view.bounds(if self.full_page { c } else {
-            RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
-        });
+        if self.full_page { return c }
+        RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
     }
 
     pub fn window_changed(&mut self) {
         self.overlay.hide();
         self.arrange();
+        if self.minimized() { mini::main_left(self) } else if window::is_active(self.hwnd) { mini::main_back(self) }
         self.emit("win", self.win_state());
         self.save_soon();
     }
@@ -649,7 +662,7 @@ impl Browser {
         for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
-        if !active { self.overlay.hide() }
+        if active { mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
         self.emit("focus", json!(active));
     }
     pub fn theme_changed(&mut self) {
@@ -662,6 +675,7 @@ impl Browser {
         self.switch_shield(all["shield"] == true);
         self.settings = all;
         page::settings_changed(self);
+        mini::settings_changed(self);
         self.emit("settings", self.settings.clone());
         ai_bridge::settings_changed(self);
         self.theme_changed();
@@ -743,6 +757,7 @@ impl Browser {
         if !page::may_quit(self) { return }
         self.store.save_session(&self.session());
         self.tabs.clear();
+        self.mini = Default::default();
         self.ui = None;
         self.overlay = Overlay::default();
         unsafe { _ = DestroyWindow(self.hwnd) };

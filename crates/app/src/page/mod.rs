@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, ipc::Reply, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, ipc::Reply, mini, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -208,9 +208,13 @@ pub fn watch_ui(web: &ICoreWebView2) {
 pub fn watch_overlay(web: &ICoreWebView2) {
     if let Err(e) = watch_process(OVERLAY, web) { eprintln!("Overlay: {e}") }
 }
+pub fn watch_mini(web: &ICoreWebView2) {
+    if let Err(e) = watch_process(MINI, web) { eprintln!("Mini-Player: {e}") }
+}
 /// Keine echten Tabs, deren Kennungen beginnen bei 1.
 const UI: u32 = 0;
 const OVERLAY: u32 = u32::MAX;
+const MINI: u32 = u32::MAX - 1;
 
 fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
     let mut token = 0;
@@ -234,6 +238,8 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                 }),
                 COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => ui_thread::later(move |b| {
                     if tab == OVERLAY { return b.overlay.reload() }
+                    if tab == MINI { return mini::controls_gone(b) }
+                    mini::forget(b, tab);
                     if tab == UI {
                         if let Some(ui) = &b.ui { _ = ui.web.Reload() }
                         return;

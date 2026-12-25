@@ -1,0 +1,15 @@
+<!doctype html><html lang="de" data-theme="dark"><meta charset="utf-8"><title>Mini-Player</title>
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="mini.css">
+<script type="module" src="mini.js"></script>
+<body>
+<div id="veil" aria-hidden="true"></div>
+<div id="stage"></div>
+<div id="top"><button id="back" class="b"></button><button id="close" class="b"></button></div>
+<div id="mid"><button id="less" class="b"></button><button id="play" class="b"></button><button id="more" class="b"></button></div>
+<div id="low">
+  <div id="info"><button id="live" hidden></button><span id="time"></span>
+    <div id="vol"><div id="level" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><i></i></div><button id="sound" class="b"></button></div></div>
+</div>
+<div id="line" role="slider" tabindex="0"><div id="rail"><i id="buf"></i><i id="done"></i></div><b id="knob"></b><output id="tip"></output></div>
+<div id="ring" aria-hidden="true"></div>
+</body></html>

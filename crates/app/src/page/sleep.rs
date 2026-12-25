@@ -43,7 +43,7 @@ pub fn check(b: &mut Browser) {
     let limit = Duration::from_secs(minutes * 60);
     let tired: Vec<u32> = b.tabs.iter()
         .filter(|t| t.id != b.active && !t.napping && !t.audible && !t.loading && t.view.is_some() && t.last_used.elapsed() >= limit)
-        .filter(|t| !b.page.sleep.capturing.contains(&t.id) && !b.page.downloads.running_in(t.id) && !b.page.permissions.asked_by(t.id) && !crate::ai_bridge::acting(b, t.id))
+        .filter(|t| !b.page.sleep.capturing.contains(&t.id) && !b.page.downloads.running_in(t.id) && !b.page.permissions.asked_by(t.id) && !crate::ai_bridge::acting(b, t.id) && !crate::mini::holds(b, t.id))
         .map(|t| t.id).collect();
     if tired.is_empty() { return }
     allowed_captures(b, move |b| for id in tired { nap(b, id) });
@@ -81,7 +81,7 @@ fn allowed_captures(b: &Browser, then: impl FnOnce(&mut Browser) + 'static) {
 }
 
 fn nap(b: &mut Browser, id: u32) {
-    if b.active == id || crate::ai_bridge::acting(b, id) { return }
+    if b.active == id || crate::ai_bridge::acting(b, id) || crate::mini::holds(b, id) { return }
     let Some(tab) = b.tab(id) else { return };
     // `host` enthält einen Port nur, wenn er vom Üblichen abweicht, genau wie die gespeicherte Herkunft.
     if b.page.sleep.trusted.contains(super::host(&tab.url)) { return }

@@ -224,6 +224,8 @@ on('popup.blocked', (d) => {
   popups.set(d.tab, list.slice(-5));
   notices();
 });
+on('mini', async (d) => { (await load('./mini/stay.js'))?.show(main, d, ctx); });
+on('mini.none', () => address.chip('mini', { icon: 'mini', text: t('mini.none'), ttl: 2600, action: quiet }));
 on('page.failed', (d) => { const tab = state.tabs.find((x) => x.id === d.tab); if (tab) { tab.failed = true; notices(); } });
 
 const loads = new Map();
