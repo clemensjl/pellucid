@@ -5,7 +5,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
-`color`: Farbe der Website als `#rrggbb` oder `""`. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`. Sie werden in `<main>` von `index.html` gezeichnet.
+`color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
 | Befehl | Argumente | Antwort |
@@ -13,19 +13,21 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `app.boot` | | `{brand, version, language, settings, tabs, active, win, blocked_total}` |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
+| `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
 | `tab.reopen` | | |
+| `tab.focus` | | gibt die Tastatur an die Webseite zurück |
 | `tab.move` | `id, index` | |
 | `tab.pin`, `tab.mute` | `id, on` | |
 | `nav.go` | `text, id?` | Adresse oder Suche |
 | `nav.back/forward/reload/hard/stop` | `id?` | |
 | `win.min/max/close/fullscreen/resize_top` | | |
 | `layout.set` | `top?, right?` | Höhe der Leisten, Breite der KI-Spalte |
-| `overlay.show` | `kind, x, y, w, h, data` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js` |
-| `overlay.place` | `x, y, w, h` | Lage ändern ohne neuen Inhalt |
+| `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
+| `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
 | `overlay.hide`, `overlay.post` (beliebig) | | an das Overlay |
-| `overlay.pick` (beliebig) | | vom Overlay an die Oberfläche |
+| `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche |
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `settings.set` | `key, value` | alle Einstellungen |
@@ -37,20 +39,23 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `bookmark.has` | `url` | bool |
 | `import.sources` | | `[{id, name}]` gefundene Browser |
 | `import.run` | `id` | `{bookmarks, history}` Anzahl |
-| `data.clear` | `what: ["cookies","cache","history"]` | |
+| `data.clear` | `what: ["cookies","cache","history"]` | `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
 | `shield.update` | | `{changed}` |
-| `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet |
-| `page.zoom` | `delta: 1/-1/0` | `{percent}` |
+| `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
+| `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state, time?}]`, `state`: running, paused, done, failed; `time`: Beginn in ms, für die Gruppen nach Tagen |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
+| `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `popup.blocked {tab}`, `download {…}`, `permission {request, host, what}`, `page.failed {tab}`, `theme`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`.
+`permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
+`find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
 An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.post`.
 
 `win.buttons`: Diese Ecke oben rechts gehört den echten Windows-Knöpfen. Die Oberfläche ist dort ausgestanzt und lässt sie frei.
@@ -76,9 +81,18 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
-- `ai.ask`: `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI auf der Seite eingetragen hat. `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
+- `ai.ask`: `host` ist Host samt Port, bei unverschlüsselten Websites mit `http://` davor. `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI auf der Seite eingetragen hat. `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
 - `ai.step`: Schweigt das Modell länger als 2,5 Sekunden, kommt der Schritt „Denkt nach“, beim ersten Zeichen `done`. Er kann mehrmals je Anfrage auftreten, jedes Mal mit eigener `id`.
 - `ai.done` nach Stopp trägt `error.kind` "stopped".
 - `ai.selection` mit leerem `text`: Markierung ist weg. Mit `ai.selection_bar: false` kommt das Ereignis nie. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.
 - `ai.acting`: In diesem Tab handelt die KI gerade, der Tab soll sichtbar markiert sein. Er darf dabei nicht schlafen gelegt werden.
 - Antworttext ist nicht vertrauenswürdig: keine Bilder laden, Links nur mit sichtbarer Zieladresse.
+
+Oberfläche des Assistenten:
+- `ai.selection_bar` (bool, Vorgabe an, auch wenn der Wert fehlt): Leiste an markiertem Text.
+- `ai.send.tabs`: genau die sichtbaren Marken, die offene Seite zuerst. Leer heißt: keine Seite lesen. `selection` ist fremder Text wie Seiteninhalt.
+- `chat` vergibt die Oberfläche, je Gespräch neu. Die Leiste an markiertem Text nutzt eigene kurze Gespräche mit `act: false` und `tabs: []`.
+- `ai.ask`: Unbekannte `action` wird als „Nicht näher benannt“ gezeigt. Steht bei `click` ein `text`, schickt der Klick ein Formular mit diesem Inhalt ab. „Für diese Website“ gibt es nur bei `kind: "site"` oder `action: "click"`, jeweils nur mit `site: true`.
+- `ai.done.error.kind`: `auth`, `limit`, `offline`, `missing`, `stopped`, sonst allgemeine Meldung mit `message`.
+- `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
+- Leiste an markiertem Text: `ai.*`-Ereignisse kommen nur in der Oberfläche an. `selection_host.js` reicht sie weiter: `overlay.pick {from: "selection", nr, do, …}` und `overlay.post {to: "selection", id, type, …}`. `nr` ist hier ein Text (`sel1`), damit er nie einer Fläche der Leiste gleicht.

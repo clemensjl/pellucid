@@ -1,0 +1,62 @@
+// Schild: was auf dieser Seite blockiert wurde, Schalter für die Website, Verbindung.
+import { icon } from '../bar/icons.js';
+import { language } from '../i18n.js';
+import { el } from './dom.js';
+
+let count = null, total = null;
+const nice = (n) => new Intl.NumberFormat(language() === 'de' ? 'de-AT' : 'en').format(n);
+
+export function render(root, data, ctx) {
+  const { t } = ctx;
+  const line = (name, text, bad) => el('div', { class: `h-line${bad ? ' bad' : ''}` }, icon(name), el('span', { text }));
+  count = total = null;
+  if (data.inner || !data.host) {
+    root.replaceChildren(el('div', { class: 'o-pad' }, el('p', { class: 'o-note', text: data.inner ? t('shield.internal', { brand: data.brand }) : t('shield.local') })));
+    return {};
+  }
+  let on = data.all;
+  count = el('strong', { text: nice(data.blocked) });
+  total = el('p', { class: 'o-note', text: t('shield.total', { n: nice(data.total) }) });
+  const note = el('p', { class: 'o-note' });
+  const toggle = el('button', { class: 'h-switch', role: 'switch', 'aria-label': t('shield.on') });
+  const body = el('div', {}, el('div', { class: 'h-count' }, count, el('span', { class: 'o-note', text: t('shield.count') })), total);
+  const show = () => {
+    toggle.ariaChecked = on;
+    toggle.disabled = !data.all;
+    body.hidden = !on;
+    note.textContent = !data.all ? t('shield.all_off') : on ? '' : t('shield.off');
+    note.hidden = !note.textContent;
+    note.style.marginTop = '10px';
+    ctx.place({});
+  };
+  toggle.onclick = async () => {
+    on = !on;
+    show();
+    try { await ctx.call('shield.site', { host: data.host, on }); } catch { on = !on; show(); note.hidden = false; note.textContent = t('shield.failed'); ctx.place({}); }
+  };
+  const safe = data.url.startsWith('https:'), local = !/^https?:/.test(data.url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(data.url);
+  root.replaceChildren(el('div', { class: 'o-pad' },
+    el('div', { class: 'h-top' }, el('div', { style: 'flex:1;min-width:0' }, el('h2', { class: 'o-title', text: data.host }), el('p', { class: 'o-note', text: t('shield.on') })), toggle),
+    body, note,
+    !data.all && el('button', { class: 'o-link', style: 'margin-top:10px', text: t('shield.settings'), onclick: () => ctx.pick({ settings: true }) }),
+    line(safe ? 'lock' : local ? 'file' : 'warn', t(safe ? 'shield.secure' : local ? 'shield.local' : 'shield.insecure'), !safe && !local)));
+  toggle.ariaChecked = on;
+  toggle.disabled = !data.all;
+  note.hidden = true;
+  if (!data.all) { body.hidden = true; note.hidden = false; note.textContent = t('shield.all_off'); note.style.marginTop = '10px'; }
+  toggle.focus({ focusVisible: false });
+  ctx.call('shield.info', { id: data.id }).then((i) => {
+    if (!i || !toggle.isConnected) return;
+    on = i.on && data.all;
+    count.textContent = nice(i.blocked);
+    total.textContent = t('shield.total', { n: nice(i.total) });
+    show();
+    if (on && i.ready === false) { note.hidden = false; note.textContent = t('shield.loading'); ctx.place({}); }
+  }, () => {});
+  return {};
+}
+export function update(m, { t }) {
+  if (!count) return;
+  if (m.blocked !== undefined) count.textContent = nice(m.blocked);
+  if (m.total !== undefined) total.textContent = t('shield.total', { n: nice(m.total) });
+}

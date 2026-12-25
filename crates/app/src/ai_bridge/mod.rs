@@ -40,8 +40,8 @@ struct Run { id: u32, cancel: Cancel, question: Question, acting: Option<u32> }
 struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 2])> }
 
 pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
-/// Tab, den die KI gerade bedient.
-pub fn acting(b: &Browser) -> Option<u32> { b.ai.runs.values().find_map(|r| r.acting) }
+/// Bedient die KI gerade diesen Tab?
+pub fn acting(b: &Browser, tab: u32) -> bool { b.ai.runs.values().any(|r| r.acting == Some(tab)) }
 
 fn lang(b: &Browser) -> Lang {
     match b.settings["language"].as_str() {
@@ -150,7 +150,7 @@ fn watch(b: &mut Browser, tab: u32) -> Option<Arc<Watch>> {
 
 /// Eine Markierung in der Seite. Der Text ist Seiteninhalt und wird nur weitergereicht.
 fn selected(b: &mut Browser, tab: u32, json: &str) {
-    if !enabled(b) || b.settings["ai"]["selection_bar"] == false || b.active != tab || acting(b) == Some(tab) { return }
+    if !enabled(b) || b.settings["ai"]["selection_bar"] == false || b.active != tab || acting(b, tab) { return }
     let Ok(event) = serde_json::from_str::<Value>(json) else { return };
     if event["name"] != BINDING { return }
     let Ok(s) = serde_json::from_str::<Value>(event["payload"].as_str().unwrap_or_default()) else { return };
@@ -235,7 +235,7 @@ fn operable(b: &Browser, tab: u32, on: bool) {
 
 /// Nach jedem Tab-Wechsel: Der verlassene Tab bleibt für die KI bedienbar.
 pub fn switched(b: &Browser, from: u32) {
-    if acting(b) == Some(from) { operable(b, from, true) }
+    if acting(b, from) { operable(b, from, true) }
 }
 
 /// Beendet sofort. Was der Thread noch vorhat, prallt am Stopp-Schalter und am fehlenden Eintrag ab.

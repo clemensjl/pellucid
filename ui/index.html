@@ -1,2 +1,35 @@
-<!doctype html><html lang="de"><meta charset="utf-8"><title>UI</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"><script type="module" src="app.js"></script>
-<body><header id="tabs"></header><nav><button id="back">‹</button><button id="fwd">›</button><button id="re">⟳</button><input id="addr" spellcheck="false" aria-label="Adresse"><span id="n"></span><button id="menu">Menü</button></nav><main>Start</main></body></html>
+<!doctype html><html lang="de"><meta charset="utf-8"><title>UI</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="ipc.js"><link rel="modulepreload" href="i18n.js"><link rel="modulepreload" href="bar/words.js"><link rel="modulepreload" href="bar/icons.js">
+<link rel="modulepreload" href="bar/float.js"><link rel="modulepreload" href="bar/tabs.js"><link rel="modulepreload" href="bar/address.js">
+<script type="module" src="app.js"></script>
+<body class="still">
+<header id="bars">
+  <div id="tint" aria-hidden="true"></div>
+  <div id="tabs">
+    <div id="strip"><div id="run" role="tablist"><div id="lit" aria-hidden="true"></div></div></div>
+    <div id="newbox"><button id="new" class="btn"></button></div>
+    <div id="grip"></div>
+  </div>
+  <nav id="bar">
+    <div class="side">
+      <button id="back" class="btn"></button><button id="forward" class="btn"></button><button id="reload" class="btn"></button>
+    </div>
+    <div id="address">
+      <button id="lead" class="mini"><span class="face" id="site"></span><span class="face" id="engine"></span></button>
+      <div id="words"><input id="addr" type="text" role="combobox" aria-autocomplete="both" aria-expanded="false" spellcheck="false" autocomplete="off" inputmode="url"><span id="shown" aria-hidden="true"></span></div>
+      <div id="chips"></div>
+      <button id="star" class="mini"></button>
+    </div>
+    <div class="side end">
+      <button id="shield" class="btn"><span id="count" class="badge" hidden></span></button>
+      <button id="downloads" class="btn"></button>
+      <button id="ai" class="btn" hidden></button>
+      <button id="menu" class="btn"></button>
+    </div>
+  </nav>
+  <div id="marks" role="toolbar" hidden></div>
+</header>
+<main id="main"></main><aside id="assistant" hidden></aside><div id="setup" hidden></div>
+<div id="say" class="vh" aria-live="polite"></div>
+</body></html>

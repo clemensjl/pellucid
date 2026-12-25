@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-use crate::{background, browser::{Browser, encode}, ipc::Reply};
+use crate::{background, browser::{Browser, encode}, ipc::Reply, page};
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd {
@@ -20,11 +20,20 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "suggest.search" => {
             let text = args["text"].as_str().unwrap_or_default().trim().to_owned();
             // Adressen und Lokales gehen die Suchmaschine nichts an.
-            if b.settings["search_suggest"] != true || text.is_empty() || text.contains("://") || text.starts_with("pellucid:") || text.contains(['/', '@', '\\']) {
+            if b.settings["search_suggest"] != true || text.is_empty() || text.contains("://") || text.starts_with("pellucid:") || text.contains(['/', '@', '\\', ':']) || text.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
                 return reply.send(Ok(json!([])));
             }
             let search = b.settings["search"].as_str().unwrap_or_default().to_owned();
             background(move || reply.send(Ok(json!(search_suggestions(&search, &text)))));
+        }
+        "data.clear" => {
+            let what: Vec<&str> = args["what"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let (store, history) = (b.store.clone(), what.contains(&"history"));
+            page::clear_data(b, &what, move |result| match result {
+                // Den Verlauf selbst führt der Speicher.
+                Ok(()) if history => background(move || reply.send(store.command("data.clear", &json!({"what": ["history"]})))),
+                result => reply.send(result.map(|_| Value::Null)),
+            });
         }
         _ => {
             let (store, cmd, args) = (b.store.clone(), cmd.to_owned(), args.clone());

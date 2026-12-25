@@ -1,0 +1,113 @@
+//! Als Standardbrowser anmelden. Schreibt nur unter HKCU und nur auf den ausdrücklichen Befehl hin.
+//! Auswählen muss ihn der Mensch danach selbst, das verlangt Windows.
+use windows::{
+    Win32::{
+        Foundation::ERROR_SUCCESS,
+        System::{Com::*, Registry::*},
+        UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
+    },
+    core::PCWSTR,
+};
+
+use crate::{brand, wide};
+
+const FILES: [&str; 5] = [".htm", ".html", ".xhtml", ".shtml", ".svg"];
+
+fn prog_id() -> String { format!("{}HTML", brand::ID) }
+
+pub fn is_default() -> bool {
+    unsafe {
+        let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let result = (|| {
+            let list: IApplicationAssociationRegistration = CoCreateInstance(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER)?;
+            let kind = wide("https");
+            let id = list.QueryCurrentDefault(PCWSTR(kind.as_ptr()), AT_URLPROTOCOL, AL_EFFECTIVE)?;
+            let same = id.to_string().is_ok_and(|id| id.eq_ignore_ascii_case(&prog_id()));
+            CoTaskMemFree(Some(id.0 as _));
+            windows::core::Result::Ok(same)
+        })();
+        if ready { CoUninitialize() }
+        result.unwrap_or(false)
+    }
+}
+
+pub fn register_and_ask() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    register("Software", &exe.to_string_lossy())?;
+    let page = wide(&format!("ms-settings:defaultapps?registeredAppUser={}", brand::ID));
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        ShellExecuteW(None, None, PCWSTR(page.as_ptr()), None, None, SW_SHOWNORMAL);
+    }
+    Ok(())
+}
+
+/// `root` ist `Software`, im Test ein eigener Schlüssel.
+fn register(root: &str, exe: &str) -> Result<(), String> {
+    let (name, id) = (brand::NAME, prog_id());
+    let (icon, command) = (format!("{exe},0"), format!("\"{exe}\" \"%1\""));
+    let class = format!("{root}\\Classes\\{id}");
+    let client = format!("{root}\\Clients\\StartMenuInternet\\{}", brand::ID);
+    let abilities = format!("{client}\\Capabilities");
+    let mut values = vec![
+        (class.clone(), "", format!("{name}-Dokument")),
+        (class.clone(), "URL Protocol", String::new()),
+        (format!("{class}\\DefaultIcon"), "", icon.clone()),
+        (format!("{class}\\shell\\open\\command"), "", command),
+        (format!("{class}\\Application"), "ApplicationName", name.into()),
+        (format!("{class}\\Application"), "ApplicationIcon", icon.clone()),
+        (client.clone(), "", name.into()),
+        (format!("{client}\\DefaultIcon"), "", icon.clone()),
+        (format!("{client}\\shell\\open\\command"), "", format!("\"{exe}\"")),
+        (abilities.clone(), "ApplicationName", name.into()),
+        (abilities.clone(), "ApplicationDescription", "Schlanker Browser für Windows".into()),
+        (abilities.clone(), "ApplicationIcon", icon),
+        (format!("{abilities}\\StartMenu"), "StartMenuInternet", brand::ID.into()),
+        (format!("{root}\\RegisteredApplications"), brand::ID, format!("Software\\Clients\\StartMenuInternet\\{}\\Capabilities", brand::ID)),
+    ];
+    for scheme in ["http", "https"] { values.push((format!("{abilities}\\URLAssociations"), scheme, id.clone())) }
+    for file in FILES {
+        values.push((format!("{abilities}\\FileAssociations"), file, id.clone()));
+        // Damit Pellucid auch unter „Öffnen mit“ steht.
+        values.push((format!("{root}\\Classes\\{file}\\OpenWithProgids"), &id, String::new()));
+    }
+    for (key, value, data) in &values {
+        let (key, value, data) = (wide(key), wide(value), wide(data));
+        let result = unsafe {
+            RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), REG_SZ.0, Some(data.as_ptr() as _), data.len() as u32 * 2)
+        };
+        if result != ERROR_SUCCESS { return Err(format!("Windows hat die Anmeldung abgelehnt ({})", result.0)) }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(key: &str, value: &str) -> String {
+        let (key, value) = (wide(key), wide(value));
+        let mut buffer = [0u16; 512];
+        let mut size = 1024;
+        let result = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr() as _), Some(&mut size))
+        };
+        assert_eq!(result, ERROR_SUCCESS);
+        String::from_utf16_lossy(&buffer[..size as usize / 2 - 1])
+    }
+
+    #[test]
+    fn registers_below_test_key() {
+        const ROOT: &str = "Software\\PellucidTest";
+        register(ROOT, "C:\\Ordner mit Leerzeichen\\pellucid.exe").unwrap();
+        let abilities = read(&format!("{ROOT}\\RegisteredApplications"), "Pellucid").replace("Software", ROOT);
+        for (group, name) in [("URLAssociations", "http"), ("URLAssociations", "https"), ("FileAssociations", ".html")] {
+            let id = read(&format!("{abilities}\\{group}"), name);
+            let command = read(&format!("{ROOT}\\Classes\\{id}\\shell\\open\\command"), "");
+            assert_eq!(command, "\"C:\\Ordner mit Leerzeichen\\pellucid.exe\" \"%1\"");
+        }
+        let root = wide(ROOT);
+        unsafe { assert_eq!(RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())), ERROR_SUCCESS) };
+        _ = is_default();
+    }
+}

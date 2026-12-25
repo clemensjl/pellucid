@@ -348,7 +348,7 @@ impl PageHost for Host {
         let url = url.to_owned();
         self.ui(move |b| {
             // Der Tab der KI bleibt sichtbar, wenn man ihr gerade zusieht, sonst stört er nicht.
-            let from = super::acting(b);
+            let from = b.ai.runs.values().find_map(|r| r.acting);
             let watching = from.is_none_or(|t| t == b.active);
             b.open(&url, from, !watching)
         })
