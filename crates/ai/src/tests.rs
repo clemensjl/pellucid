@@ -478,3 +478,13 @@ fn chat_reads_only_the_chosen_tabs() {
     chat.ask(&turn).unwrap();
     assert!(!script.last().contains("DATA") && script.last().contains("20 Euro [[tab:1|"));
 }
+
+#[test]
+fn a_silent_model_shows_that_it_thinks() {
+    let b = trap();
+    let script = Script::new(json!([[{"wait": 200}, "Hallo"], ["Sofort"]]));
+    let mut chat = Chat::default();
+    task(&b, &mut chat, "Hallo?", &script, &Cancel::default()).unwrap();
+    task(&b, &mut chat, "Und?", &script, &Cancel::default()).unwrap();
+    assert_eq!(*b.steps.lock().unwrap(), ["Sieht sich die Seite an: done", "Denkt nach: done", "Sieht sich die Seite an: done"]);
+}

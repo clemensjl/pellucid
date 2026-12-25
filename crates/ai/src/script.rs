@@ -3,7 +3,7 @@ use crate::{Cancel, Error, Message, Model, Part, Provider, Request, Result};
 use serde_json::Value;
 use std::{collections::VecDeque, sync::Mutex};
 
-/// Je Anfrage ein Zug. Eine Zeichenkette ist Antworttext, `{"tool", "args"}` ein Werkzeugaufruf.
+/// Je Anfrage ein Zug. Eine Zeichenkette ist Antworttext, `{"tool", "args"}` ein Werkzeugaufruf, `{"wait": ms}` Schweigen.
 /// In `args` wird `"@Name"` durch die Nummer des Elements mit diesem Namen im letzten Schnappschuss ersetzt.
 pub struct Script {
     turns: Mutex<VecDeque<Vec<Value>>>,
@@ -42,7 +42,9 @@ impl Provider for Script {
         let mut parts = vec![];
         for (i, piece) in turn.into_iter().enumerate() {
             cancel.check()?;
-            if let Some(t) = piece.as_str() {
+            if let Some(ms) = piece["wait"].as_u64() {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            } else if let Some(t) = piece.as_str() {
                 // In kleinen Stücken, wie ein echter Anbieter.
                 for c in t.chars().collect::<Vec<_>>().chunks(5) { text(&c.iter().collect::<String>()) }
                 parts.push(Part::Text(t.into()));

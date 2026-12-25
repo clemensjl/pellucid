@@ -63,7 +63,7 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | Befehl | Argumente | Antwort |
 |---|---|---|
 | `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail, account}]`, `account`: in Pellucid selbst angemeldet |
-| `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab, antwortet nach Abschluss |
+| `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab, antwortet erst nach Abschluss oder Fehler. Ein zweiter Aufruf, `ai.sign_in_cancel` (ohne `provider`), `ai.sign_out` und der Wechsel zu Lite brechen eine laufende Anmeldung ab, sie endet mit einem Fehler |
 | `ai.models` | `provider` | `[{id, name}]` |
 | `ai.key` | `provider, key` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück |
 | `ai.test` | `provider, model` | `{ok}` nach einer echten Mini-Anfrage |
@@ -77,7 +77,8 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
 - `ai.ask`: `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI auf der Seite eingetragen hat. `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
+- `ai.step`: Schweigt das Modell länger als 2,5 Sekunden, kommt der Schritt „Denkt nach“, beim ersten Zeichen `done`. Er kann mehrmals je Anfrage auftreten, jedes Mal mit eigener `id`.
 - `ai.done` nach Stopp trägt `error.kind` "stopped".
-- `ai.selection` mit leerem `text`: Markierung ist weg. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.
+- `ai.selection` mit leerem `text`: Markierung ist weg. Mit `ai.selection_bar: false` kommt das Ereignis nie. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.
 - `ai.acting`: In diesem Tab handelt die KI gerade, der Tab soll sichtbar markiert sein. Er darf dabei nicht schlafen gelegt werden.
 - Antworttext ist nicht vertrauenswürdig: keine Bilder laden, Links nur mit sichtbarer Zieladresse.

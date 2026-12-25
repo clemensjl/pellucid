@@ -2,7 +2,7 @@
 //! kein Skript in Seiten, kein Thread, jeder Befehl scheitert.
 mod host;
 
-use pellucid_ai::{Cancel, Error, Events, Lang, Message, Part, Request, Role, agent, chat::{self, Budget, Chat, Turn}, guard::{Ask, Decision}, providers};
+use pellucid_ai::{Cancel, Error, Events, Lang, Message, Part, Provider, Request, Role, agent, chat::{self, Budget, Chat, Turn}, guard::{Ask, Decision}, providers};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -26,6 +26,7 @@ pub struct Ai {
     chats: HashMap<String, Arc<Mutex<Chat>>>,
     runs: HashMap<String, Run>,
     views: HashMap<u32, Attached>,
+    sign_in: Cancel,
     next: u32,
 }
 
@@ -135,6 +136,7 @@ pub fn settings_changed(b: &mut Browser) {
         }
     } else {
         for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
+        b.ai.sign_in.stop();
         for (tab, a) in std::mem::take(&mut b.ai).views { if b.tab(tab).is_some_and(|t| t.view.is_some()) { detach(tab, a) } }
     }
 }
@@ -148,7 +150,7 @@ fn watch(b: &mut Browser, tab: u32) -> Option<Arc<Watch>> {
 
 /// Eine Markierung in der Seite. Der Text ist Seiteninhalt und wird nur weitergereicht.
 fn selected(b: &mut Browser, tab: u32, json: &str) {
-    if !enabled(b) || b.active != tab || acting(b) == Some(tab) { return }
+    if !enabled(b) || b.settings["ai"]["selection_bar"] == false || b.active != tab || acting(b) == Some(tab) { return }
     let Ok(event) = serde_json::from_str::<Value>(json) else { return };
     if event["name"] != BINDING { return }
     let Ok(s) = serde_json::from_str::<Value>(event["payload"].as_str().unwrap_or_default()) else { return };
@@ -161,6 +163,13 @@ fn selected(b: &mut Browser, tab: u32, json: &str) {
 }
 
 // ---- Laufende Anfragen
+
+/// In Debug-Builds spielt `compatible` mit `http://script.invalid/<datei.json>` ein Drehbuch ab.
+fn open(id: &str, base: &str) -> pellucid_ai::Result<Arc<dyn Provider>> {
+    #[cfg(debug_assertions)]
+    if id == "compatible" && let Some(file) = base.strip_prefix("http://script.invalid/") { return Ok(Arc::new(pellucid_ai::script::Script::load(file)?)) }
+    providers::open(id, base)
+}
 
 /// Verbindet den Thread einer Anfrage mit der Oberfläche.
 struct Sink { chat: String, run: u32, cancel: Cancel, question: Question, asked: AtomicU32 }
@@ -266,7 +275,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
     let lang = lang(b);
     background(move || {
         let sink = Sink { chat, run, cancel: cancel.clone(), question, asked: AtomicU32::new(0) };
-        let result = providers::open(&provider, &base).and_then(|p| {
+        let result = open(&provider, &base).and_then(|p| {
             let host = Host::new(cancel.clone());
             let turn = Turn {
                 provider: &*p, model: &model, host: &host, events: &sink, cancel: &cancel, lang, budget: Budget::of(&provider),
@@ -293,10 +302,28 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let answer = |r: pellucid_ai::Result<Value>| r.map_err(|e| e.message);
     match cmd {
         "ai.providers" => background(move || reply.send(Ok(json!(providers::list(&base))))),
-        "ai.models" => background(move || reply.send(answer(providers::open(&provider, &base).and_then(|p| p.models()).map(|m| json!(m))))),
+        "ai.models" => background(move || reply.send(answer(open(&provider, &base).and_then(|p| p.models()).map(|m| json!(m))))),
         "ai.key" => {
             let key = word("key");
             background(move || reply.send(answer(providers::set_key(&provider, &key).map(|_| Value::Null))));
+        }
+        "ai.sign_in" => {
+            // Der neue Versuch löst den alten ab.
+            std::mem::take(&mut b.ai.sign_in).stop();
+            let cancel = b.ai.sign_in.clone();
+            background(move || {
+                let show = |url: &str| {
+                    let (url, cancel) = (url.to_owned(), cancel.clone());
+                    ui_thread::remote(move |b| if !cancel.stopped() && url.starts_with("https://") { b.open(&url, None, false); });
+                };
+                let result = providers::sign_in(&provider, &show, &cancel);
+                reply.send(answer(result.map(|_| Value::Null)))
+            });
+        }
+        "ai.sign_in_cancel" => { b.ai.sign_in.stop(); reply.ok() }
+        "ai.sign_out" => {
+            b.ai.sign_in.stop();
+            background(move || reply.send(answer(providers::sign_out(&provider).map(|_| Value::Null))));
         }
         "ai.test" => {
             let model = word("model");
@@ -334,7 +361,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 
 /// Eine echte Mini-Anfrage.
 fn test(provider: &str, base: &str, model: &str) -> pellucid_ai::Result<Value> {
-    let p = providers::open(provider, base)?;
+    let p = open(provider, base)?;
     let messages = [Message { role: Role::User, parts: vec![Part::Text("Reply with the single word: ok".into())] }];
     let request = Request { model, system: "You are a connection test.", messages: &messages, tools: &[], max_tokens: 256 };
     p.stream(&request, &Cancel::default(), &mut |_| {}).map(|_| json!({"ok": true}))

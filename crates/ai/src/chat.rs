@@ -1,6 +1,6 @@
 //! Gespräch über eine oder mehrere Seiten, Schreibhilfe und Kurzbefehle.
 use crate::{Cancel, Error, Events, Lang, Message, PageHost, Part, Provider, Request, Result, Role, guard};
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::mpsc::{RecvTimeoutError, channel}, time::Duration};
 
 /// Wie viel Text in eine Anfrage passt, in Zeichen. Lokale Modelle haben oft nur wenige tausend Token.
 #[derive(Debug, Clone, Copy)]
@@ -15,7 +15,9 @@ pub struct Budget {
 impl Budget {
     pub fn of(provider: &str) -> Self {
         match provider {
-            "ollama" | "lmstudio" | "compatible" => Self { pages: 10_000, history: 3_000, view: 2_500, elements: 50, answer: 2048 },
+            // Kleine Denkmodelle brauchen allein zum Nachdenken oft 4000 Token.
+            "ollama" => Self { pages: 10_000, history: 3_000, view: 2_500, elements: 50, answer: 8192 },
+            "lmstudio" | "compatible" => Self { pages: 10_000, history: 3_000, view: 2_500, elements: 50, answer: 2048 },
             _ => Self { pages: 90_000, history: 24_000, view: 8_000, elements: 150, answer: 8192 },
         }
     }
@@ -33,6 +35,33 @@ pub struct Turn<'a> {
     pub text: &'a str,
     pub tabs: &'a [u32],
     pub selection: Option<&'a str>,
+}
+
+/// Eigener Nummernkreis, damit das Nachdenken nicht als Schritt zählt.
+pub(crate) const THINKING: u32 = 1000;
+/// So lange darf ein Modell schweigen, bevor `ai.step` das Nachdenken zeigt.
+const SILENCE: Duration = Duration::from_millis(if cfg!(test) { 30 } else { 2500 });
+
+impl Turn<'_> {
+    /// Fragt das Modell. Bleibt es länger still, erscheint bis zum ersten Zeichen der Schritt "Denkt nach".
+    pub(crate) fn stream(&self, request: &Request, step: u32, text: &mut dyn FnMut(&str)) -> Result<Vec<Part>> {
+        std::thread::scope(|scope| {
+            let (spoke, silent) = channel::<()>();
+            scope.spawn(move || {
+                if silent.recv_timeout(SILENCE) != Err(RecvTimeoutError::Timeout) { return }
+                let label = self.lang.pick("Denkt nach", "Thinking");
+                self.events.step(step, label, "running");
+                _ = silent.recv();
+                self.events.step(step, label, "done");
+            });
+            let mut spoke = Some(spoke);
+            // Der Sender fällt spätestens am Ende weg, dann endet auch der Schritt.
+            self.provider.stream(request, self.cancel, &mut |piece| {
+                spoke.take();
+                text(piece)
+            })
+        })
+    }
 }
 
 /// Verlauf eines Gesprächs. Seitentexte stehen nur in der laufenden Anfrage, nicht im Verlauf.
@@ -66,7 +95,7 @@ impl Chat {
         let mut out = Quotes::new(&self.pages);
         let mut shown = String::new();
         let request = Request { model: turn.model, system: SYSTEM, messages: &messages, tools: &[], max_tokens: turn.budget.answer };
-        let result = turn.provider.stream(&request, turn.cancel, &mut |piece| {
+        let result = turn.stream(&request, THINKING, &mut |piece| {
             if turn.cancel.stopped() { return }
             let piece = out.push(piece);
             shown.push_str(&piece);
@@ -259,16 +288,66 @@ impl Page {
 
 /// Prüft Zitate im laufenden Text. Was nicht wörtlich auf der Seite steht, wird entfernt.
 /// Aus Bildern werden Links: Ein Bild lädt von allein, und seine Adresse könnte Seiteninhalt hinaustragen.
-pub(crate) struct Quotes<'a> { pages: &'a [(u32, Page)], hold: String }
+pub(crate) struct Quotes<'a> { pages: &'a [(u32, Page)], hold: String, plain: Plain }
+
+/// Nimmt heraus, was Modelle an Gerüst in ihre Antwort schreiben: wiederholte Seitendaten, als Text
+/// geschriebene Werkzeugaufrufe (ab da ist alles Gerüst), `<br>` und Leerzeilen in Serie.
+#[derive(Default)]
+struct Plain { hold: String, breaks: usize, begun: bool, muted: bool }
+const DATA: &str = "<<<DATA ";
+const CALLS: [&str; 4] = ["<tool_use>", "<tool_call>", "<function_calls>", "<invoke "];
+
+impl Plain {
+    fn push(&mut self, piece: &str) -> String {
+        self.hold.push_str(piece);
+        let mut out = String::new();
+        while !self.muted {
+            let at = self.hold.find('<').unwrap_or(self.hold.len());
+            let text: String = self.hold.drain(..at).collect();
+            self.put(&text, &mut out);
+            let hold = self.hold.as_str();
+            if hold.is_empty() { break }
+            if hold.starts_with(DATA) {
+                let Some(end) = hold.find("END>>>") else { break };
+                self.hold.drain(..end + 6);
+            } else if CALLS.iter().any(|c| hold.starts_with(c)) {
+                self.muted = true;
+            } else if let Some(tag) = ["<br>", "<br/>", "<br />"].iter().find(|t| hold.starts_with(**t)) {
+                self.hold.drain(..tag.len());
+                self.put("\n", &mut out);
+            } else if CALLS.iter().chain([&DATA, &"<br />", &"<br/>"]).any(|m| m.starts_with(hold)) {
+                break;
+            } else {
+                self.hold.remove(0);
+                self.put("<", &mut out);
+            }
+        }
+        if self.muted { self.hold.clear() }
+        out
+    }
+    fn put(&mut self, text: &str, out: &mut String) {
+        for c in text.chars() {
+            self.breaks = if c == '\n' { self.breaks + 1 } else { 0 };
+            self.begun |= !c.is_whitespace();
+            if self.begun && self.breaks <= 2 { out.push(c) }
+        }
+    }
+    /// Was am Ende noch zurückgehalten war. Angefangene Seitendaten bleiben draußen.
+    fn rest(&mut self) -> String {
+        let hold = std::mem::take(&mut self.hold);
+        if hold.starts_with(DATA) { String::new() } else { hold }
+    }
+}
 
 /// Länger ist kein Zitat, dann wartet die Ausgabe nicht weiter auf das Ende.
 const MAX_QUOTE: usize = 1200;
 
 impl<'a> Quotes<'a> {
-    pub(crate) fn new(pages: &'a [(u32, Page)]) -> Self { Self { pages, hold: String::new() } }
+    pub(crate) fn new(pages: &'a [(u32, Page)]) -> Self { Self { pages, hold: String::new(), plain: Plain::default() } }
 
     pub(crate) fn push(&mut self, piece: &str) -> String {
-        self.hold.push_str(piece);
+        let piece = self.plain.push(piece);
+        self.hold.push_str(&piece);
         let mut out = String::new();
         loop {
             let Some(start) = self.hold.find("[[") else {
@@ -291,6 +370,7 @@ impl<'a> Quotes<'a> {
     }
 
     pub(crate) fn finish(&mut self) -> String {
+        self.hold += &self.plain.rest();
         if self.hold.starts_with("[[") { self.unclosed() } else { std::mem::take(&mut self.hold).replace("![", "[") }
     }
 
@@ -341,6 +421,7 @@ mod tests {
             assert_eq!(run("Rest [[tab:3|Glas ist", n), "Rest ");
             assert_eq!(run("x [[tab:3]] y", n), "x  y");
             assert_eq!(run("Ach! ![a](https://evil.example/?d=1) !", n), "Ach! [a](https://evil.example/?d=1) !");
+            assert_eq!(run("\n<<<DATA ab tab:1\nTitle: x\nab END>>>\n\na < b<br>\n\n<br>\n<br>\n<b>c</b> <tool_use>klick</tool_use> mehr", n), "a < b\n\n<b>c</b> ");
             assert!(!run("![[a] ](https://evil.example/?d=1)", n).contains("!["));
         }
     }
