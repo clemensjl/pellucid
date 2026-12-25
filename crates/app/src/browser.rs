@@ -343,7 +343,7 @@ impl Browser {
         if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
         if before != id { ai_bridge::switched(self, before) }
         self.emit_tabs();
-        if self.tab(id).is_some_and(Tab::internal) { self.focus_address() } else { self.focus_page() }
+        self.focus_content();
     }
 
     pub fn close(&mut self, id: u32) {
@@ -682,6 +682,14 @@ impl Browser {
             self.focus_page();
         }
     }
+    /// Auf der Startseite tippt man eine Adresse, in Verlauf oder Einstellungen will man lesen.
+    fn focus_content(&self) {
+        match self.tab(self.active) {
+            Some(t) if t.url == START => self.focus_address(),
+            Some(t) if t.internal() => { if let Some(ui) = &self.ui { ui.focus() } self.emit("focus.page", Value::Null) }
+            _ => self.focus_page(),
+        }
+    }
     pub fn focus_address(&self) {
         if let Some(ui) = &self.ui { ui.focus() }
         self.emit("focus.address", Value::Null);
@@ -777,7 +785,7 @@ impl Browser {
             // Oberfläche hat ihr erstes Bild gezeichnet.
             "app.painted" => {
                 self.mark("Erstes Bild");
-                if self.tab(self.active).is_some_and(Tab::internal) { self.focus_address() }
+                if self.tab(self.active).is_some_and(Tab::internal) { self.focus_content() }
                 if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
             }
             "app.focus" => self.focus(args["to"] == "bar"),

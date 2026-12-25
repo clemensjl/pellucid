@@ -349,3 +349,5 @@ export function start() {
   showFace();
 }
 on('focus.address', () => { dispatchEvent(new Event('address-wanted')); focus(); });
+// Verlauf, Einstellungen und Ähnliches: Die Tasten gehören der Seite.
+on('focus.page', () => input.blur());
