@@ -1,5 +1,6 @@
 """Zeigt die Oberfläche ohne Rust: python tools/vorschau.py 8801
-Liefert ui/ aus und schiebt tools/mock.js davor, das die App nachstellt."""
+Liefert ui/ aus und schiebt tools/mock.js davor, das die App nachstellt.
+KI-Spalte allein: http://127.0.0.1:<port>/tools/assistent.html"""
 import functools, http.server, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,7 +9,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].lstrip("/") or "index.html"
         if path == "mock.js" or path.endswith(".html"):
-            file = ROOT / ("tools/mock.js" if path == "mock.js" else f"ui/{path}")
+            file = ROOT / ("tools/mock.js" if path == "mock.js" else path if path.startswith("tools/") else f"ui/{path}")
             if ".." in path or not file.is_file():
                 return self.send_error(404)
             body = file.read_bytes()

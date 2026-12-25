@@ -16,6 +16,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
 | `tab.reopen` | | |
+| `tab.focus` | | gibt die Tastatur an die Webseite zurück |
 | `tab.move` | `id, index` | |
 | `tab.pin`, `tab.mute` | `id, on` | |
 | `nav.go` | `text, id?` | Adresse oder Suche |
@@ -54,7 +55,7 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.pos
 `win.buttons`: Diese Ecke oben rechts gehört den echten Windows-Knöpfen. Die Oberfläche ist dort ausgestanzt und lässt sie frei.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}]}`.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
@@ -64,12 +65,26 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.models` | `provider` | `[{id, name}]` |
 | `ai.key` | `provider, key` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück |
 | `ai.test` | `provider, model` | `{ok}` nach einer echten Mini-Anfrage |
-| `ai.send` | `chat, text, tabs:[id], act: bool, selection?` | sofort `null`, Rest über Ereignisse |
+| `ai.send` | `chat, text, tabs:[id], act: bool, selection?` | sofort `null`, Rest über Ereignisse. Eine laufende Anfrage desselben Gesprächs endet. `/name` wird durch den Kurzbefehl ersetzt. Mit `act` arbeitet die KI im aktiven der gewählten Tabs, die anderen darf sie nur lesen |
 | `ai.stop` | `chat` | |
 | `ai.answer` | `request, decision: "once"/"site"/"deny"` | |
 | `ai.reset` | `chat` | |
 | `ai.jump` | `tab, quote` | springt zur Textstelle und hebt sie hervor |
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
-Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`.
-Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`.
+Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
+Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
+- `ai.ask`: `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text oder die ganze Adresse, beim Absenden alles, was die KI auf der Seite eingetragen hat. `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
+- `ai.done` nach Stopp trägt `error.kind` "stopped".
+- `ai.selection` mit leerem `text`: Markierung ist weg. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.
+- `ai.acting`: In diesem Tab handelt die KI gerade, der Tab soll sichtbar markiert sein. Er darf dabei nicht schlafen gelegt werden.
+- Antworttext ist nicht vertrauenswürdig: keine Bilder laden, Links nur mit sichtbarer Zieladresse.
+
+Oberfläche des Assistenten:
+- `ai.selection_bar` (bool, Vorgabe an, auch wenn der Wert fehlt): Leiste an markiertem Text.
+- `ai.send.tabs`: genau die sichtbaren Marken, die offene Seite zuerst. Leer heißt: keine Seite lesen. `selection` ist fremder Text wie Seiteninhalt.
+- `chat` vergibt die Oberfläche, je Gespräch neu. Die Leiste an markiertem Text nutzt eigene kurze Gespräche mit `act: false` und `tabs: []`.
+- `ai.ask`: Unbekannte `action` wird als „Nicht näher benannt“ gezeigt. Steht bei `click` ein `text`, schickt der Klick ein Formular mit diesem Inhalt ab. „Für diese Website“ gibt es nur bei `kind: "site"` oder `action: "click"`, jeweils nur mit `site: true`.
+- `ai.done.error.kind`: `auth`, `limit`, `offline`, `missing`, `stopped`, sonst allgemeine Meldung mit `message`.
+- `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
+- Leiste an markiertem Text: `ai.*`-Ereignisse kommen nur in der Oberfläche an. `selection_host.js` reicht sie weiter: `overlay.pick {from: "selection", nr, do, …}` und `overlay.post {to: "selection", id, type, …}`. `nr` ist hier ein Text (`sel1`), damit er nie einer Fläche der Leiste gleicht.
