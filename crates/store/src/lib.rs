@@ -1,7 +1,31 @@
 //! Alles, was Pellucid sich merkt. Von mehreren Threads nutzbar.
+//!
+//! Zwei Datenbanken im Profilordner:
+//! - `state.db`: Einstellungen, Sitzung, Blockzähler. Winzig, wird in `open` gelesen und direkt geschrieben.
+//! - `data.db`: Verlauf und Lesezeichen. Wird auf einem eigenen Thread geöffnet, damit `open` nicht wartet,
+//!   und nie vom Fenster-Thread angefasst.
+mod db;
+mod import;
+mod settings;
+mod suggest;
+#[cfg(test)]
+mod tests;
+
+use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{path::Path, sync::Mutex};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub use import::ImportDirs;
+use suggest::Index;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -15,39 +39,365 @@ pub struct Suggestion {
     pub fill: String,
 }
 
+/// So viele Verlaufseinträge bleiben höchstens erhalten, ältere fallen beim Start weg.
+const HISTORY_CAP: usize = 100_000;
+const FLUSH_AFTER: Duration = Duration::from_secs(2);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+fn err(e: rusqlite::Error) -> String {
+    format!("Datenbankfehler: {e}")
+}
+
+/// Der Teil, den auch der Schreib-Thread für den Blockzähler braucht.
+struct State {
+    db: Mutex<Connection>,
+    blocked: AtomicU64,
+    /// Ein Schreibauftrag für den Zähler ist schon unterwegs.
+    pending: AtomicBool,
+}
+
+impl State {
+    fn put(db: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+        db.prepare_cached(
+            "INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2",
+        )?
+        .execute(params![key, value])?;
+        Ok(())
+    }
+    fn flush_blocked(&self) {
+        let db = lock(&self.db);
+        // Erst zurücksetzen, dann lesen: ein gleichzeitiges add_blocked stößt sonst nichts mehr an.
+        self.pending.store(false, Ordering::SeqCst);
+        _ = Self::put(
+            &db,
+            "blocked",
+            &self.blocked.load(Ordering::SeqCst).to_string(),
+        );
+    }
+}
+
+/// Verlauf und Lesezeichen.
+#[derive(Default)]
+struct Data {
+    db: OnceLock<Mutex<Connection>>,
+    index: RwLock<Index>,
+}
+
 pub struct Store {
     settings: Mutex<Value>,
     session: Mutex<Value>,
+    state: Arc<State>,
+    wake: mpsc::Sender<()>,
+    data: Arc<Data>,
+    import_dirs: Mutex<ImportDirs>,
 }
 
 impl Store {
-    pub fn open(_dir: &Path) -> Result<Self> {
+    pub fn open(dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Datenordner: {e}"))?;
+        let conn = db::open_state(&dir.join("state.db"));
+        let read = |key: &str| -> Option<String> {
+            conn.query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0))
+                .ok()
+        };
+        let parse = |key: &str| read(key).and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let settings = settings::complete(parse("settings"));
+        let session = parse("session").unwrap_or(Value::Null);
+        let blocked = read("blocked").and_then(|s| s.parse().ok()).unwrap_or(0);
+
+        let state = Arc::new(State {
+            db: Mutex::new(conn),
+            blocked: AtomicU64::new(blocked),
+            pending: AtomicBool::new(false),
+        });
+        let (wake, woken) = mpsc::channel::<()>();
+        let writer = state.clone();
+        std::thread::Builder::new()
+            .name("store-zaehler".into())
+            .spawn(move || {
+                while woken.recv().is_ok() {
+                    std::thread::sleep(FLUSH_AFTER);
+                    writer.flush_blocked();
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        let data = Arc::new(Data::default());
+        let (loader, path) = (data.clone(), dir.join("data.db"));
+        std::thread::Builder::new()
+            .name("store-verlauf".into())
+            .spawn(move || {
+                let conn = db::open_data(&path);
+                if let Ok(index) = Index::load(&conn) {
+                    *loader.index.write().unwrap_or_else(PoisonError::into_inner) = index;
+                }
+                _ = loader.db.set(Mutex::new(conn));
+            })
+            .map_err(|e| e.to_string())?;
+
         Ok(Self {
-            settings: Mutex::new(json!({
-                "setup_done": false, "variant": "lite", "language": "auto", "theme": "auto",
-                "search": "google", "search_suggest": true, "restore": true, "tint": true,
-                "shield": true, "ai": {}
-            })),
-            session: Mutex::new(Value::Null),
+            settings: Mutex::new(settings),
+            session: Mutex::new(session),
+            state,
+            wake,
+            data,
+            import_dirs: Mutex::new(ImportDirs::system()),
         })
     }
+
     /// Immer vollständig, fehlende Werte sind mit Vorgaben gefüllt.
-    pub fn settings(&self) -> Value { self.settings.lock().unwrap().clone() }
+    pub fn settings(&self) -> Value {
+        lock(&self.settings).clone()
+    }
     /// Prüft Schlüssel und Wert. Gibt die neuen Einstellungen zurück.
     pub fn set(&self, key: &str, value: Value) -> Result<Value> {
-        let mut s = self.settings.lock().unwrap();
-        *s.get_mut(key).ok_or("Unbekannte Einstellung")? = value;
-        Ok(s.clone())
+        let value = settings::check(key, value)?;
+        let mut current = lock(&self.settings);
+        let mut next = current.clone();
+        next[key] = value;
+        State::put(&lock(&self.state.db), "settings", &next.to_string()).map_err(err)?;
+        *current = next.clone();
+        Ok(next)
     }
-    pub fn visit(&self, _url: &str, _title: &str) {}
-    pub fn set_title(&self, _url: &str, _title: &str) {}
-    pub fn suggest(&self, _text: &str, _limit: usize) -> Vec<Suggestion> { vec![] }
+
+    /// Verbindung zum Verlauf. Wartet kurz, falls sie noch geöffnet wird.
+    fn db(&self) -> MutexGuard<'_, Connection> {
+        lock(self.data.db.wait())
+    }
+    fn reload(&self, db: &Connection) -> Result<()> {
+        let index = Index::load(db).map_err(err)?;
+        *self
+            .data
+            .index
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = index;
+        Ok(())
+    }
+
+    pub fn visit(&self, url: &str, title: &str) {
+        let Some(url) = suggest::clean_url(url) else {
+            return;
+        };
+        self.record(&url, title.trim(), now_ms());
+    }
+    fn record(&self, url: &str, title: &str, time: i64) {
+        let db = self.db();
+        let row = db.query_row(
+            "INSERT INTO history(url,title,visits,last) VALUES(?1,?2,1,?3)
+             ON CONFLICT(url) DO UPDATE SET visits=visits+1, last=?3, title=CASE WHEN ?2='' THEN title ELSE ?2 END
+             RETURNING id,title,visits",
+            params![url, title, time],
+            |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?)),
+        );
+        if let Ok((id, title, visits)) = row {
+            self.data
+                .index
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .upsert(id, url, &title, visits, time);
+        }
+    }
+    pub fn set_title(&self, url: &str, title: &str) {
+        let (Some(url), title) = (suggest::clean_url(url), title.trim()) else {
+            return;
+        };
+        if title.is_empty() {
+            return;
+        }
+        let db = self.db();
+        if db
+            .execute(
+                "UPDATE history SET title=?2 WHERE url=?1",
+                params![url, title],
+            )
+            .is_ok_and(|n| n > 0)
+        {
+            self.data
+                .index
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .set_title(&url, title);
+        }
+    }
+
+    pub fn suggest(&self, text: &str, limit: usize) -> Vec<Suggestion> {
+        self.data.db.wait();
+        self.data
+            .index
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .suggest(text, limit, now_ms())
+    }
+
     /// `{tabs:[{url,title,pinned,favicon}], active:usize, window:{x,y,w,h,maximized}}`
-    pub fn session(&self) -> Value { self.session.lock().unwrap().clone() }
-    pub fn save_session(&self, value: &Value) { *self.session.lock().unwrap() = value.clone(); }
-    pub fn add_blocked(&self, _count: u64) {}
-    pub fn blocked_total(&self) -> u64 { 0 }
+    pub fn session(&self) -> Value {
+        lock(&self.session).clone()
+    }
+    /// Schreibt sofort (WAL ohne fsync, unter einer Millisekunde), samt Blockzähler.
+    /// Danach darf der Prozess jederzeit enden.
+    pub fn save_session(&self, value: &Value) {
+        *lock(&self.session) = value.clone();
+        let db = lock(&self.state.db);
+        let write = || -> rusqlite::Result<()> {
+            let tx = db.unchecked_transaction()?;
+            State::put(&tx, "session", &value.to_string())?;
+            State::put(
+                &tx,
+                "blocked",
+                &self.state.blocked.load(Ordering::SeqCst).to_string(),
+            )?;
+            tx.commit()
+        };
+        _ = write();
+    }
+
+    pub fn add_blocked(&self, count: u64) {
+        self.state.blocked.fetch_add(count, Ordering::SeqCst);
+        if !self.state.pending.swap(true, Ordering::SeqCst) {
+            _ = self.wake.send(());
+        }
+    }
+    pub fn blocked_total(&self) -> u64 {
+        self.state.blocked.load(Ordering::SeqCst)
+    }
+
+    /// Anderer Ort für die Browserprofile beim Import (Tests).
+    pub fn set_import_dirs(&self, local: PathBuf, roaming: PathBuf) {
+        *lock(&self.import_dirs) = ImportDirs { local, roaming };
+    }
+
     /// Befehle der Oberfläche, die nur Daten betreffen: `history.*`, `bookmark.*`, `import.*`, `data.*`.
     /// Läuft auf einem Hintergrund-Thread.
-    pub fn command(&self, cmd: &str, _args: &Value) -> Result<Value> { Err(format!("{cmd} fehlt noch")) }
+    pub fn command(&self, cmd: &str, args: &Value) -> Result<Value> {
+        let text = |k: &str| args[k].as_str().unwrap_or_default();
+        match cmd {
+            "history.list" => {
+                let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+                let limit = args["limit"].as_u64().unwrap_or(100).min(1000) as usize;
+                self.data.db.wait();
+                let index = self
+                    .data
+                    .index
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner);
+                Ok(index.history(text("query"), offset, limit))
+            }
+            "history.delete" => {
+                let id = args["id"].as_i64().ok_or("id fehlt")?;
+                let db = self.db();
+                db.execute("DELETE FROM history WHERE id=?1", [id])
+                    .map_err(err)?;
+                self.after_delete(&db)?;
+                Ok(Value::Null)
+            }
+            "history.clear" => {
+                self.clear_history(args["since"].as_i64().ok_or("since fehlt")?)?;
+                Ok(Value::Null)
+            }
+            "data.clear" => {
+                // Cookies und Cache gehören der WebView, die übernimmt die App.
+                if args["what"]
+                    .as_array()
+                    .is_some_and(|w| w.iter().any(|v| v == "history"))
+                {
+                    self.clear_history(0)?;
+                }
+                Ok(Value::Null)
+            }
+            "bookmark.list" => {
+                let db = self.db();
+                let mut q = db
+                    .prepare("SELECT id,url,title,folder FROM bookmarks ORDER BY folder, added, id")
+                    .map_err(err)?;
+                let rows = q
+                    .query_map([], |r| {
+                        Ok(json!({
+                            "id": r.get::<_, i64>(0)?, "url": r.get::<_, String>(1)?,
+                            "title": r.get::<_, String>(2)?, "folder": r.get::<_, String>(3)?,
+                        }))
+                    })
+                    .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                    .map_err(err)?;
+                Ok(Value::Array(rows))
+            }
+            "bookmark.has" => {
+                let url = suggest::clean_url(text("url")).unwrap_or_default();
+                let db = self.db();
+                let has: bool = db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url=?1)",
+                        [url],
+                        |r| r.get(0),
+                    )
+                    .map_err(err)?;
+                Ok(Value::Bool(has))
+            }
+            "bookmark.set" => {
+                let url = suggest::clean_url(text("url"));
+                let on = args["on"].as_bool().ok_or("on fehlt")?;
+                let db = self.db();
+                if on {
+                    let url = url.ok_or("Diese Adresse lässt sich nicht merken")?;
+                    // Ohne Ordner im Aufruf bleibt der bisherige.
+                    db.execute(
+                        "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)
+                         ON CONFLICT(url) DO UPDATE SET title=?2, folder=COALESCE(?3,folder)",
+                        params![url, text("title"), args["folder"].as_str(), now_ms()],
+                    )
+                    .map_err(err)?;
+                } else {
+                    db.execute(
+                        "DELETE FROM bookmarks WHERE url=?1",
+                        [url.unwrap_or_default()],
+                    )
+                    .map_err(err)?;
+                }
+                self.reload(&db)?;
+                Ok(json!({ "on": on }))
+            }
+            "import.sources" => Ok(import::sources(&lock(&self.import_dirs))),
+            "import.run" => {
+                let dirs = lock(&self.import_dirs).clone();
+                let found = import::read(&dirs, text("id"))?;
+                let mut db = self.db();
+                let counts = import::write(&mut db, &found).map_err(err)?;
+                self.reload(&db)?;
+                if let Some(e) = found.failed {
+                    // Das Gelesene bleibt; ein zweiter Lauf ergänzt den Rest ohne Dubletten.
+                    return Err(format!(
+                        "Nur teilweise importiert ({} Lesezeichen, {} Verlaufseinträge). \
+                         Schließe den Browser und versuche es noch einmal. ({e})",
+                        counts.0, counts.1
+                    ));
+                }
+                Ok(json!({ "bookmarks": counts.0, "history": counts.1 }))
+            }
+            _ => Err(format!("Unbekannter Befehl: {cmd}")),
+        }
+    }
+
+    fn clear_history(&self, since: i64) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM history WHERE last>=?1", [since])
+            .map_err(err)?;
+        self.after_delete(&db)
+    }
+    /// Gelöschtes soll auch nicht im Protokoll der Datenbank liegen bleiben.
+    fn after_delete(&self, db: &Connection) -> Result<()> {
+        _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        self.reload(db)
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        self.state.flush_blocked();
+    }
 }

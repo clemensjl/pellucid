@@ -27,6 +27,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `overlay.hide`, `overlay.post` (beliebig) | | an das Overlay |
 | `overlay.pick` (beliebig) | | vom Overlay an die Oberfläche |
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
+| `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.delete` / `history.clear` | `id` / `since` (ms, 0 = alles) | |
@@ -54,7 +55,7 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.pos
 `win.buttons`: Diese Ecke oben rechts gehört den echten Windows-Knöpfen. Die Oberfläche ist dort ausgestanzt und lässt sie frei.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}]}`.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

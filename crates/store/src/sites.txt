@@ -1,0 +1,199 @@
+# Bekannte Websites für die Adressleiste, selbst zusammengestellt. Reihenfolge = Bekanntheit.
+# Format: host=Name, mit | getrennt. Host ohne "www.".
+google.com=Google|youtube.com=YouTube|facebook.com=Facebook|instagram.com=Instagram|wikipedia.org=Wikipedia|amazon.de=Amazon
+orf.at=ORF|whatsapp.com=WhatsApp|chatgpt.com=ChatGPT|reddit.com=Reddit|x.com=X (Twitter)|tiktok.com=TikTok
+derstandard.at=DER STANDARD|willhaben.at=willhaben|netflix.com=Netflix|gmail.com=Gmail|claude.ai=Claude|github.com=GitHub
+twitch.tv=Twitch|linkedin.com=LinkedIn|de.wikipedia.org=Wikipedia Deutsch|ebay.de=eBay|kleinanzeigen.de=Kleinanzeigen|spotify.com=Spotify
+discord.com=Discord|paypal.com=PayPal|outlook.com=Outlook|bing.com=Bing|duckduckgo.com=DuckDuckGo|microsoft.com=Microsoft
+apple.com=Apple|office.com=Microsoft 365|geizhals.at=Geizhals|krone.at=Kronen Zeitung|oebb.at=ÖBB|amazon.com=Amazon.com
+pinterest.com=Pinterest|zalando.at=Zalando|temu.com=Temu|booking.com=Booking.com|wetter.com=wetter.com|gmx.at=GMX
+# Google und Microsoft
+mail.google.com=Google Mail|drive.google.com=Google Drive|docs.google.com=Google Docs|maps.google.com=Google Maps|translate.google.com=Google Übersetzer|calendar.google.com=Google Kalender
+photos.google.com=Google Fotos|meet.google.com=Google Meet|news.google.com=Google News|play.google.com=Google Play|gemini.google.com=Google Gemini|scholar.google.com=Google Scholar
+classroom.google.com=Google Classroom|keep.google.com=Google Notizen|sheets.google.com=Google Tabellen|slides.google.com=Google Präsentationen|myaccount.google.com=Google-Konto|accounts.google.com=Google Anmeldung
+outlook.live.com=Outlook Mail|outlook.office.com=Outlook (Arbeit)|teams.microsoft.com=Microsoft Teams|onedrive.live.com=OneDrive|login.live.com=Microsoft-Konto|azure.microsoft.com=Microsoft Azure
+portal.azure.com=Azure Portal|learn.microsoft.com=Microsoft Learn|copilot.microsoft.com=Microsoft Copilot|msn.com=MSN|office365.com=Office 365|xbox.com=Xbox
+windows.com=Windows|onenote.com=OneNote|sharepoint.com=SharePoint|icloud.com=iCloud|support.apple.com=Apple Support
+music.apple.com=Apple Music|tv.apple.com=Apple TV
+# Österreich: Medien
+news.at=news.at|kurier.at=Kurier|diepresse.com=Die Presse|kleinezeitung.at=Kleine Zeitung|heute.at=Heute|oe24.at=oe24
+sn.at=Salzburger Nachrichten|nachrichten.at=OÖN|tt.com=Tiroler Tageszeitung|vol.at=VOL.AT|vienna.at=VIENNA.AT|puls24.at=PULS 24
+profil.at=profil|falter.at=Falter|trend.at=trend|futurezone.at=futurezone|5min.at=5 Minuten|noen.at=NÖN
+bvz.at=BVZ|meinbezirk.at=MeinBezirk|sport.orf.at=sport.ORF.at|on.orf.at=ORF ON|oe1.orf.at=Ö1
+oe3.orf.at=Hitradio Ö3|fm4.orf.at=FM4|kaernten.orf.at=ORF Kärnten|wien.orf.at=ORF Wien|steiermark.orf.at=ORF Steiermark|ooe.orf.at=ORF Oberösterreich
+servustv.com=ServusTV|joyn.at=Joyn|krone.tv=krone.tv|laola1.at=LAOLA1|skysportaustria.at=Sky Sport Austria|kronehit.at=KRONEHIT
+tips.at=Tips|zackzack.at=ZackZack|wienerzeitung.at=Wiener Zeitung|industriemagazin.at=Industriemagazin|brutkasten.com=brutkasten
+# Österreich: Behörden, Bildung, Verkehr
+oesterreich.gv.at=oesterreich.gv.at|finanzonline.bmf.gv.at=FinanzOnline|bmf.gv.at=Finanzministerium|ris.bka.gv.at=RIS Rechtsinformationssystem|help.gv.at=HELP.gv.at|usp.gv.at=Unternehmensserviceportal
+parlament.gv.at=Parlament Österreich|bundeskanzleramt.gv.at=Bundeskanzleramt|bmbwf.gv.at=Bildungsministerium|bmi.gv.at=Innenministerium|sozialministerium.at=Sozialministerium|statistik.at=Statistik Austria
+ams.at=AMS Arbeitsmarktservice|gesundheitskasse.at=Österreichische Gesundheitskasse|svs.at=SVS|meinesv.at=MeineSV|arbeiterkammer.at=Arbeiterkammer|wko.at=Wirtschaftskammer
+oeamtc.at=ÖAMTC|arboe.at=ARBÖ|asfinag.at=ASFINAG|wienerlinien.at=Wiener Linien|westbahn.at=WESTbahn|vor.at=Verkehrsverbund Ost-Region
+anachb.vor.at=AnachB Routenplaner|verbundlinie.at=Verbundlinie Steiermark|ooevv.at=OÖ Verkehrsverbund|salzburg-verkehr.at=Salzburg Verkehr|vvt.at=Verkehrsverbund Tirol|kaerntner-linien.at=Kärntner Linien
+post.at=Österreichische Post|wien.gv.at=Stadt Wien|ktn.gv.at=Land Kärnten|klagenfurt.at=Klagenfurt|graz.at=Stadt Graz|linz.at=Stadt Linz
+stadt-salzburg.at=Stadt Salzburg|innsbruck.gv.at=Stadt Innsbruck|noe.gv.at=Land Niederösterreich|land-oberoesterreich.gv.at=Land Oberösterreich|steiermark.at=Land Steiermark|tirol.gv.at=Land Tirol
+tuwien.at=TU Wien|univie.ac.at=Universität Wien|wu.ac.at=WU Wien|jku.at=JKU Linz|tugraz.at=TU Graz|uni-graz.at=Universität Graz
+uibk.ac.at=Universität Innsbruck|aau.at=Universität Klagenfurt|plus.ac.at=Universität Salzburg|boku.ac.at=BOKU|meduniwien.ac.at=MedUni Wien|fh-kaernten.at=FH Kärnten
+fh-joanneum.at=FH Joanneum|fh-campuswien.ac.at=FH Campus Wien|technikum-wien.at=FH Technikum Wien|studyflix.de=Studyflix
+studieren.at=studieren.at|oeh.ac.at=ÖH Hochschülerschaft|geosphere.at=GeoSphere Austria|uwz.at=Unwetterzentrale|bergfex.at=bergfex Skigebiete und Wetter
+austria.info=Urlaub in Österreich|herold.at=Herold Telefonbuch|oenb.at=Oesterreichische Nationalbank|oeav.at=Alpenverein|alpenverein.at=Österreichischer Alpenverein
+# Österreich: Banken, Versicherung, Mobilfunk, Energie
+bankaustria.at=Bank Austria|erstebank.at=Erste Bank|sparkasse.at=Sparkasse|george.at=George Online-Banking|raiffeisen.at=Raiffeisen|mein.elba.raiffeisen.at=Mein ELBA
+bawag.at=BAWAG|easybank.at=easybank|bank99.at=bank99|volksbank.at=Volksbank|oberbank.at=Oberbank|hypo.at=HYPO
+dadat.com=DADAT|ing.at=ING Österreich|santander.at=Santander|n26.com=N26|revolut.com=Revolut|wise.com=Wise
+trade.at=Trade Republic Österreich|traderepublic.com=Trade Republic|flatex.at=flatex|wienerborse.at=Wiener Börse|durchblicker.at=durchblicker|uniqa.at=UNIQA
+generali.at=Generali|wienerstaedtische.at=Wiener Städtische|allianz.at=Allianz Österreich|a1.net=A1|magenta.at=Magenta|drei.at=Drei
+spusu.at=spusu|hot.at=HoT|yesss.at=yesss!|bob.at=bob|redbullmobile.at=Red Bull Mobile|liwest.at=LIWEST
+verbund.com=Verbund|wienenergie.at=Wien Energie|evn.at=EVN|energiesteiermark.at=Energie Steiermark|kelag.at=Kelag|tiwag.at=TIWAG
+salzburg-ag.at=Salzburg AG|e-control.at=E-Control|orfbeitrag.at=ORF-Beitrag
+# Österreich: Handel, Essen, Reisen
+billa.at=BILLA|spar.at=SPAR|interspar.at=INTERSPAR|hofer.at=HOFER|lidl.at=Lidl Österreich|penny.at=PENNY
+mpreis.at=MPREIS|unimarkt.at=Unimarkt|adeg.at=ADEG|gurkerl.at=Gurkerl|dm.at=dm drogerie markt|bipa.at=BIPA
+mueller.at=Müller|mediamarkt.at=MediaMarkt|saturn.at=Saturn|cyberport.at=Cyberport|e-tec.at=e-tec|0815.eu=0815
+amazon.at=Amazon Österreich|otto.at=OTTO Österreich|universal.at=Universal Versand|shoepping.at=shöpping.at|xxxlutz.at=XXXLutz|moemax.at=mömax
+ikea.com=IKEA|leiner.at=Leiner|obi.at=OBI|hornbach.at=HORNBACH|bauhaus.at=BAUHAUS
+lagerhaus.at=Lagerhaus|hartlauer.at=Hartlauer|thalia.at=Thalia|libro.at=LIBRO|pagro.at=PAGRO|intersport.at=INTERSPORT
+hervis.at=Hervis|gigasport.at=Gigasport|peek-cloppenburg.at=Peek & Cloppenburg|hm.com=H&M|zara.com=Zara|c-and-a.com=C&A
+aboutyou.at=ABOUT YOU|humanic.net=Humanic|deichmann.com=Deichmann|fressnapf.at=Fressnapf|apotheke.at=Apotheke|shop-apotheke.at=Shop Apotheke
+foodora.at=foodora|lieferando.at=Lieferando|mcdonalds.at=McDonald's Österreich|burgerking.at=Burger King|gutekueche.at=GuteKueche
+ichkoche.at=ichkoche|kochrezepte.at=Kochrezepte|chefkoch.de=Chefkoch|falstaff.com=Falstaff|austrian.com=Austrian Airlines|viennaairport.com=Flughafen Wien
+checkfelix.com=checkfelix|urlaubsguru.at=Urlaubsguru|restplatzboerse.at=Restplatzbörse|ruefa.at=Ruefa|tui.at=TUI Österreich
+karriere.at=karriere.at|stepstone.at=StepStone|hokify.at=hokify|immobilienscout24.at=ImmoScout24 Österreich|immowelt.at=immowelt Österreich|immodirekt.at=immodirekt
+findmyhome.at=FindMyHome|autoscout24.at=AutoScout24|gebrauchtwagen.at=Gebrauchtwagen|shpock.com=Shpock|flohmarkt.at=Flohmarkt
+tarife.at=tarife.at|sparhamster.at=Sparhamster|preisjaeger.at=Preisjäger|oeticket.com=oeticket|wien-ticket.at=Wien Ticket|cineplexx.at=Cineplexx
+starmovie.at=Star Movie|hollywoodmegaplex.at=Hollywood Megaplex|lotterien.at=Österreichische Lotterien|win2day.at=win2day|wien.info=Wien Tourismus
+# Deutschland und Schweiz
+spiegel.de=DER SPIEGEL|bild.de=BILD|tagesschau.de=tagesschau|zdf.de=ZDF|ard.de=ARD|ardmediathek.de=ARD Mediathek
+zeit.de=ZEIT ONLINE|faz.net=FAZ|sueddeutsche.de=Süddeutsche Zeitung|welt.de=WELT|n-tv.de=n-tv|focus.de=FOCUS
+stern.de=stern|t-online.de=t-online|web.de=WEB.DE|gmx.net=GMX.net|gmx.de=GMX Deutschland|heise.de=heise online
+golem.de=Golem.de|computerbase.de=ComputerBase|chip.de=CHIP|netzwelt.de=netzwelt|pcgameshardware.de=PC Games Hardware|gamestar.de=GameStar
+mydealz.de=mydealz|idealo.de=idealo|idealo.at=idealo Österreich|check24.de=CHECK24|verivox.de=Verivox|billiger.de=billiger.de
+otto.de=OTTO|zalando.de=Zalando Deutschland|mediamarkt.de=MediaMarkt Deutschland|saturn.de=Saturn Deutschland|alternate.de=ALTERNATE|alternate.at=ALTERNATE Österreich
+mindfactory.de=Mindfactory|notebooksbilliger.de=notebooksbilliger|caseking.de=Caseking|reichelt.at=reichelt elektronik|conrad.at=Conrad|thomann.de=Thomann
+dm.de=dm Deutschland|rossmann.de=Rossmann|rewe.de=REWE|edeka.de=EDEKA|kaufland.de=Kaufland|aldi-sued.de=ALDI SÜD
+decathlon.at=Decathlon|bergfreunde.de=Bergfreunde|louis.at=Louis Motorrad|polo-motorrad.com=POLO Motorrad|fc-moto.de=FC-Moto|bike-discount.de=Bike-Discount
+mobile.de=mobile.de|autoscout24.de=AutoScout24 Deutschland|immobilienscout24.de=ImmoScout24|wg-gesucht.de=WG-Gesucht|wohnungsboerse.net=Wohnungsbörse|indeed.com=Indeed
+stepstone.de=StepStone Deutschland|xing.com=XING|bahn.de=Deutsche Bahn|sbb.ch=SBB|flixbus.at=FlixBus|flixtrain.de=FlixTrain
+dhl.de=DHL|hermesworld.com=Hermes Versand|dpd.com=DPD|gls-pakete.de=GLS|ups.com=UPS|fedex.com=FedEx
+wetteronline.de=WetterOnline|wetter.at=wetter.at|wetter.de=wetter.de|windy.com=Windy|kicker.de=kicker|sport1.de=SPORT1
+transfermarkt.at=Transfermarkt|transfermarkt.de=Transfermarkt Deutschland|flashscore.at=Flashscore|sofascore.com=Sofascore|dazn.com=DAZN|sky.at=Sky Österreich
+dict.cc=dict.cc Wörterbuch|leo.org=LEO Wörterbuch|linguee.de=Linguee|deepl.com=DeepL Übersetzer|duden.de=Duden|reverso.net=Reverso
+gutefrage.net=gutefrage|simpleclub.com=simpleclub|serlo.org=Serlo|mathe-online.at=mathe online
+anton.app=ANTON|kahoot.it=Kahoot! mitspielen|kahoot.com=Kahoot!|quizlet.com=Quizlet|ankiweb.net=AnkiWeb|schoology.com=Schoology
+moodle.org=Moodle|webuntis.com=WebUntis|digi4school.at=digi4school|edupage.org=EduPage
+20min.ch=20 Minuten|blick.ch=Blick|srf.ch=SRF|nzz.ch=NZZ|ricardo.ch=Ricardo|digitec.ch=Digitec
+telekom.de=Telekom|vodafone.de=Vodafone|o2online.de=O2|1und1.de=1&1|sparkasse.de=Sparkasse Deutschland|dkb.de=DKB
+ing.de=ING|commerzbank.de=Commerzbank|deutsche-bank.de=Deutsche Bank|comdirect.de=comdirect|finanzen.net=finanzen.net|onvista.de=onvista
+finanzfluss.de=Finanzfluss|boerse.de=boerse.de|adac.de=ADAC|test.de=Stiftung Warentest|verbraucherzentrale.de=Verbraucherzentrale|bundesregierung.de=Bundesregierung
+# Europa
+europa.eu=Europäische Union|ec.europa.eu=Europäische Kommission|europarl.europa.eu=Europäisches Parlament|bbc.com=BBC|theguardian.com=The Guardian|reuters.com=Reuters
+apnews.com=AP News|cnn.com=CNN|nytimes.com=The New York Times|washingtonpost.com=The Washington Post|bloomberg.com=Bloomberg|ft.com=Financial Times
+wsj.com=The Wall Street Journal|economist.com=The Economist|forbes.com=Forbes|businessinsider.com=Business Insider|euronews.com=Euronews|aljazeera.com=Al Jazeera
+dw.com=Deutsche Welle|lemonde.fr=Le Monde|elpais.com=El País|corriere.it=Corriere della Sera|theverge.com=The Verge|techcrunch.com=TechCrunch
+wired.com=WIRED|arstechnica.com=Ars Technica|engadget.com=Engadget|tomshardware.com=Tom's Hardware|gsmarena.com=GSMArena
+news.ycombinator.com=Hacker News|producthunt.com=Product Hunt|medium.com=Medium|substack.com=Substack|quora.com=Quora|buzzfeed.com=BuzzFeed
+# Soziales und Nachrichten
+web.whatsapp.com=WhatsApp Web|web.telegram.org=Telegram Web|telegram.org=Telegram|signal.org=Signal|messenger.com=Messenger|snapchat.com=Snapchat
+web.snapchat.com=Snapchat Web|threads.net=Threads|bsky.app=Bluesky|mastodon.social=Mastodon|tumblr.com=Tumblr|flickr.com=Flickr
+slack.com=Slack|app.slack.com=Slack Web|zoom.us=Zoom|webex.com=Webex
+meet.jit.si=Jitsi Meet
+studio.youtube.com=YouTube Studio|music.youtube.com=YouTube Music|business.facebook.com=Meta Business|linktr.ee=Linktree|patreon.com=Patreon|ko-fi.com=Ko-fi
+# Video, Musik, Unterhaltung
+disneyplus.com=Disney+|primevideo.com=Prime Video|max.com=HBO Max|paramountplus.com=Paramount+|wow.tv=WOW|rtlplus.com=RTL+
+zattoo.com=Zattoo|waipu.tv=waipu.tv|arte.tv=ARTE|3sat.de=3sat|crunchyroll.com=Crunchyroll
+vimeo.com=Vimeo|dailymotion.com=Dailymotion|kick.com=Kick|rumble.com=Rumble|bilibili.com=Bilibili|9gag.com=9GAG
+imgur.com=Imgur|soundcloud.com=SoundCloud|open.spotify.com=Spotify Web Player|deezer.com=Deezer
+tidal.com=TIDAL|bandcamp.com=Bandcamp|audible.de=Audible|genius.com=Genius Songtexte|shazam.com=Shazam|last.fm=Last.fm
+radio.at=radio.at|radio.de=radio.de|imdb.com=IMDb|rottentomatoes.com=Rotten Tomatoes|letterboxd.com=Letterboxd|justwatch.com=JustWatch
+filmstarts.de=FILMSTARTS|myanimelist.net=MyAnimeList|anilist.co=AniList|fandom.com=Fandom|goodreads.com=Goodreads|gutenberg.org=Project Gutenberg
+archive.org=Internet Archive|openlibrary.org=Open Library|wattpad.com=Wattpad|webtoons.com=WEBTOON|chess.com=Chess.com|lichess.org=Lichess
+geoguessr.com=GeoGuessr|neal.fun=neal.fun|skribbl.io=skribbl.io|poki.com=Poki|crazygames.com=CrazyGames
+monkeytype.com=Monkeytype
+# Spiele
+store.steampowered.com=Steam Store|steamcommunity.com=Steam Community|steampowered.com=Steam|epicgames.com=Epic Games|fortnite.com=Fortnite|fortnite.gg=Fortnite.GG
+roblox.com=Roblox|create.roblox.com=Roblox Creator Hub|minecraft.net=Minecraft|curseforge.com=CurseForge|modrinth.com=Modrinth|planetminecraft.com=Planet Minecraft
+namemc.com=NameMC|minecraft.wiki=Minecraft Wiki|nexusmods.com=Nexus Mods|gog.com=GOG|itch.io=itch.io|humblebundle.com=Humble Bundle
+instant-gaming.com=Instant Gaming|playstation.com=PlayStation|nintendo.com=Nintendo|ea.com=Electronic Arts
+ubisoft.com=Ubisoft|rockstargames.com=Rockstar Games|battle.net=Battle.net|blizzard.com=Blizzard|riotgames.com=Riot Games
+leagueoflegends.com=League of Legends|playvalorant.com=VALORANT|counter-strike.net=Counter-Strike|rocketleague.com=Rocket League|supercell.com=Supercell|hoyoverse.com=HoYoverse
+op.gg=OP.GG|tracker.gg=Tracker Network|hltv.org=HLTV|speedrun.com=speedrun.com|howlongtobeat.com=HowLongToBeat|protondb.com=ProtonDB
+steamdb.info=SteamDB|ign.com=IGN|gamespot.com=GameSpot|pcgamer.com=PC Gamer|eurogamer.net=Eurogamer|polygon.com=Polygon
+kotaku.com=Kotaku|metacritic.com=Metacritic|newgrounds.com=Newgrounds|unity.com=Unity|unrealengine.com=Unreal Engine|godotengine.org=Godot Engine
+blender.org=Blender|sketchfab.com=Sketchfab|polyhaven.com=Poly Haven|kenney.nl=Kenney Assets
+# KI
+platform.claude.com=Claude Platform|anthropic.com=Anthropic|openai.com=OpenAI|platform.openai.com=OpenAI Platform|perplexity.ai=Perplexity|chat.mistral.ai=Le Chat Mistral
+mistral.ai=Mistral AI|grok.com=Grok|chat.deepseek.com=DeepSeek|openrouter.ai=OpenRouter|huggingface.co=Hugging Face|ollama.com=Ollama
+lmstudio.ai=LM Studio|midjourney.com=Midjourney|suno.com=Suno|elevenlabs.io=ElevenLabs|runwayml.com=Runway
+leonardo.ai=Leonardo.Ai|civitai.com=Civitai|replicate.com=Replicate|groq.com=Groq|aistudio.google.com=Google AI Studio|notebooklm.google.com=NotebookLM
+cursor.com=Cursor|v0.app=v0|lovable.dev=Lovable|bolt.new=Bolt
+# Entwickeln
+gist.github.com=GitHub Gist|gitlab.com=GitLab|bitbucket.org=Bitbucket|codeberg.org=Codeberg|stackoverflow.com=Stack Overflow|stackexchange.com=Stack Exchange
+superuser.com=Super User|serverfault.com=Server Fault|developer.mozilla.org=MDN Web Docs|w3schools.com=W3Schools|w3.org=W3C|caniuse.com=Can I use
+web.dev=web.dev|css-tricks.com=CSS-Tricks|smashingmagazine.com=Smashing Magazine|freecodecamp.org=freeCodeCamp|codecademy.com=Codecademy|leetcode.com=LeetCode
+codewars.com=Codewars|adventofcode.com=Advent of Code|codepen.io=CodePen
+codesandbox.io=CodeSandbox|stackblitz.com=StackBlitz|replit.com=Replit|npmjs.com=npm|pypi.org=PyPI|crates.io=crates.io
+docs.rs=Docs.rs|rust-lang.org=Rust|doc.rust-lang.org=Rust Dokumentation|python.org=Python|docs.python.org=Python Dokumentation|nodejs.org=Node.js
+deno.com=Deno|bun.sh=Bun|go.dev=Go|typescriptlang.org=TypeScript|react.dev=React|nextjs.org=Next.js
+vuejs.org=Vue.js|svelte.dev=Svelte|angular.dev=Angular|astro.build=Astro|tailwindcss.com=Tailwind CSS|getbootstrap.com=Bootstrap
+ui.shadcn.com=shadcn/ui|vite.dev=Vite|threejs.org=three.js|flutter.dev=Flutter|dart.dev=Dart|pub.dev=pub.dev
+kotlinlang.org=Kotlin|developer.android.com=Android Developers|developer.apple.com=Apple Developer|expo.dev=Expo|oracle.com=Oracle|java.com=Java
+adoptium.net=Eclipse Temurin|maven.org=Maven Central|jetbrains.com=JetBrains|code.visualstudio.com=Visual Studio Code|marketplace.visualstudio.com=VS Code Marketplace|visualstudio.microsoft.com=Visual Studio
+git-scm.com=Git|docker.com=Docker|hub.docker.com=Docker Hub|kubernetes.io=Kubernetes|kernel.org=Linux Kernel|ubuntu.com=Ubuntu
+debian.org=Debian|archlinux.org=Arch Linux|wiki.archlinux.org=ArchWiki|fedoraproject.org=Fedora|linuxmint.com=Linux Mint|raspberrypi.com=Raspberry Pi
+arduino.cc=Arduino|espressif.com=Espressif|home-assistant.io=Home Assistant|postgresql.org=PostgreSQL|sqlite.org=SQLite|mysql.com=MySQL
+mongodb.com=MongoDB|redis.io=Redis|supabase.com=Supabase|firebase.google.com=Firebase|console.cloud.google.com=Google Cloud Console|cloud.google.com=Google Cloud
+aws.amazon.com=Amazon Web Services|console.aws.amazon.com=AWS Console|cloudflare.com=Cloudflare|dash.cloudflare.com=Cloudflare Dashboard|vercel.com=Vercel|netlify.com=Netlify
+render.com=Render|railway.com=Railway|fly.io=Fly.io|digitalocean.com=DigitalOcean|hetzner.com=Hetzner
+console.hetzner.cloud=Hetzner Cloud Console|ovhcloud.com=OVHcloud|netcup.de=netcup|hostinger.com=Hostinger|namecheap.com=Namecheap
+world4you.com=World4You|easyname.at=easyname|nic.at=nic.at|letsencrypt.org=Let's Encrypt|tailscale.com=Tailscale
+wireguard.com=WireGuard|ngrok.com=ngrok|postman.com=Postman|sentry.io=Sentry|resend.com=Resend|stripe.com=Stripe
+dashboard.stripe.com=Stripe Dashboard|twilio.com=Twilio|clerk.com=Clerk|expressjs.com=Express
+regex101.com=regex101|crontab.guru=crontab.guru|devdocs.io=DevDocs|roadmap.sh=roadmap.sh|tryhackme.com=TryHackMe
+hackthebox.com=Hack The Box|virustotal.com=VirusTotal|haveibeenpwned.com=Have I Been Pwned|speedtest.net=Speedtest|fast.com=Fast.com Speedtest|whatismyipaddress.com=Meine IP-Adresse
+wieistmeineip.at=Wie ist meine IP|netacad.com=Cisco Networking Academy|cisco.com=Cisco|autodesk.com=Autodesk|tinkercad.com=Tinkercad|onshape.com=Onshape
+falstad.com=Falstad Schaltungssimulator|wokwi.com=Wokwi|easyeda.com=EasyEDA|kicad.org=KiCad|jlcpcb.com=JLCPCB|printables.com=Printables
+thingiverse.com=Thingiverse|makerworld.com=MakerWorld|thangs.com=Thangs|prusa3d.com=Prusa|bambulab.com=Bambu Lab|wolframalpha.com=WolframAlpha
+geogebra.org=GeoGebra|desmos.com=Desmos|khanacademy.org=Khan Academy
+coursera.org=Coursera|udemy.com=Udemy|edx.org=edX|duolingo.com=Duolingo|babbel.com=Babbel
+brilliant.org=Brilliant|overleaf.com=Overleaf|arxiv.org=arXiv|researchgate.net=ResearchGate|sciencedirect.com=ScienceDirect|nature.com=Nature
+wiktionary.org=Wiktionary|dictionary.cambridge.org=Cambridge Dictionary|grammarly.com=Grammarly|languagetool.org=LanguageTool
+# Arbeit, Design, Werkzeuge
+notion.so=Notion|obsidian.md=Obsidian|evernote.com=Evernote|todoist.com=Todoist|trello.com=Trello|asana.com=Asana
+monday.com=monday.com|clickup.com=ClickUp|linear.app=Linear|atlassian.com=Atlassian|jira.com=Jira|miro.com=Miro
+figma.com=Figma|canva.com=Canva|adobe.com=Adobe|photopea.com=Photopea|pixlr.com=Pixlr|remove.bg=remove.bg
+excalidraw.com=Excalidraw|draw.io=draw.io|app.diagrams.net=diagrams.net|dribbble.com=Dribbble|behance.net=Behance
+awwwards.com=Awwwards|mobbin.com=Mobbin|fonts.google.com=Google Fonts|fontshare.com=Fontshare|dafont.com=DaFont|coolors.co=Coolors
+realtimecolors.com=Realtime Colors|unsplash.com=Unsplash|pexels.com=Pexels|pixabay.com=Pixabay|freepik.com=Freepik|flaticon.com=Flaticon
+svgrepo.com=SVG Repo|lucide.dev=Lucide Icons|fontawesome.com=Font Awesome|lottiefiles.com=LottieFiles|framer.com=Framer
+webflow.com=Webflow|wix.com=Wix|squarespace.com=Squarespace|wordpress.com=WordPress.com|wordpress.org=WordPress|shopify.com=Shopify
+jimdo.com=Jimdo|mailchimp.com=Mailchimp|hubspot.com=HubSpot|salesforce.com=Salesforce|zapier.com=Zapier|n8n.io=n8n
+make.com=Make|ifttt.com=IFTTT|calendly.com=Calendly|doodle.com=Doodle|typeform.com=Typeform
+dropbox.com=Dropbox|wetransfer.com=WeTransfer|mega.nz=MEGA|proton.me=Proton
+mail.proton.me=Proton Mail|posteo.de=Posteo|mail.yahoo.com=Yahoo Mail|yahoo.com=Yahoo|aon.at=A1 Webmail
+pastebin.com=Pastebin|ilovepdf.com=iLovePDF|smallpdf.com=Smallpdf|pdf24.org=PDF24
+tinypng.com=TinyPNG|qr-code-generator.com=QR-Code-Generator|timeanddate.com=timeanddate|brutto-netto-rechner.info=Brutto-Netto-Rechner
+7-zip.org=7-Zip|videolan.org=VLC media player|obsproject.com=OBS Studio|audacityteam.org=Audacity|gimp.org=GIMP|inkscape.org=Inkscape
+libreoffice.org=LibreOffice|mozilla.org=Mozilla|firefox.com=Firefox|brave.com=Brave|vivaldi.com=Vivaldi|opera.com=Opera
+ublockorigin.com=uBlock Origin|bitwarden.com=Bitwarden|vault.bitwarden.com=Bitwarden Tresor|1password.com=1Password|keepassxc.org=KeePassXC|nordvpn.com=NordVPN
+mullvad.net=Mullvad VPN|protonvpn.com=Proton VPN|malwarebytes.com=Malwarebytes|nvidia.com=NVIDIA|amd.com=AMD
+intel.com=Intel|asus.com=ASUS|msi.com=MSI|gigabyte.com=GIGABYTE|lenovo.com=Lenovo|hp.com=HP
+dell.com=Dell|logitech.com=Logitech|razer.com=Razer|corsair.com=Corsair|samsung.com=Samsung
+mi.com=Xiaomi|huawei.com=Huawei|sony.at=Sony|gopro.com=GoPro
+dji.com=DJI|garmin.com=Garmin|tesla.com=Tesla|bmw.at=BMW|audi.at=Audi
+volkswagen.at=Volkswagen|mercedes-benz.at=Mercedes-Benz|porsche.at=Porsche|skoda.at=Škoda|ktm.com=KTM|husqvarna-motorcycles.com=Husqvarna Motorcycles
+gasgas.com=GASGAS|yamaha-motor.eu=Yamaha Motor|honda.at=Honda|puch.at=Puch|1000ps.at=1000PS Motorrad
+# Einkaufen und Reisen international
+aliexpress.com=AliExpress|shein.com=SHEIN|etsy.com=Etsy|vinted.at=Vinted|alibaba.com=Alibaba
+ebay.com=eBay.com|ebay.at=eBay Österreich|nike.com=Nike|adidas.at=adidas|snipes.com=SNIPES
+asos.com=ASOS|uniqlo.com=Uniqlo|stockx.com=StockX|lego.com=LEGO|decathlon.de=Decathlon Deutschland
+airbnb.at=Airbnb|airbnb.com=Airbnb.com|expedia.at=Expedia|trivago.at=trivago|tripadvisor.at=Tripadvisor
+skyscanner.at=Skyscanner|kayak.at=KAYAK|ryanair.com=Ryanair|wizzair.com=Wizz Air|easyjet.com=easyJet
+lufthansa.com=Lufthansa|eurowings.com=Eurowings|hostelworld.com=Hostelworld|omio.com=Omio|rome2rio.com=Rome2Rio
+openstreetmap.org=OpenStreetMap|komoot.com=komoot|strava.com=Strava|outdooractive.com=Outdooractive|alltrails.com=AllTrails|flightradar24.com=Flightradar24
+uber.com=Uber|bolt.eu=Bolt Fahrten|booking.at=Booking Österreich|hrs.de=HRS|holidaycheck.at=HolidayCheck
+# Krypto und Börse
+coinbase.com=Coinbase|binance.com=Binance|bitpanda.com=Bitpanda|kraken.com=Kraken|crypto.com=Crypto.com|coinmarketcap.com=CoinMarketCap
+coingecko.com=CoinGecko|tradingview.com=TradingView|investing.com=Investing.com|finance.yahoo.com=Yahoo Finance|justetf.com=justETF|etoro.com=eToro
+# Gesundheit und Sonstiges
+netdoktor.at=netdoktor|gesundheit.gv.at=Gesundheit.gv.at|docfinder.at=DocFinder|1450.at=Gesundheitstelefon 1450|roteskreuz.at=Rotes Kreuz
+change.org=Change.org|gofundme.com=GoFundMe|kickstarter.com=Kickstarter|craigslist.org=Craigslist
+fiverr.com=Fiverr|upwork.com=Upwork|glassdoor.com=Glassdoor|kununu.com=kununu|trustpilot.com=Trustpilot
