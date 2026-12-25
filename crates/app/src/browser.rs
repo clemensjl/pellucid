@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{background, brand, ipc::Reply, overlay::Overlay, page, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, ui_thread, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -59,12 +59,13 @@ pub struct Browser {
     pub settings: Value,
     pub tabs: Vec<Tab>,
     pub active: u32,
+    pub ai: ai_bridge::Ai,
     pub closed: Vec<(String, usize)>,
     pub started: Instant,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
-    top: f64,
+    pub top: f64,
     right: f64,
     full_page: bool,
     restore_placement: Option<WINDOWPLACEMENT>,
@@ -126,7 +127,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, closed: vec![], next_id: 1, top: 84.0, right: 0.0, full_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 84.0, right: 0.0, full_page: false,
             restore_placement: None, started, dir,
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -280,6 +281,7 @@ impl Browser {
         self.wake(id);
         self.arrange();
         if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
+        if before != id { ai_bridge::switched(self, before) }
         self.emit_tabs();
         if self.tab(id).is_some_and(Tab::internal) { self.focus_address() } else { self.focus_page() }
     }
@@ -340,6 +342,7 @@ impl Browser {
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
         self.watch_keys(&view);
         page::attach(self, id, &view);
+        ai_bridge::attach(self, id, &view);
         view.show(false);
         if let Some(t) = self.tab_mut(id) { t.view = Some(view) }
     }
@@ -506,14 +509,18 @@ impl Browser {
     pub fn arrange(&self) {
         let c = window::client(self.hwnd);
         if c.right == 0 || c.bottom == 0 { return }
-        let s = window::scale(self.hwnd);
         if let Some(ui) = &self.ui { ui.bounds(c); ui.cut(self.restore_placement.is_none().then(|| window::caption_buttons(self.hwnd))); ui.show(true) }
         let Some(tab) = self.tab(self.active) else { return };
         let Some(view) = &tab.view else { return };
+        self.place(view);
+        view.show(true);
+    }
+    /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
+    pub fn place(&self, view: &View) {
+        let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
         view.bounds(if self.full_page { c } else {
             RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
         });
-        view.show(true);
     }
 
     pub fn window_changed(&mut self) {
@@ -540,6 +547,7 @@ impl Browser {
         self.shield.set_enabled(all["shield"] == true);
         self.settings = all;
         self.emit("settings", self.settings.clone());
+        ai_bridge::settings_changed(self);
         self.theme_changed();
     }
 
@@ -737,7 +745,7 @@ impl Browser {
     }
 }
 
-fn language() -> String {
+pub fn language() -> String {
     let mut buffer = [0u16; 85];
     let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buffer) } as usize;
     String::from_utf16_lossy(&buffer[..n.saturating_sub(1)])

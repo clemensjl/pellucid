@@ -4,14 +4,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
+pub mod agent;
+pub mod chat;
+pub mod guard;
+pub mod providers;
+#[cfg(any(test, debug_assertions))]
+pub mod script;
+#[cfg(test)]
+mod tests;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Fehler, die ein Mensch lesen und beheben kann.
 #[derive(Debug, Clone, Serialize)]
 pub struct Error {
     /// "auth" | "limit" | "offline" | "missing" (Programm fehlt) | "stopped" | "other"
+    /// Nur innerhalb des Agenten: "refused" (Regel), "denied" (Nutzer), "fenced" (`message` ist die gestoppte Adresse),
+    /// "gone" (Tab geschlossen, beendet den Auftrag)
     pub kind: &'static str,
     pub message: String,
+}
+impl Error {
+    pub fn new(kind: &'static str, message: impl Into<String>) -> Self { Self { kind, message: message.into() } }
+    pub fn stopped() -> Self { Self::new("stopped", "Gestoppt") }
 }
 
 /// Stopp-Schalter, geteilt zwischen Oberfläche und laufender Anfrage.
@@ -20,6 +35,25 @@ pub struct Cancel(Arc<AtomicBool>);
 impl Cancel {
     pub fn stop(&self) { self.0.store(true, Ordering::Release) }
     pub fn stopped(&self) -> bool { self.0.load(Ordering::Acquire) }
+    pub fn check(&self) -> Result<()> { if self.stopped() { Err(Error::stopped()) } else { Ok(()) } }
+}
+
+/// Sprache der Schrittnamen und Meldungen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang { De, En }
+impl Lang {
+    pub fn pick<'a>(self, de: &'a str, en: &'a str) -> &'a str { if self == Lang::De { de } else { en } }
+}
+
+/// Was während einer Anfrage an die Oberfläche geht.
+pub trait Events: Send + Sync {
+    fn text(&self, piece: &str);
+    /// `state`: "running" | "done" | "failed"
+    fn step(&self, id: u32, label: &str, state: &str);
+    /// Wartet auf die Antwort des Nutzers. Alles außer einem klaren Ja ist `Deny`.
+    fn ask(&self, ask: &guard::Ask) -> guard::Decision;
+    /// Die KI bedient ab jetzt diesen Tab, `None`: keinen mehr.
+    fn acting(&self, tab: Option<u32>);
 }
 
 // ---- Gespräch
@@ -82,6 +116,12 @@ pub struct Element {
     pub submits: bool,
     /// Passwort, Karte, Einmalcode. Nie ausfüllen, Wert nie lesen.
     pub sensitive: bool,
+    /// Wohin das Formular schickt, zu dem das Element gehört.
+    #[serde(default)]
+    pub target: String,
+    /// Adresse des Dokuments, in dem das Element gerade steht.
+    #[serde(default)]
+    pub page: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,7 +144,16 @@ pub trait PageHost: Send + Sync {
     fn read(&self, tab: u32) -> Result<Snapshot>;
     /// Text im sichtbaren Bereich und bedienbare Elemente mit Nummern.
     fn snapshot(&self, tab: u32) -> Result<Snapshot>;
-    /// Führt genau eine Aktion aus und wartet, bis die Seite ruhig ist. Prüft nichts, das macht `guard`.
+    /// Adresse, die der Tab wirklich zeigt, frisch von der WebView.
+    fn url(&self, tab: u32) -> Result<String>;
+    /// Beschreibt ein Element aus dem letzten Schnappschuss noch einmal, so wie es jetzt ist.
+    /// Fehler, wenn es weg, unsichtbar oder verdeckt ist.
+    fn inspect(&self, tab: u32, r: u32) -> Result<Element>;
+    /// Solange gesetzt, bricht der Tab jede Navigation zu anderen Websites ab, auch Weiterleitungen.
+    /// `act` meldet das als Fehler "fenced" mit der Adresse als Text.
+    fn fence(&self, tab: u32, allowed: Option<&[guard::Site]>) -> Result<()>;
+    /// Führt genau eine Aktion aus und wartet, bis die Seite ruhig ist. Ob sie erlaubt ist, entscheidet `guard`.
+    /// Klick, Eingabe und Auswahl scheitern, wenn das Element nicht mehr dem letzten `inspect` entspricht.
     fn act(&self, tab: u32, action: &Action) -> Result<()>;
     fn open(&self, url: &str) -> Result<u32>;
 }

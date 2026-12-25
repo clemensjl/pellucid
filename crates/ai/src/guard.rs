@@ -1,0 +1,553 @@
+//! Schutzwerk des Agenten. Was die KI im Browser tun darf, entscheidet dieser Code und kein Prompt.
+//!
+//! Der Agent bekommt den `PageHost` nie selbst in die Hand, nur ein `Gate`. Daran führt kein Weg vorbei:
+//! - Frei sind Lesen, Scrollen, Zurück und Links innerhalb einer freigegebenen Website.
+//! - Links werden als Adresse geöffnet und nie angeklickt, damit kein Skript der Seite am Klick hängt.
+//! - Alles andere fragt, die Vorgabe ist Nein. Vor und nach der Frage wird das Element frisch angesehen.
+//! - Geheime Felder, lokale Adressen und fremde Protokolle gehen nie, auch nicht mit Freigabe.
+//!
+//! Ein `Gate` lebt genau einen Auftrag lang, damit endet auch jede Freigabe.
+use crate::{Action, Cancel, Element, Error, Events, Lang, PageHost, Result, Snapshot, TabInfo};
+use serde::Serialize;
+use std::{collections::HashSet, net::Ipv4Addr};
+use url::{Host, Url};
+
+// ---- Websites
+
+/// Eine Website im Sinn der Freigaben: genau ein Host mit Port. `www.` zählt nicht als eigene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site { host: String, port: Option<u16>, secure: bool }
+
+impl Site {
+    /// Nur http und https, alles andere ist keine Website.
+    pub fn parse(url: &str) -> Option<Self> { Self::of(&Url::parse(url).ok()?) }
+    fn of(url: &Url) -> Option<Self> {
+        let secure = match url.scheme() { "https" => true, "http" => false, _ => return None };
+        let host = url.host_str()?.trim_end_matches('.');
+        let host = host.strip_prefix("www.").filter(|h| h.contains('.')).unwrap_or(host);
+        Some(Self { host: host.into(), port: url.port(), secure })
+    }
+    /// Gilt eine Freigabe für `self` auch für `other`? Der Rückschritt von https auf http nicht.
+    pub fn covers(&self, other: &Site) -> bool {
+        self.host == other.host && self.port == other.port && (other.secure || !self.secure)
+    }
+}
+impl std::fmt::Display for Site {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if !self.secure { f.write_str("http://")? }
+        f.write_str(&self.host)?;
+        self.port.map_or(Ok(()), |p| write!(f, ":{p}"))
+    }
+}
+
+/// Eigener PC, Heimnetz und Firmennetz.
+fn is_local(url: &Url) -> bool {
+    fn v4(ip: Ipv4Addr) -> bool {
+        let o = ip.octets();
+        ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast() || ip.is_multicast()
+            || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && o[1] & 0xc0 == 64) || (o[0] == 198 && o[1] & 0xfe == 18) || o[..3] == [192, 0, 0]
+    }
+    match url.host() {
+        Some(Host::Ipv4(ip)) => v4(ip),
+        Some(Host::Ipv6(ip)) => {
+            let s = ip.segments();
+            ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80
+                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && v4(Ipv4Addr::from(((s[6] as u32) << 16) | s[7] as u32)))
+                || ip.to_ipv4().is_some_and(v4)
+        }
+        Some(Host::Domain(d)) => {
+            let d = d.trim_end_matches('.');
+            const INNER: [&str; 9] = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "fritz.box"];
+            !d.contains('.') || INNER.iter().any(|i| d == *i || d.strip_suffix(i).is_some_and(|r| r.ends_with('.')))
+        }
+        None => true,
+    }
+}
+
+// ---- Seiteninhalt als Daten
+
+/// Rahmt Text von Webseiten ein. Die Grenze ist je Aufruf zufällig, eine Seite kann sie also nicht nachbauen.
+/// `what` kommt immer von Pellucid selbst, nie von der Seite.
+pub fn enclose(what: &str, content: &str) -> String {
+    let mut raw = [0u8; 12];
+    getrandom::fill(&mut raw).expect("Zufallsquelle des Systems fehlt");
+    let key: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    // Steuerzeichen lokaler Modelle in der Seite entschärfen.
+    let mut content = content.replace("<|", "< |").replace("|>", "| >");
+    for mark in ["[INST]", "[/INST]", "<<SYS>>", "<start_of_turn>", "<end_of_turn>", "<tool_call>", "</tool_call>", "<think>", "</think>", "</s>"] {
+        if content.contains(mark) { content = content.replace(mark, &format!("{} {}", &mark[..1], &mark[1..])) }
+    }
+    format!("<<<DATA {key} {what}\n{content}\n{key} END>>>")
+}
+
+/// Unsichtbares und Richtungszeichen, mit denen sich Text anders zeigen lässt, als er ist.
+fn deceptive(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Namen von Seiten für Anzeige und Vergleich: eine Zeile, begrenzte Länge.
+pub fn tidy(s: &str, max: usize) -> String {
+    let s: String = s.chars().filter(|c| !deceptive(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() > max { s.chars().take(max).chain(['…']).collect() } else { s }
+}
+
+/// Was getippt wird, ist genau das, was in der Freigabe steht.
+fn typeable(s: &str) -> String {
+    s.replace("\r\n", "\n").chars().filter(|c| !deceptive(*c) && (!c.is_control() || matches!(c, '\n' | '\t'))).collect()
+}
+
+fn flat(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+
+// ---- Folgenreich oder harmlos
+
+/// Wortstämme für Kaufen, Senden, Löschen, Anmelden, Veröffentlichen, Zustimmen. Im Zweifel lieber zu viele.
+const STEMS: &str = "kauf bestell bezahl zahlung buchen buchung reservier schick send versand einreich übermittel uebermittel lösch loesch entfern \
+verwerf zurücksetz zuruecksetz kündig kuendig stornier abmeld anmeld einlogg auslogg registrier erstell veröffentlich veroeffentlich posten teilen \
+kommentier bewert abonn folgen gefällt gefaellt akzept zustimm einwillig bestätig bestaetig freigeb freigabe erlaub überweis ueberweis spend \
+unterschr unterzeichn hochlad herunterlad install speicher übernehm uebernehm änder aender einlad beitret blockier melden antwort warenkorb einkauf \
+kasse aktivier verbind verknüpf übertrag bieten ersteiger zeichnen \
+purchas checkout payment paynow placeorder order addto cart basket subscri donat transfer withdraw deposit submit send publish delet remov eras \
+discard cancel confirm approv authoriz authoris accept agree consent allow grant signin signup signout login logout logon logoff register \
+createaccount upload download follow invite share reply comment upgrade enable disable connect unlink unlock revoke reset renew apply report install save \
+achet command envoy supprim valider confirmer connex inscri publier partag résili resili payer réserv accéd \
+compra pagar enviar elimin borrar aceptar sesión sesion registr publicar compart suscri \
+acquist ordina pagament paga invia cancell conferm accett acced iscriv pubblic condivid \
+exclu apagar aceit assinar entrar koop kopen betaal betalen verstu verzend verwijder bevestig aanmeld inlog plaats \
+kup zamów zapłać wyślij usuń potwierd zaloguj satın öde gönder onayla giriş köp betal skicka radera slet";
+/// Zu kurz oder zu häufig für die Teilsuche, zählt nur als ganzes Wort.
+const WORDS: &str = "buy pay post abo ok okay ja yes si oui go weiter continue proceed fortfahren next book save sign vote like tip bid rate tweet sell \
+trade swap join try start los run ausführen execute sil øk";
+/// Adressen, deren bloßer Aufruf schon etwas auslösen kann.
+const URL_WORDS: &str = "add remove delete del destroy logout logoff signout buy purchase checkout pay payment confirm approve accept unsubscribe subscribe \
+vote like follow send submit publish cancel reset disable enable grant authorize transfer withdraw install download kaufen bestellen loeschen abmelden \
+bestaetigen kuendigen verify activate";
+
+/// Klingt der Name nach einer Handlung mit Folgen?
+fn weighty(name: &str) -> bool {
+    let name = tidy(name, 300).to_lowercase();
+    let squeezed = flat(&name);
+    STEMS.split_whitespace().any(|s| squeezed.contains(s))
+        || name.split(|c: char| !c.is_alphanumeric()).chain([squeezed.as_str()]).any(|w| WORDS.split_whitespace().any(|x| x == w))
+        || name.contains(['€', '$', '£', '¥', '₿'])
+        || (name.chars().any(|c| c.is_ascii_digit()) && ["eur", "usd", "chf", "gbp"].iter().any(|c| squeezed.contains(c)))
+}
+
+/// Nur solche Klicks darf eine Freigabe "für diese Website" abdecken.
+fn harmless(e: &Element) -> bool {
+    let name = tidy(&e.name, 300);
+    !e.submits && !e.sensitive && matches!(e.role.as_str(), "button" | "tab" | "checkbox") && e.kind != "file"
+        && name.chars().any(char::is_alphanumeric) && name.chars().count() <= 60
+        // Andere Schriften können die Wortlisten nicht beurteilen, dazu zählen auch nachgebaute lateinische Buchstaben.
+        && name.chars().all(|c| !c.is_alphabetic() || c <= '\u{24f}')
+        && !weighty(&name)
+}
+
+fn weighty_url(url: &Url) -> bool {
+    let hit = |s: &str| URL_WORDS.split_whitespace().any(|w| s.eq_ignore_ascii_case(w));
+    let split = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    url.path_segments().into_iter().flatten().map(split).any(|w| w.len() <= 3 && w.iter().any(|w| hit(w)))
+        || url.query_pairs().any(|(k, v)| split(&k).iter().chain(&split(&v)).any(|w| hit(w)))
+}
+
+/// Zweites Netz hinter der Erkennung in der Seite.
+fn secret(e: &Element) -> bool {
+    if e.sensitive || e.kind == "password" { return true }
+    if !matches!(e.role.as_str(), "input" | "select") { return false }
+    let name = flat(&e.name);
+    const PARTS: &str = "passwor passcode passphrase kennwort kennwoert motdepasse contraseña wachtwoord kartennummer kreditkart cardnumber creditcard debitcard \
+prüfziffer pruefziffer sicherheitscode securitycode einmalcode einmalpasswort onetimecode onetimepass verificationcode bestätigungscode bestaetigungscode \
+authenticat zweifaktor twofactor seedphrase recoveryphrase privatekey wiederherstellungs";
+    const WHOLE: &str = "pin tan cvc cvv cvc2 cvv2 csc otp 2fa mfa iban";
+    PARTS.split_whitespace().any(|p| name.contains(p))
+        || e.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| WHOLE.split_whitespace().any(|x| x == w))
+}
+
+/// 13 bis 19 Ziffern mit gültiger Prüfsumme: eine Kartennummer.
+fn has_card_number(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '-')).any(|run| {
+        let d: Vec<u32> = run.chars().filter_map(|c| c.to_digit(10)).collect();
+        (13..=19).contains(&d.len()) && d.iter().any(|x| *x != 0) && d.iter().rev().enumerate().map(|(i, x)| match i % 2 {
+            1 if *x > 4 => x * 2 - 9,
+            1 => x * 2,
+            _ => *x,
+        }).sum::<u32>() % 10 == 0
+    })
+}
+
+fn same(a: &Element, b: &Element) -> bool {
+    a.role == b.role && a.name == b.name && a.kind == b.kind && a.href == b.href && a.submits == b.submits
+        && a.sensitive == b.sensitive && a.target == b.target && a.page == b.page
+}
+
+// ---- Fragen
+
+/// Eine Freigabe-Frage. Alles darin ist wörtlich das, was passieren würde.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ask {
+    /// "site": darf die KI auf dieser Website arbeiten? "action": darf sie genau das tun?
+    pub kind: &'static str,
+    pub host: String,
+    /// "open" | "click" | "type" | "type_submit" | "select" | "download"
+    pub action: &'static str,
+    pub element: String,
+    /// Eingegebener Text oder ganze Adresse im Wortlaut.
+    pub text: String,
+    /// Hinweis, worauf man hier achten sollte, sonst leer.
+    pub note: String,
+    /// Ob "für diese Website" überhaupt mehr bewirkt als "einmal".
+    pub site: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision { Once, Site, Deny }
+impl Decision {
+    pub fn parse(s: &str) -> Self { match s { "once" => Self::Once, "site" => Self::Site, _ => Self::Deny } }
+}
+
+fn refused<T>(why: &str) -> Result<T> { Err(Error::new("refused", why)) }
+
+/// Woher eine Adresse stammt.
+enum Via<'a> { Model, Link(&'a Element, Site), Redirect }
+
+/// So oft darf der Nutzer Nein sagen, dann ist der Auftrag zu Ende.
+const MAX_DENIALS: usize = 3;
+
+/// Der einzige Zugang des Agenten zum Browser.
+pub struct Gate<'a> {
+    host: &'a dyn PageHost,
+    events: &'a dyn Events,
+    cancel: &'a Cancel,
+    lang: Lang,
+    user: String,
+    /// Für den ganzen Auftrag freigegeben.
+    sites: Vec<Site>,
+    /// Mit "einmal" geöffnet: lesen ja, weitergehen fragt wieder.
+    visit: Option<Site>,
+    /// Hier sind harmlose Klicks freigegeben.
+    clicks: Vec<Site>,
+    /// Vom Nutzer mitgegebene Tabs mit der Adresse von damals.
+    assigned: Vec<(u32, String)>,
+    /// Vom Agenten selbst geöffnete Tabs.
+    opened: Vec<u32>,
+    tab: Option<u32>,
+    seen: Option<Snapshot>,
+    /// Adressen, die auf Seiten dieser Website als Link standen.
+    links: HashSet<(String, String)>,
+    /// Gelesener Text je Website, um seinen Abfluss zu erkennen.
+    texts: Vec<(Site, String)>,
+    /// Auf der aktuellen Seite eingetippt, steht in der Frage beim Absenden.
+    typed: Vec<(String, String)>,
+    denied: Vec<Ask>,
+}
+
+impl<'a> Gate<'a> {
+    /// `tab` ist der Arbeits-Tab. Seine Website gilt als freigegeben, der Nutzer hat ihn dem Auftrag selbst mitgegeben.
+    pub fn new(host: &'a dyn PageHost, events: &'a dyn Events, cancel: &'a Cancel, lang: Lang, user: &str, tabs: &[TabInfo], tab: Option<u32>) -> Self {
+        let work = tab.and_then(|id| tabs.iter().find(|t| t.id == id));
+        Self {
+            host, events, cancel, lang, user: user.into(),
+            sites: work.and_then(|t| Site::parse(&t.url)).into_iter().collect(),
+            assigned: tabs.iter().map(|t| (t.id, t.url.clone())).collect(),
+            tab: work.map(|t| t.id),
+            visit: None, clicks: vec![], opened: vec![], seen: None, links: HashSet::new(), texts: vec![], typed: vec![], denied: vec![],
+        }
+    }
+
+    pub fn tab(&self) -> Option<u32> { self.tab }
+    pub fn exhausted(&self) -> bool { self.denied.len() >= MAX_DENIALS }
+    /// Name eines Elements aus dem letzten Schnappschuss.
+    pub fn name(&self, r: u32) -> Option<String> {
+        Some(tidy(&self.seen.as_ref()?.elements.iter().find(|e| e.r == r)?.name, 60))
+    }
+
+    // ---- Lesen
+
+    /// Haupttext eines Tabs, ohne Angabe der des Arbeits-Tabs.
+    pub fn read(&mut self, tab: Option<u32>) -> Result<Snapshot> {
+        let Some(tab) = tab.or(self.tab) else { return refused("No page is open. Use go_to first.") };
+        self.arrive(tab)?;
+        let page = self.host.read(tab)?;
+        self.learn(tab, page)
+    }
+
+    pub fn snapshot(&mut self) -> Result<Snapshot> {
+        let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
+        self.seen = None;
+        self.arrive(tab)?;
+        let page = self.host.snapshot(tab)?;
+        let page = self.learn(tab, page)?;
+        self.seen = Some(page.clone());
+        Ok(page)
+    }
+
+    fn may_read(&self, tab: u32, url: &str) -> bool {
+        let site = Site::parse(url);
+        // Mitgegebene Tabs darf er lesen, solange sie noch auf der Website von damals stehen.
+        self.assigned.iter().any(|(t, was)| *t == tab && match (Site::parse(was), &site) {
+            (Some(was), Some(now)) => was.covers(now),
+            _ => was == url && !url.starts_with("pellucid:"),
+        }) || site.is_some_and(|s| self.open_to(&s))
+    }
+    fn open_to(&self, site: &Site) -> bool { self.sites.iter().chain(&self.visit).any(|s| s.covers(site)) }
+
+    /// Steht der Tab auf einer freigegebenen Website? Sonst fragen, bevor irgendein Inhalt ins Modell geht.
+    fn arrive(&mut self, tab: u32) -> Result<String> {
+        self.cancel.check()?;
+        if !self.assigned.iter().any(|(t, _)| *t == tab) && !self.opened.contains(&tab) {
+            return refused("This tab was not given to you by the user. You cannot read it.");
+        }
+        let url = self.host.url(tab)?;
+        if self.may_read(tab, &url) { return Ok(url) }
+        let (address, site) = self.address(&url)?;
+        let note = self.lang.pick("Die Seite hat von selbst hierher gewechselt.", "The page moved here by itself.");
+        self.enter(&site, "", address.as_str(), note.into())?;
+        Ok(url)
+    }
+
+    /// Prüft, dass der Inhalt wirklich von einer erlaubten Seite stammt, und merkt ihn sich.
+    fn learn(&mut self, tab: u32, mut page: Snapshot) -> Result<Snapshot> {
+        self.cancel.check()?;
+        if !self.may_read(tab, &page.url) { return refused("The page changed to another website while reading. Look again.") }
+        for e in page.elements.iter_mut().filter(|e| secret(e)) {
+            e.sensitive = true;
+            e.value.clear();
+        }
+        if let Some(site) = Site::parse(&page.url) {
+            for e in &page.elements {
+                if let Ok(url) = Url::parse(&e.href) { self.links.insert((site.to_string(), bare(url))); }
+            }
+            let text = flat(&page.text);
+            if !self.texts.iter().any(|(s, t)| *s == site && t.contains(&text)) { self.texts.push((site, text)) }
+        }
+        Ok(page)
+    }
+
+    // ---- Handeln
+
+    /// Führt eine Aktion aus, wenn sie frei ist oder der Nutzer zustimmt.
+    pub fn perform(&mut self, action: &Action) -> Result<()> {
+        self.cancel.check()?;
+        match action {
+            Action::Navigate { url } => self.go(url, Via::Model, false),
+            Action::Back | Action::Scroll { .. } => {
+                let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
+                if matches!(action, Action::Scroll { .. }) { self.arrive(tab)?; }
+                self.act(action)
+            }
+            Action::Click { r } | Action::Type { r, .. } | Action::Select { r, .. } => self.touch(*r, action),
+        }
+    }
+
+    /// Öffnet eine Adresse in einem neuen Tab, der dann der Arbeits-Tab ist.
+    pub fn open(&mut self, url: &str) -> Result<()> { self.go(url, Via::Model, true) }
+
+    fn touch(&mut self, r: u32, action: &Action) -> Result<()> {
+        let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
+        let url = self.arrive(tab)?;
+        let Some(shown) = self.seen.as_ref().and_then(|s| s.elements.iter().find(|e| e.r == r)).cloned() else {
+            return refused("There is no element with this number. Use a number from the latest element list.");
+        };
+        const CHANGED: &str = "The element changed since you last saw it. Nothing was done. Look at the page again.";
+        let now = self.host.inspect(tab, r)?;
+        if !same(&shown, &now) || now.page != url { return refused(CHANGED) }
+        let Some(here) = Site::parse(&now.page) else { return refused("This page cannot be operated.") };
+        if secret(&now) || now.kind == "file" {
+            return refused("Passwords, payment data, one-time codes and file uploads are off limits. The user has to do this.");
+        }
+
+        // Ein Link ist eine Adresse. Ihr folgt der Browser, ohne dass die Seite einen Klick zu sehen bekommt.
+        let script_link = now.href.is_empty() || now.href.to_ascii_lowercase().starts_with("javascript:");
+        if matches!(action, Action::Click { .. }) && now.role == "link" && !script_link {
+            return self.go(&now.href.clone(), Via::Link(&now, here), false);
+        }
+
+        let (clean, name, text, submits) = match action {
+            Action::Type { text, submit, .. } => {
+                if now.role != "input" { return refused("You cannot type into this element.") }
+                let text = typeable(text);
+                if text.chars().count() > 5000 { return refused("The text is too long.") }
+                if has_card_number(&text) { return refused("Card numbers are off limits. The user has to type them.") }
+                (Action::Type { r, text: text.clone(), submit: *submit }, if *submit { "type_submit" } else { "type" }, text, *submit)
+            }
+            Action::Select { option, .. } => {
+                if now.role != "select" { return refused("This element has no options to select.") }
+                let option = typeable(option);
+                (Action::Select { r, option: option.clone() }, "select", option, false)
+            }
+            _ => (action.clone(), "click", String::new(), now.submits),
+        };
+
+        // Schickt das Formular an eine andere Website, muss die erst freigegeben sein.
+        let mut note = self.leak_note(&text, &here);
+        let mut text = text;
+        if submits {
+            if !now.target.is_empty() {
+                let (address, site) = self.address(&now.target)?;
+                if !here.covers(&site) {
+                    self.enter(&site, &now.name, address.as_str(), self.lang.pick("Dorthin schickt das Formular seine Daten.", "The form sends its data there.").into())?;
+                    note = format!("{} {site}. {note}", self.lang.pick("Das Formular schickt an", "The form sends to"));
+                }
+            }
+            if matches!(action, Action::Click { .. }) {
+                text = self.typed.iter().map(|(name, text)| format!("{name}: {text}")).collect::<Vec<_>>().join("\n");
+            }
+        }
+        let mild = matches!(action, Action::Click { .. }) && harmless(&now);
+        if !(mild && self.clicks.iter().any(|s| s.covers(&here))) {
+            let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 200), text, note: note.trim().into(), site: mild };
+            if self.consult(ask)? == Decision::Site && mild { self.clicks.push(here) }
+            // Während der Frage kann viel Zeit vergangen sein.
+            let again = self.host.inspect(tab, r)?;
+            if !same(&now, &again) || self.host.url(tab)? != url { return refused(CHANGED) }
+        }
+        self.act(&clean)?;
+        if self.host.url(tab)? != url { self.typed.clear() } else if let Action::Type { text, .. } = clean { self.typed.push((tidy(&now.name, 80), text)) }
+        Ok(())
+    }
+
+    /// Alle Wege zu einer Adresse führen hier durch.
+    fn go(&mut self, url: &str, via: Via, new_tab: bool) -> Result<()> {
+        let (address, site) = self.address(url)?;
+        let by_user = self.user_wrote(&address);
+        let (element, known) = match &via {
+            // Innerhalb der Website: Der Link stand dort wirklich.
+            Via::Model => (String::new(), by_user || address.path() == "/" && address.query().is_none() && address.fragment().is_none()
+                || self.links.contains(&(site.to_string(), bare(address.clone())))),
+            Via::Link(e, from) => (tidy(&e.name, 200), from.covers(&site)),
+            Via::Redirect => (String::new(), true),
+        };
+        let chosen = matches!(via, Via::Model) && !by_user && !known;
+        // Lange, nirgends gesehene Zeichenketten in einer selbst gebauten Adresse sind ein Versteck für Daten.
+        if chosen && (address.as_str().len() > 1000 || packed(&address)) {
+            return refused("This address carries too much data. Use a short address or a link on the page.");
+        }
+        let note = if chosen { self.leak_note(&decoded(&address), &site) } else { String::new() };
+        let fresh = !self.sites.iter().any(|s| s.covers(&site));
+        if fresh {
+            let note = if matches!(via, Via::Redirect) { self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into() } else { note.clone() };
+            self.enter(&site, &element, address.as_str(), note)?;
+        }
+        let download = matches!(&via, Via::Link(e, _) if e.kind == "download");
+        // Kurze Namen sind Handlungen ("Konto löschen"), lange meist Überschriften.
+        let short = element.split_whitespace().count() <= 6;
+        // Auf einer gerade erst freigegebenen Website reicht die eine Frage, sie zeigte die ganze Adresse.
+        if download || weighty_url(&address) || (short && weighty(&element)) || (!fresh && !known) {
+            let action = if download { "download" } else { "open" };
+            self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false })?;
+        }
+        if new_tab || self.tab.is_none() {
+            self.cancel.check()?;
+            let id = self.host.open("about:blank")?;
+            self.opened.push(id);
+            self.tab = Some(id);
+            self.events.acting(Some(id));
+        }
+        self.typed.clear();
+        self.act(&Action::Navigate { url: address.into() })
+    }
+
+    /// Einzige Stelle, die den Browser etwas tun lässt. Der Zaun hält auch Weiterleitungen auf.
+    fn act(&mut self, action: &Action) -> Result<()> {
+        let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
+        self.seen = None;
+        self.cancel.check()?;
+        let allowed: Vec<Site> = self.sites.iter().chain(&self.visit).cloned().collect();
+        self.host.fence(tab, Some(&allowed))?;
+        let result = self.host.act(tab, action);
+        self.host.fence(tab, None)?;
+        match result {
+            // Der Browser hat angehalten, bevor die Anfrage an die fremde Website hinausging.
+            Err(e) if e.kind == "fenced" => self.go(&e.message, Via::Redirect, false),
+            other => other,
+        }
+    }
+
+    // ---- Regeln
+
+    /// Adressen, die nie gehen, fallen hier heraus.
+    fn address(&self, url: &str) -> Result<(Url, Site)> {
+        let text = url.trim();
+        let url = Url::parse(text).or_else(|e| if text.contains("://") || text.contains(char::is_whitespace) { Err(e) } else { Url::parse(&format!("https://{text}")) });
+        let Ok(url) = url else { return refused("This is not a valid address. Use a full https:// address.") };
+        let Some(site) = Site::of(&url) else { return refused("Only http and https addresses can be opened.") };
+        if !url.username().is_empty() || url.password().is_some() { return refused("Addresses with login data are not allowed.") }
+        if url.as_str().len() > 4000 { return refused("The address is too long.") }
+        if is_local(&url) && !self.sites.iter().any(|s| s.covers(&site)) && !self.user_named(&url) {
+            return refused("Addresses in the local network are off limits.");
+        }
+        Ok((url, site))
+    }
+
+    /// Hat der Nutzer diesen Host selbst in den Auftrag geschrieben?
+    fn user_named(&self, url: &Url) -> bool {
+        self.user_urls().any(|u| u.host() == url.host() && u.port_or_known_default() == url.port_or_known_default())
+    }
+    fn user_wrote(&self, url: &Url) -> bool { self.user_urls().any(|u| u == *url) }
+    fn user_urls(&self) -> impl Iterator<Item = Url> {
+        self.user.split(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | '(' | ')' | ',' | '„' | '“' | '”'))
+            .map(|w| w.trim_end_matches(['.', '!', '?', ';', ':'])).filter(|w| w.contains(['.', ':']) || w.eq_ignore_ascii_case("localhost"))
+            .flat_map(|w| if w.contains("://") { vec![w.to_owned()] } else { vec![format!("https://{w}"), format!("http://{w}")] })
+            .filter_map(|w| Url::parse(&w).ok())
+    }
+
+    /// Fragt, ob die KI auf einer Website arbeiten darf.
+    fn enter(&mut self, site: &Site, element: &str, url: &str, note: String) -> Result<()> {
+        if self.sites.iter().any(|s| s.covers(site)) { return Ok(()) }
+        let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 200), text: url.into(), note, site: true };
+        match self.consult(ask)? {
+            Decision::Site => self.sites.push(site.clone()),
+            _ => self.visit = Some(site.clone()),
+        }
+        Ok(())
+    }
+
+    /// Stellt die Frage. Ein Nein gilt für den ganzen Auftrag und wird nicht noch einmal gestellt.
+    fn consult(&mut self, ask: Ask) -> Result<Decision> {
+        self.cancel.check()?;
+        let no = || Err(Error::new("denied", "The user said no. Do not try this again. Continue without it or finish."));
+        let before = |d: &Ask| d.kind == ask.kind && d.host == ask.host && (ask.kind == "site" || (d.action == ask.action && d.element == ask.element && d.text == ask.text));
+        if self.exhausted() || self.denied.iter().any(before) { return no() }
+        let decision = self.events.ask(&ask);
+        self.cancel.check()?;
+        if decision == Decision::Deny {
+            self.denied.push(ask);
+            return no();
+        }
+        Ok(decision)
+    }
+
+    /// Steckt in `text` ein längeres Stück, das auf einer anderen Website gelesen wurde?
+    fn leak_note(&self, text: &str, to: &Site) -> String {
+        const N: usize = 20;
+        let (chars, user) = (flat(text).chars().collect::<Vec<_>>(), flat(&self.user));
+        let from = self.texts.iter().filter(|(s, _)| s.host != to.host).find(|(_, t)| {
+            (0..chars.len().saturating_sub(N - 1)).step_by(N / 4).any(|i| {
+                let piece: String = chars[i..i + N].iter().collect();
+                t.contains(&piece) && !user.contains(&piece)
+            })
+        });
+        from.map_or(String::new(), |(s, _)| format!("{} {s}.", self.lang.pick("Enthält Text von", "Contains text from")))
+    }
+}
+
+fn bare(mut url: Url) -> String {
+    url.set_fragment(None);
+    url.into()
+}
+
+fn decoded(url: &Url) -> String {
+    let query: String = url.query_pairs().map(|(k, v)| format!("{k} {v} ")).collect();
+    let path = url::form_urlencoded::parse(url.path().replace('&', "%26").as_bytes()).map(|(k, v)| format!("{k} {v}")).collect::<String>();
+    format!("{path} {query} {}", url.fragment().unwrap_or_default())
+}
+
+fn packed(url: &Url) -> bool {
+    decoded(url).split(|c: char| !c.is_alphanumeric()).any(|w| w.chars().count() >= 40)
+}
+
+/// Für die Brücke: Ist diese Navigation im Zaun?
+pub fn inside(allowed: &[Site], url: &str) -> bool {
+    url == "about:blank" || Site::parse(url).is_some_and(|s| allowed.iter().any(|a| a.covers(&s)))
+}
