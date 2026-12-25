@@ -90,14 +90,7 @@ pub fn resolve(input: &str, search: &str) -> String {
     if !t.contains(char::is_whitespace) && !host.contains('@') && port_ok && (is_ip || tld_ok || local) {
         return format!("{}://{t}", if is_ip || local { "http" } else { "https" });
     }
-    let mut q = String::new();
-    for byte in t.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(byte as char),
-            b' ' => q.push('+'),
-            _ => q.push_str(&format!("%{byte:02X}")),
-        }
-    }
+    let q = encode(t);
     let base = match search {
         "duckduckgo" => "https://duckduckgo.com/?q=",
         "bing" => "https://www.bing.com/search?q=",
@@ -107,6 +100,19 @@ pub fn resolve(input: &str, search: &str) -> String {
         _ => "https://www.google.com/search?q=",
     };
     format!("{base}{q}")
+}
+
+/// Text für einen Adress-Parameter.
+pub fn encode(text: &str) -> String {
+    let mut q = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(byte as char),
+            b' ' => q.push('+'),
+            _ => q.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    q
 }
 
 impl Browser {

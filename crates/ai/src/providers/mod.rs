@@ -1,21 +1,183 @@
-//! PLATZHALTER. Wird beim Zusammenführen durch das Paket `anbieter` ersetzt, Schnittstelle siehe `docs/pakete.md`.
-//! In Debug-Builds spielt `compatible` mit `base_url = "script:<datei.json>"` ein Drehbuch ab.
-use crate::{Error, Provider, Result};
+//! KI-Anbieter: HTTP-Dienste, lokale Server und die vom Nutzer selbst installierten
+//! Programme Claude Code und Codex. Rechtslage und Schutzmaßnahmen: `docs/anbieter.md`.
+mod anthropic;
+mod chat;
+mod chatgpt;
+mod claude_code;
+mod codex;
+mod crypto;
+mod http;
+mod keys;
+mod ollama;
+mod openai;
+mod process;
+mod protocol;
+#[cfg(test)]
+mod tests;
+
+use crate::{Cancel, Error, Message, Part, Provider, Result, Role};
 use serde::Serialize;
-use std::sync::Arc;
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
 
-#[derive(Serialize)]
-pub struct Info { pub id: &'static str, pub name: &'static str, pub needs: &'static str, pub state: &'static str, pub detail: String }
-
-pub fn list(_base_url: &str) -> Vec<Info> { vec![] }
-
-pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> {
-    #[cfg(debug_assertions)]
-    if let Some(file) = base_url.strip_prefix("script:") {
-        return Ok(Arc::new(crate::script::Script::load(file)?));
-    }
-    _ = base_url;
-    Err(Error::new("missing", format!("Anbieter {id} ist noch nicht eingebaut")))
+#[derive(Debug, Clone, Serialize)]
+pub struct Info {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// "key" | "login" | "none"
+    pub needs: &'static str,
+    /// "ready" | "no_key" | "missing" | "signed_out" | "offline"
+    pub state: &'static str,
+    /// Ein Satz für den Menschen, leer wenn alles bereit ist.
+    pub detail: String,
 }
 
-pub fn set_key(_id: &str, _key: &str) -> Result<()> { Err(Error::new("missing", "Schlüsselspeicher ist noch nicht eingebaut")) }
+const ALL: [(&str, &str, &str); 8] = [
+    ("claude_code", "Claude Code", "login"),
+    ("codex", "Codex", "login"),
+    ("anthropic", "Anthropic", "key"),
+    ("openai", "OpenAI", "key"),
+    ("openrouter", "OpenRouter", "key"),
+    ("ollama", "Ollama", "none"),
+    ("lmstudio", "LM Studio", "none"),
+    ("compatible", "Eigener Server", "key"),
+];
+
+/// Länger darf kein einzelner Anbieter `list` aufhalten.
+const PROBE: Duration = Duration::from_millis(700);
+
+/// Zustand aller Anbieter. Fragt parallel, stellt keine Anfrage an ein Modell.
+/// Bei Schlüssel-Anbietern heißt "ready": ein Schlüssel ist hinterlegt. Ob er gilt, prüft `check`.
+pub fn list(base_url: &str) -> Vec<Info> {
+    std::thread::scope(|scope| {
+        let probes: Vec<_> = ALL.iter().map(|&(id, name, needs)| {
+            scope.spawn(move || {
+                let (state, detail) = probe(id, base_url);
+                Info { id, name, needs, state, detail }
+            })
+        }).collect();
+        probes.into_iter().filter_map(|probe| probe.join().ok()).collect()
+    })
+}
+
+fn probe(id: &str, base_url: &str) -> (&'static str, String) {
+    match id {
+        "claude_code" => claude_code::state(PROBE),
+        "codex" if chatgpt::ChatGpt::new().signed_in() => ("ready", String::new()),
+        "codex" => codex::state(PROBE),
+        "ollama" => ollama::state(PROBE),
+        "lmstudio" => chat::state_lmstudio(PROBE),
+        "compatible" => chat::state_compatible(base_url, PROBE),
+        _ => match keys::read(id) {
+            Ok(Some(_)) => ("ready", String::new()),
+            Ok(None) => ("no_key", "Trag einen API-Schlüssel ein.".into()),
+            Err(error) => ("no_key", error.message),
+        },
+    }
+}
+
+/// `base_url` gilt nur für `compatible`. Ollama folgt der Umgebungsvariable `OLLAMA_HOST`.
+pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> {
+    let key = |name: &str| keys::read(id)?
+        .ok_or_else(|| error("auth", format!("Für {name} ist kein Schlüssel hinterlegt. Trag ihn in den Einstellungen unter KI ein.")));
+    Ok(match id {
+        "anthropic" => Arc::new(anthropic::Anthropic::new(anthropic::BASE, key("Anthropic")?)),
+        "openai" => Arc::new(openai::OpenAi::new(openai::BASE, key("OpenAI")?)),
+        "openrouter" => Arc::new(chat::Chat::openrouter(chat::OPENROUTER, key("OpenRouter")?)),
+        "compatible" => Arc::new(chat::Chat::compatible(base_url, keys::read(id)?)?),
+        "lmstudio" => Arc::new(chat::Chat::lmstudio(keys::read(id)?)),
+        "ollama" => Arc::new(ollama::Ollama::new(&ollama::address())),
+        "claude_code" => Arc::new(claude_code::ClaudeCode::find()?),
+        // Der von OpenAI vorgesehene Weg zuerst; sonst das Programm, an dem der Nutzer schon angemeldet ist.
+        "codex" if chatgpt::ChatGpt::new().signed_in() => Arc::new(chatgpt::ChatGpt::new()),
+        "codex" => Arc::new(codex::Codex::find()?),
+        _ => return Err(error("other", "Diesen KI-Anbieter kennt Pellucid nicht. Wähl in den Einstellungen einen anderen.")),
+    })
+}
+
+/// Speichert den Schlüssel in den Windows-Anmeldeinformationen, ein leerer löscht ihn.
+pub fn set_key(id: &str, key: &str) -> Result<()> {
+    if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
+        return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
+    }
+    let key = key.trim();
+    // Landet in einer Kopfzeile: nur sichtbares ASCII.
+    if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(error("auth", "Der Schlüssel enthält Leerzeichen oder Sonderzeichen. Kopier ihn noch einmal vollständig."));
+    }
+    keys::write(id, key)
+}
+
+/// „Sign in with ChatGPT“ für `codex`. `open` öffnet die übergebene Adresse in einem Tab; die Funktion
+/// blockiert, bis der Nutzer dort fertig ist oder `cancel` greift. Danach braucht `codex` kein Programm mehr.
+pub fn sign_in(id: &str, open: &dyn Fn(&str), cancel: &Cancel) -> Result<()> {
+    if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
+    chatgpt::ChatGpt::new().sign_in(None, open, cancel)
+}
+
+/// Widerruft die Anmeldung aus `sign_in`. Das Programm Codex bleibt angemeldet.
+pub fn sign_out(id: &str) -> Result<()> {
+    if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
+    chatgpt::ChatGpt::new().sign_out()
+}
+
+// ---- Gemeinsames
+
+fn error(kind: &'static str, message: impl Into<String>) -> Error {
+    Error { kind, message: message.into() }
+}
+fn stopped() -> Error { error("stopped", "Abgebrochen.") }
+
+/// Zufällige Kennung, für Angreifer nicht vorhersagbar.
+fn nonce() -> String {
+    format!("{:016x}", u64::from_ne_bytes(crypto::random()))
+}
+
+/// Aufeinanderfolgende Nachrichten derselben Rolle zusammengefasst: Die Dienste verlangen
+/// alle Werkzeugergebnisse einer Runde in einer Nachricht.
+fn turns(messages: &[Message]) -> Vec<(Role, Vec<&Part>)> {
+    let mut turns: Vec<(Role, Vec<&Part>)> = Vec::new();
+    for message in messages {
+        match turns.last_mut() {
+            Some((role, parts)) if *role == message.role => parts.extend(&message.parts),
+            _ => turns.push((message.role, message.parts.iter().collect())),
+        }
+    }
+    turns.retain(|(_, parts)| !parts.is_empty());
+    turns
+}
+
+/// Argumente, wie das Modell sie als Text geschrieben hat.
+fn arguments(raw: &str) -> Result<Value> {
+    if raw.trim().is_empty() { return Ok(json!({})); }
+    match serde_json::from_str(raw) {
+        Ok(value @ Value::Object(_)) => Ok(value),
+        _ => Err(broken_call()),
+    }
+}
+fn broken_call() -> Error {
+    error("other", "Das Modell hat einen unlesbaren Werkzeugaufruf geschickt. Versuch es noch einmal oder nimm ein größeres Modell.")
+}
+fn refused() -> Error {
+    error("other", "Das Modell hat diese Anfrage abgelehnt. Formulier sie anders oder nimm ein anderes Modell.")
+}
+
+/// Abschluss einer Antwort. Abgeschnittener Text ist brauchbar, ein abgeschnittener Werkzeugaufruf nicht.
+fn finish(text: String, calls: Vec<Part>, cut: bool) -> Result<Vec<Part>> {
+    if cut && (!calls.is_empty() || text.trim().is_empty()) {
+        return Err(error("other", "Die Antwort wurde zu lang und ist abgeschnitten. Stell eine kleinere Frage oder nimm ein anderes Modell."));
+    }
+    let mut parts = Vec::new();
+    if !text.trim().is_empty() { parts.push(Part::Text(text)); }
+    parts.extend(calls);
+    if parts.is_empty() {
+        return Err(error("other", "Das Modell hat nichts geantwortet. Versuch es noch einmal."));
+    }
+    Ok(parts)
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= max { return text; }
+    text.chars().take(max).chain(['…']).collect()
+}

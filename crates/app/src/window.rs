@@ -38,17 +38,25 @@ pub fn dark_mode() -> bool {
 pub fn register() -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        // Nummer 1 aus build.rs, passend zur Bildschirmskalierung: groß für Taskleiste und Alt+Tab, klein für Listen.
+        let icon = |metric| {
+            let size = GetSystemMetrics(metric);
+            LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
+        };
+        let (large, small) = (icon(SM_CXICON), icon(SM_CXSMICON));
         for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc)] {
-            let class = WNDCLASSW {
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc),
                 hInstance: instance.into(),
                 lpszClassName: name,
                 hCursor: LoadCursorW(None, IDC_ARROW)?,
                 hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
-                hIcon: LoadIconW(Some(instance.into()), PCWSTR(1 as _)).unwrap_or_default(),
+                hIcon: large,
+                hIconSm: small,
                 ..Default::default()
             };
-            RegisterClassW(&class);
+            RegisterClassExW(&class);
         }
         Ok(())
     }

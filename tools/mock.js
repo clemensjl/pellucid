@@ -24,6 +24,7 @@
     'suggest.query': (a) => a.text ? [{ kind: 'site', title: 'YouTube', url: 'https://www.youtube.com/', fill: 'youtube.com' }, { kind: 'history', title: 'Glas – Wikipedia', url: 'https://de.wikipedia.org/wiki/Glas', fill: 'de.wikipedia.org/wiki/Glas' }, { kind: 'search', title: `${a.text} wetter`, url: '', fill: '' }] : [],
     'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
     'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
+    'history.top': () => [{ url: 'https://orf.at/', title: 'news.ORF.at' }, { url: 'https://de.wikipedia.org/', title: 'Wikipedia' }, { url: 'https://github.com/', title: 'GitHub' }, { url: 'https://www.derstandard.at/', title: 'derStandard.at' }],
     'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
     'import.sources': () => [{ id: 'chrome', name: 'Google Chrome' }, { id: 'comet', name: 'Comet' }], 'import.run': () => ({ bookmarks: 214, history: 5120 }),
     'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }],
