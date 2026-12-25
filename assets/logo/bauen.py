@@ -6,7 +6,11 @@ from PIL import Image
 
 HIER = Path(__file__).resolve().parent
 UI = HIER.parent.parent / "ui"
-GLAS, KORALLE, LICHT = "#0B8781", "#FF6552", "#FFE98A"
+NACHT, KORALLE, BERNSTEIN = "#1C55A6", "#EE6547", "#F7A233"
+SCHNEE, BERG, SEE = "#FFF3DC", "#24355F", "#2F86DC"
+SAND = "#FBF3E2"
+# Der Rand der Kachel: bis 64 px dunkler, damit sie auch auf Weiß und Hellgrau eine Kante hat.
+RAND, RAND_KLEIN = "#CDBB98", "#9C8455"
 TINTE, WEISS = "#1B2026", "#EEF1F4"
 
 
@@ -18,54 +22,89 @@ def svg(w, h, inhalt, titel="Pellucid"):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n(w)} {n(h)}" role="img"><title>{titel}</title>{inhalt}</svg>\n'
 
 
-def stufen(r):
-    """Breite jeder Pixelzeile einer halben Scheibe mit Radius r Pixel."""
-    return [round(math.sqrt(r * r - (i - r + 0.5) ** 2)) for i in range(2 * r)]
+def pfad(farbe, d):
+    return f'<path fill="{farbe}" d="{d}"/>'
 
 
-def geometrie(x, y, u, scheibe, hoehe, rand, radius, ecke, zeilen):
-    """Scheibe (Glas), Halbkreis darin (klar) und Pixelhälfte daneben. Maße in Einheiten der Zeichenfläche."""
-    k, oben, r, e = x + scheibe, y + rand, radius, ecke
-    glas = (f"M{n(x+e)} {n(y)}H{n(k-e)}A{n(e)} {n(e)} 0 0 1 {n(k)} {n(y+e)}V{n(y+hoehe-e)}A{n(e)} {n(e)} 0 0 1 {n(k-e)} {n(y+hoehe)}"
-            f"H{n(x+e)}A{n(e)} {n(e)} 0 0 1 {n(x)} {n(y+hoehe-e)}V{n(y+e)}A{n(e)} {n(e)} 0 0 1 {n(x+e)} {n(y)}Z")
-    klar = f"M{n(k)} {n(oben)}A{n(r)} {n(r)} 0 0 0 {n(k)} {n(oben+2*r)}"
-    pixel, yy, alt = f"M{n(k)} {n(oben)}", oben, None
-    for i, w in enumerate(zeilen):
-        if w != alt:
-            pixel += (f"V{n(yy)}" if i else "") + f"H{n(k+w*u)}"
-        yy, alt = yy + u, w
-    return glas, klar + "Z", pixel + f"V{n(yy)}H{n(k)}Z", f"v{n(-u/2)}h{n(u/2)}V{n(oben+u/2)}h{n(-u/2)}"
+def felder(*liste):
+    """Rechtecke (x, y, Breite, Höhe) als ein Pfad."""
+    return "".join(f"M{n(x)} {n(y)}h{n(w)}v{n(h)}h{n(-w)}z" for x, y, w, h in liste)
 
 
-def farbig(g):
-    # Das Licht reicht ein Stück unter die Pixelhälfte, damit an der Kante keine Naht entsteht.
-    licht = g[1].replace("Z", g[3] + "Z")
-    return f'<path fill="{GLAS}" d="{g[0]}"/><path fill="{LICHT}" d="{licht}"/><path fill="{KORALLE}" d="{g[2]}"/>'
+# Das Schablonen-P in vier Rastern, Schlüssel ist die Höhe in Pixeln des Motivs.
+# form: Stab, Steg, gerader Anlauf und Radius der Rundung. Der See beginnt, wo die Rundung endet.
+# himmel: Beginn von Koralle und Bernstein. grat: Oberkante des Bergs je Spalte. Dazu Wolken, Schnee, Lichter im Wasser.
+MOTIV = {
+    12: dict(form=(4, 1, .5, 4.5), himmel=(2, 5), wolken=[], grat=[9, 8, 8, 7, 6, 5, 4, 3, 4, 5],
+             schnee="M7 3h1v1h1v1h-3v-1h1z", lichter=[(1, 10, 2, 1)]),
+    16: dict(form=(5, 1, .5, 5.5), himmel=(2, 6), wolken=[(BERNSTEIN, [(0, 4, 2, 1)])], grat=[11, 10, 10, 9, 8, 7, 7, 6, 5, 4, 5, 6],
+             schnee="M9 4h1v1h1v2h-1v-1h-1v1h-1v-2h1z", lichter=[(1, 12, 3, 1), (2, 14, 2, 1)]),
+    18: dict(form=(6, 1, 0, 7), himmel=(3, 7), wolken=[(KORALLE, [(0, 2, 2, 2), (10, 2, 4, 2)]), (BERNSTEIN, [(0, 5, 3, 1), (4, 6, 2, 2)])],
+             grat=[13, 12, 12, 11, 10, 9, 8, 7, 6, 5, 4, 5, 6, 8],
+             schnee="M10 4h1v1h1v1h1v1h-1v1h-1v-1h-1v2h-1v-1h-1v-2h1v-1h1z", lichter=[(1, 15, 3, 1), (3, 17, 2, 1)]),
+    29: dict(form=(10, 2, 0, 11.5), himmel=(5, 12),
+             wolken=[(KORALLE, [(0, 4, 4, 2), (16, 4, 8, 2), (19, 3, 5, 2)]), (NACHT, [(5, 4, 4, 2)]),
+                     (BERNSTEIN, [(0, 8, 5, 1), (1, 9, 6, 1), (12, 10, 3, 1), (6, 11, 4, 2), (21, 11, 3, 2)]), (KORALLE, [(0, 14, 4, 1)])],
+             grat=[21, 20, 20, 19, 18, 18, 17, 16, 15, 14, 14, 13, 12, 11, 10, 9, 8, 7, 8, 9, 10, 12, 13, 14],
+             schnee="M17 7h1v1h1v1h1v1h1v2h-1v1h-1v-1h-1v2h-1v1h-1v-2h-1v1h-1v-1h-1v-2h1v-1h1v-1h1v-1h1z",
+             lichter=[(3, 24.5, 5, 1), (1, 26.5, 3, 1), (6, 26.5, 3, 1)]),
+}
+# Bei einem Bildpunkt je Rasterfeld müssen auch die Lichter auf ganzen Pixeln liegen.
+MOTIV_40 = MOTIV[29] | dict(lichter=[(3, 24, 5, 1), (1, 26, 3, 1), (6, 26, 3, 1)])
 
 
-def einfarbig(g, farbe):
-    return f'<path fill="{farbe}" fill-rule="evenodd" d="{g[0]}{g[1]}{g[2]}"/>'
+def p_form(hoehe, m):
+    stab, steg, anlauf, r = m["form"]
+    return f"M0 0h{stab}v{hoehe}h{-stab}zM{stab + steg} 0h{n(anlauf)}a{n(r)} {n(r)} 0 0 1 0 {n(2 * r)}h{n(-anlauf)}z"
 
 
-# Hauptzeichen: Raster 20, Scheibe 5 x 12, Sonne Radius 4, ringsum 1 Einheit Glas.
-ZEICHEN = geometrie(38, 8, 20, 100, 240, 20, 80, 20, stufen(4))
-# Kleinfassung auf dem 16er-Pixelraster: gröbere Stufen, kaum Ecken.
-KLEIN = geometrie(1, 0, 2, 7, 16, 1, 6, 1, [1.5, 3, 3, 3, 3, 1.5])
-# Eigene, auf ganze Pixel gesetzte Zeichnung je ICO-Größe.
+def lage(x, y, u, inhalt):
+    return f'<g transform="translate({n(x)} {n(y)}) scale({n(u)})">{inhalt}</g>'
+
+
+def motiv(hoehe, m):
+    """Abendhimmel, Berg und See, gesehen durch das P."""
+    b, (koralle, bernstein), see = len(m["grat"]), m["himmel"], n(2 * m["form"][3])
+    berg = f"M0 {hoehe}" + "".join(f"V{t}h1" for t in m["grat"]) + f"V{hoehe}z"
+    bild = (pfad(NACHT, f"M0 0h{b}v{hoehe}h{-b}z") + pfad(KORALLE, f"M0 {koralle}h{b}V{hoehe}h{-b}z") + pfad(BERNSTEIN, f"M0 {bernstein}h{b}V{hoehe}h{-b}z")
+            + "".join(pfad(f, felder(*w)) for f, w in m["wolken"]) + pfad(BERG, berg) + pfad(SCHNEE, m["schnee"])
+            + pfad(SEE, f"M0 {see}h{b}V{hoehe}h{-b}z") + pfad(BERNSTEIN, felder(*m["lichter"])))
+    return f'<clipPath id="p"><path d="{p_form(hoehe, m)}"/></clipPath><g clip-path="url(#p)">{bild}</g>'
+
+
+def einfarbig(hoehe, farbe, x, y, u):
+    """Nur das P, ohne Kachel. Schnee und Lichter im Wasser werden echte Löcher."""
+    m = MOTIV[hoehe]
+    return lage(x, y, u, f'<path fill="{farbe}" fill-rule="evenodd" d="{p_form(hoehe, m)}{m["schnee"]}{felder(*m["lichter"])}"/>')
+
+
+def kachel(g, ecke, rand, farbe):
+    def flaeche(i):
+        s, r = g - 2 * i, ecke - i
+        k = s - 2 * r
+        a = f"a{n(r)} {n(r)} 0 0 1 "
+        return f"M{n(ecke)} {n(i)}h{n(k)}{a}{n(r)} {n(r)}v{n(k)}{a}{n(-r)} {n(r)}h{n(-k)}{a}{n(-r)} {n(-r)}v{n(-k)}{a}{n(r)} {n(-r)}z"
+    return pfad(farbe, flaeche(0)) + pfad(SAND, flaeche(rand))
+
+
+GROSS = lage(45, 26.5, 7, motiv(29, MOTIV[29]))
+ZEICHEN = kachel(256, 56, 5, RAND) + GROSS
+KLEIN = kachel(16, 3.5, 1, RAND_KLEIN) + lage(3, 2, 1, motiv(12, MOTIV[12]))
+# Eigene Zeichnung je ICO-Größe. Bis 48 px liegt jedes Rasterfeld auf ganzen Pixeln, 64 ist das große Zeichen mit kräftigerem Rand.
 ICO = {
     16: KLEIN,
-    20: geometrie(2, 0, 2, 8, 20, 1, 7, 1, [1.5, 2.5, 3.5, 3.5, 3.5, 2.5, 1.5]),
-    24: geometrie(3, 0, 2, 10, 24, 2, 8, 2, stufen(4)),
-    32: geometrie(2, 0, 3, 15, 32, 2, 12, 2, stufen(4)),
-    40: geometrie(3, 0, 3, 18, 40, 3, 15, 3, stufen(5)),
-    48: geometrie(6, 0, 4, 20, 48, 4, 16, 4, stufen(4)),
-    64: geometrie(9, 2, 5, 25, 60, 5, 20, 5, stufen(4)),
+    20: kachel(20, 4.5, 1, RAND_KLEIN) + lage(4, 2, 1, motiv(16, MOTIV[16])),
+    24: kachel(24, 5, 1, RAND_KLEIN) + lage(5, 3, 1, motiv(18, MOTIV[18])),
+    32: kachel(32, 7, 1, RAND_KLEIN) + lage(6, 4, 2, motiv(12, MOTIV[12])),
+    40: kachel(40, 8.5, 1, RAND_KLEIN) + lage(8, 5, 1, motiv(29, MOTIV_40)),
+    48: kachel(48, 10, 1, RAND_KLEIN) + lage(10, 6, 2, motiv(18, MOTIV[18])),
+    64: kachel(64, 14, 1.25, RAND_KLEIN) + f'<g transform="scale(.25)">{GROSS}</g>',
 }
 
 
 # --- Wortmarke: aus Kreis und Stamm gebaut -------------------------------------------------
 R, S, SW = 54, 22, 19          # Radius der Rundung, Stamm, dünnere Waagrechte
-GRUND, AUF, AB = 188, 160, 46  # Oberlängen und Grundlinie schließen mit der Scheibe der Sonne ab
+GRUND, AUF, AB = 188, 160, 46  # Schrift steht mittig neben dem Zeichen
 
 
 def ring(cx, cy):
@@ -125,41 +164,9 @@ def wort(x):
     return d, p, x
 
 
-def wortbild(zeichen, schrift, i_punkt):
-    d, p, rechts = wort(262)
+def wortbild(zeichen, schrift, i_punkt, x=300):
+    d, p, rechts = wort(x)
     return svg(rechts + 38, 256, zeichen + f'<path fill="{schrift}" d="{d}"/><path fill="{i_punkt}" d="{p}"/>')
-
-
-# --- Entwürfe B und C ------------------------------------------------------------------------
-def entwurf_b(f):
-    kachel, himmel, boden = f
-    # Fenster in P-Form, darin ein Pixel-Horizont auf dem 16er-Raster.
-    p = "M80 48H136A48 48 0 0 1 136 144H120V208H80Z"
-    b = "M80 128H96V112H112V96H136V80H152V64H172.66A48 48 0 0 1 136 144H120V208H80Z"
-    k = "M72 16H184A56 56 0 0 1 240 72V184A56 56 0 0 1 184 240H72A56 56 0 0 1 16 184V72A56 56 0 0 1 72 16Z"
-    if himmel is None:
-        return svg(256, 256, f'<path fill="{kachel}" fill-rule="evenodd" d="{k}{p}"/><path fill="{kachel}" d="{b}" opacity=".45"/>')
-    return svg(256, 256, f'<path fill="{kachel}" d="{k}"/><path fill="{himmel}" d="{p}"/><path fill="{boden}" d="{b}"/>')
-
-
-def entwurf_c(f):
-    rahmen, hinten = f
-    def fluegel(s):
-        X = lambda v: n(128 + s * v)
-        a, i = (1, 0) if s > 0 else (0, 1)
-        vorn = (f"M{X(-3)} 140V108A92 92 0 0 {a} {X(92)} 24H{X(120)}V48A92 92 0 0 {a} {X(28)} 140Z"
-                f"M{X(20)} 120H{X(32)}A72 72 0 0 {i} {X(100)} 48V44H{X(92)}A72 72 0 0 {i} {X(20)} 112Z")
-        hint = (f"M{X(-3)} 132H{X(38)}A54 54 0 0 {a} {X(92)} 186V228H{X(56)}A56 56 0 0 {a} {X(-3)} 172Z"
-                f"M{X(20)} 152V172A36 36 0 0 {i} {X(56)} 208H{X(72)}V186A34 34 0 0 {i} {X(38)} 152Z")
-        fuell = f"M{X(20)} 152V172A36 36 0 0 {i} {X(56)} 208H{X(72)}V186A34 34 0 0 {i} {X(38)} 152Z"
-        return vorn, hint, fuell
-    out = ""
-    for s in (-1, 1):
-        v, h, g = fluegel(s)
-        if hinten:
-            out += f'<path fill="{hinten}" d="{g}"/>'
-        out += f'<path fill="{rahmen}" fill-rule="evenodd" d="{v}"/><path fill="{rahmen}" fill-rule="evenodd" d="{h}"/>'
-    return svg(256, 256, out)
 
 
 # --- Ausgabe -----------------------------------------------------------------------------------
@@ -199,29 +206,22 @@ def main():
     def schreib(name, text, ordner=HIER):
         (ordner / name).write_text(text, encoding="utf-8", newline="\n")
 
-    farbe = svg(256, 256, farbig(ZEICHEN))
+    farbe = svg(256, 256, ZEICHEN)
     schreib("zeichen-farbe.svg", farbe)
-    schreib("zeichen-schwarz.svg", svg(256, 256, einfarbig(ZEICHEN, "#000")))
-    schreib("zeichen-weiss.svg", svg(256, 256, einfarbig(ZEICHEN, "#fff")))
-    schreib("klein-farbe.svg", svg(16, 16, farbig(KLEIN)))
-    schreib("klein-schwarz.svg", svg(16, 16, einfarbig(KLEIN, "#000")))
-    schreib("klein-weiss.svg", svg(16, 16, einfarbig(KLEIN, "#fff")))
-    schreib("wortbild-hell.svg", wortbild(farbig(ZEICHEN), TINTE, KORALLE))
-    schreib("wortbild-dunkel.svg", wortbild(farbig(ZEICHEN), WEISS, KORALLE))
-    schreib("wortbild-schwarz.svg", wortbild(einfarbig(ZEICHEN, "#000"), "#000", "#000"))
-    schreib("wortbild-weiss.svg", wortbild(einfarbig(ZEICHEN, "#fff"), "#fff", "#fff"))
+    schreib("klein-farbe.svg", svg(16, 16, KLEIN))
+    schreib("wortbild-hell.svg", wortbild(ZEICHEN, TINTE, KORALLE))
+    schreib("wortbild-dunkel.svg", wortbild(ZEICHEN, WEISS, KORALLE))
+    for name, f in (("schwarz", "#000"), ("weiss", "#fff")):
+        gross = einfarbig(29, f, 34, 12, 8)
+        schreib(f"zeichen-{name}.svg", svg(256, 256, gross))
+        schreib(f"klein-{name}.svg", svg(16, 16, einfarbig(12, f, 3, 2, 1)))
+        schreib(f"wortbild-{name}.svg", wortbild(gross, f, f, 262))
     schreib("logo.svg", farbe, UI)
-    e = HIER / "entwuerfe"
-    e.mkdir(exist_ok=True)
-    schreib("b-ausschnitt.svg", entwurf_b((GLAS, LICHT, KORALLE)), e)
-    schreib("b-ausschnitt-schwarz.svg", entwurf_b(("#000", None, None)), e)
-    schreib("c-glasfluegler.svg", entwurf_c((GLAS, LICHT)), e)
-    schreib("c-glasfluegler-schwarz.svg", entwurf_c(("#000", None)), e)
 
     with tempfile.TemporaryDirectory(dir=sys.argv[1] if len(sys.argv) > 1 else None, ignore_cleanup_errors=True) as tmp:
         for g in (256, 512):
             png(farbe, g, tmp).save(HIER / f"pellucid-{g}.png", optimize=True)
-        bilder = [png(svg(g, g, farbig(z)), g, tmp) for g, z in ICO.items()]
+        bilder = [png(svg(g, g, z), g, tmp) for g, z in ICO.items()]
         ico(bilder + [Image.open(HIER / "pellucid-256.png")], HIER / "pellucid.ico")
 
 
