@@ -39,8 +39,10 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `bookmark.list` | | `[{id, url, title, folder, added}]` |
 | `bookmark.set` | `url, title, folder?, added?, on` | `{on}`. `added` (ms) legt ein gelöschtes wieder an seinen alten Platz |
 | `bookmark.has` | `url` | bool |
-| `import.sources` | | `[{id, name}]` gefundene Browser |
-| `import.run` | `id` | `{bookmarks, history}` Anzahl |
+| `import.sources` | | `[{id, name, icon, default, what:["bookmarks","history"], profiles:[{id, name, main, search}]}]`. `icon` ist eine `data:`-PNG oder leer, `what` leer = nur über Datei |
+| `import.run` | `id, profiles:[id], what:["bookmarks","history","search"]` | `{bookmarks, history, new_bookmarks, new_history, capped, search, missing:[{what, why}]}`. Meldet unterwegs `import.progress {id, share, bookmarks, history}`. Erkannte Suchmaschine wird übernommen |
+| `import.file` | `title, kind` | wie `import.run`, nur Lesezeichen; öffnet die Windows-Dateiauswahl. Abbruch = Fehler `cancelled` |
+| `import.cancel` | | bricht den laufenden Lauf ab |
 | `data.clear` | `what: ["cookies","cache","history"]` | `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
@@ -56,7 +58,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `app.is_default` | | bool |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
 An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.post`.

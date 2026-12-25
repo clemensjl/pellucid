@@ -543,6 +543,7 @@ dependencies = [
 name = "pellucid"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "pellucid-ai",
  "pellucid-shield",
  "pellucid-store",

@@ -6,7 +6,7 @@ add({
   'set.search': 'Suchmaschine', 'set.search_text': 'Sucht, was du in die Adressleiste oder auf der Startseite eintippst.',
   'set.suggest': 'Suchvorschläge beim Tippen', 'set.suggest_text': 'Dafür geht, was du tippst, schon vor dem Absenden an deine Suchmaschine.',
   'set.default': 'Standardbrowser', 'set.default_text': 'Links aus anderen Programmen öffnen sich dann hier.', 'set.default_open': 'In Windows festlegen', 'set.default_yes': 'Ist dein Standardbrowser',
-  'set.import': 'Aus einem anderen Browser übernehmen', 'set.import_text': 'Kopiert Lesezeichen und Verlauf. Im anderen Browser ändert sich nichts.',
+  'set.import': 'Umzug aus einem anderen Browser', 'set.import_text': 'Kopiert Lesezeichen, Verlauf und Suchmaschine. Im anderen Browser ändert sich nichts.',
   'set.language': 'Sprache', 'set.language_text': 'Gilt für Menüs und diese Seiten, nicht für Websites.', 'set.language_auto': 'Wie Windows',
   'set.theme': 'Hell oder dunkel', 'set.theme_text': 'Websites, die beides können, richten sich danach.', 'set.theme_auto': 'Wie Windows', 'set.theme_light': 'Hell', 'set.theme_dark': 'Dunkel',
   'set.tint': 'Farbe der Seite', 'set.tint_text': 'Die Leiste nimmt einen Hauch der Farbe der offenen Website an.', 'set.bar': 'Lesezeichenleiste', 'set.bar_text': 'Zeigt deine Lesezeichen immer unter der Adressleiste.',
@@ -17,7 +17,6 @@ add({
   'set.sleep': 'Unbenutzte Tabs schlafen legen', 'set.sleep_text': 'Gibt Arbeitsspeicher frei. Ein Klick auf den Tab weckt ihn wieder.', 'set.sleep_never': 'Nie', 'set.minutes': 'Nach {n} Minuten', 'set.hour': 'Nach einer Stunde',
   'set.variant': 'Lite oder KI', 'set.variant_text': 'KI zeigt einen Assistenten rechts neben der Seite. In Lite wird davon nichts geladen und nichts gesendet.',
   'set.about_text': 'Quelloffen unter der Mozilla Public License 2.0. Webseiten zeigt Microsoft Edge WebView2 an, Windows hält es aktuell. Filterlisten: EasyList (CC BY-SA 3.0) und uBlock Origin (GPL-3.0).',
-  'import.looking': 'Andere Browser werden gesucht …', 'import.none': 'Auf diesem PC wurde kein anderer Browser gefunden.', 'import.from': 'Aus {name} übernehmen', 'import.go': 'Übernehmen', 'import.running': 'Wird übernommen …', 'import.done': '{b} Lesezeichen und {h} Verlaufseinträge übernommen', 'import.failed': 'Aus {name} ließ sich nichts übernehmen: {why}',
   'setup.ai': 'KI',
 }, {
   'set.title': 'Settings', 'set.title_text': 'Every change applies right away.', 'set.find': 'Find a setting',
@@ -26,7 +25,7 @@ add({
   'set.search': 'Search engine', 'set.search_text': 'Looks up what you type in the address bar or on the start page.',
   'set.suggest': 'Search suggestions while typing', 'set.suggest_text': 'What you type is sent to your search engine before you press Enter.',
   'set.default': 'Default browser', 'set.default_text': 'Links from other programs will then open here.', 'set.default_open': 'Set in Windows', 'set.default_yes': 'This is your default browser',
-  'set.import': 'Bring things over from another browser', 'set.import_text': 'Copies bookmarks and history. Nothing changes in the other browser.',
+  'set.import': 'Bring things over from another browser', 'set.import_text': 'Copies bookmarks, history and search engine. Nothing changes in the other browser.',
   'set.language': 'Language', 'set.language_text': 'For menus and these pages, not for websites.', 'set.language_auto': 'Same as Windows',
   'set.theme': 'Light or dark', 'set.theme_text': 'Websites that support both will follow.', 'set.theme_auto': 'Same as Windows', 'set.theme_light': 'Light', 'set.theme_dark': 'Dark',
   'set.tint': 'Colour of the page', 'set.tint_text': 'The bar picks up a hint of the open website’s colour.', 'set.bar': 'Bookmarks bar', 'set.bar_text': 'Always shows your bookmarks below the address bar.',
@@ -37,6 +36,5 @@ add({
   'set.sleep': 'Put unused tabs to sleep', 'set.sleep_text': 'Frees up memory. Clicking the tab wakes it up.', 'set.sleep_never': 'Never', 'set.minutes': 'After {n} minutes', 'set.hour': 'After one hour',
   'set.variant': 'Lite or AI', 'set.variant_text': 'AI shows an assistant to the right of the page. In Lite none of it is loaded and nothing is sent.',
   'set.about_text': 'Open source under the Mozilla Public License 2.0. Web pages are shown by Microsoft Edge WebView2, which Windows keeps up to date. Filter lists: EasyList (CC BY-SA 3.0) and uBlock Origin (GPL-3.0).',
-  'import.looking': 'Looking for other browsers …', 'import.none': 'No other browser was found on this PC.', 'import.from': 'Import from {name}', 'import.go': 'Import', 'import.running': 'Importing …', 'import.done': '{b} bookmarks and {h} history entries imported', 'import.failed': 'Nothing could be imported from {name}: {why}',
   'setup.ai': 'AI',
 });

@@ -1,5 +1,5 @@
 //! Funktionen rund um die geladene Webseite. Je Thema ein Modul, hier die Verdrahtung.
-mod default_app;
+pub mod default_app;
 mod downloads;
 mod menu;
 mod permissions;

@@ -1,10 +1,10 @@
+use std::path::PathBuf;
 use super::*;
-use rusqlite::Connection;
 use std::time::Instant;
 
-struct Dir(PathBuf);
+pub struct Dir(pub PathBuf);
 impl Dir {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let dir =
             std::env::temp_dir().join(format!("pellucid-store-test-{}-{name}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
@@ -23,7 +23,7 @@ impl Drop for Dir {
         }
     }
 }
-fn open(dir: &Dir) -> Store {
+pub fn open(dir: &Dir) -> Store {
     let store = Store::open(&dir.0).unwrap();
     store.data.db.wait();
     store
@@ -256,86 +256,6 @@ fn broken_files_are_set_aside() {
         })
         .count();
     assert!(aside >= 2);
-}
-
-#[test]
-fn import_chromium_and_firefox() {
-    let dir = Dir::new("import");
-    let (local, roaming) = (dir.0.join("local"), dir.0.join("roaming"));
-    let chrome = local.join("Google/Chrome/User Data");
-    std::fs::create_dir_all(chrome.join("Default")).unwrap();
-    std::fs::create_dir_all(chrome.join("Profile 1")).unwrap();
-    let marks = json!({"roots": {"bookmark_bar": {"name": "Leiste", "children": [
-        {"type": "url", "name": "ORF", "url": "https://orf.at/", "date_added": "13300000000000000"},
-        {"type": "folder", "name": "Schule", "children": [
-            {"type": "url", "name": "HTL", "url": "https://htl.example/"},
-            {"type": "url", "name": "Intern", "url": "chrome://settings"}]}]}}});
-    std::fs::write(chrome.join("Default/Bookmarks"), marks.to_string()).unwrap();
-    // Der "Browser" hält die Datenbank exklusiv offen.
-    let held = Connection::open(chrome.join("Profile 1/History")).unwrap();
-    held.execute_batch(
-        "CREATE TABLE urls(url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER);
-         INSERT INTO urls VALUES('https://zweites.example/','Zweites Profil',7,13350000000000000,0);
-         INSERT INTO urls VALUES('https://versteckt.example/','x',1,13350000000000000,1);
-         PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;",
-    )
-    .unwrap();
-
-    let ff = roaming.join("Mozilla/Firefox/Profiles/abc.default");
-    std::fs::create_dir_all(&ff).unwrap();
-    let places = Connection::open(ff.join("places.sqlite")).unwrap();
-    places
-        .execute_batch(
-            "PRAGMA journal_mode=WAL;
-             CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER DEFAULT 0);
-             CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER, guid TEXT);
-             INSERT INTO moz_places VALUES(1,'https://fuchs.example/','Fuchs',3,1700000000000000,0);
-             INSERT INTO moz_bookmarks VALUES(1,2,NULL,0,'',0,'root________');
-             INSERT INTO moz_bookmarks VALUES(2,2,NULL,1,'toolbar',0,'toolbar_____');
-             INSERT INTO moz_bookmarks VALUES(3,2,NULL,2,'Tiere',0,'aaa');
-             INSERT INTO moz_bookmarks VALUES(4,1,1,3,'Fuchs',1700000000000000,'bbb');",
-        )
-        .unwrap();
-
-    let store = open(&dir);
-    store.set_import_dirs(local, roaming);
-    let sources = store.command("import.sources", &json!({})).unwrap();
-    assert_eq!(
-        sources,
-        json!([{"id": "chrome", "name": "Google Chrome"}, {"id": "firefox", "name": "Firefox"}])
-    );
-    for _ in 0..2 {
-        let done = store
-            .command("import.run", &json!({"id": "chrome"}))
-            .unwrap();
-        assert_eq!(done, json!({"bookmarks": 2, "history": 1}));
-    }
-    let done = store
-        .command("import.run", &json!({"id": "firefox"}))
-        .unwrap();
-    assert_eq!(done, json!({"bookmarks": 1, "history": 1}));
-    let marks = store.command("bookmark.list", &json!({})).unwrap();
-    let folders: Vec<_> = marks
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|m| m["folder"].as_str().unwrap())
-        .collect();
-    assert_eq!(folders, ["", "Schule", "Tiere"]);
-    let history = store.command("history.list", &json!({})).unwrap();
-    assert_eq!(history.as_array().unwrap().len(), 2);
-    assert_eq!(history[0]["url"], "https://zweites.example/");
-    assert_eq!(history[1]["time"], 1_700_000_000_000_i64);
-    assert_eq!(store.suggest("zwei", 8)[0].fill, "zweites.example");
-    // Ein unlesbarer Teil wird gemeldet, der Rest trotzdem übernommen.
-    std::fs::write(chrome.join("Default/History"), "keine Datenbank").unwrap();
-    let partly = store
-        .command("import.run", &json!({"id": "chrome"}))
-        .unwrap_err();
-    assert!(
-        partly.starts_with("Nur teilweise importiert (2 Lesezeichen, 1 "),
-        "{partly}"
-    );
 }
 
 /// `cargo test -p pellucid-store --release -- --ignored --nocapture`

@@ -15,19 +15,22 @@ const FILES: [&str; 5] = [".htm", ".html", ".xhtml", ".shtml", ".svg"];
 
 fn prog_id() -> String { format!("{}HTML", brand::ID) }
 
-pub fn is_default() -> bool {
+pub fn is_default() -> bool { current().is_some_and(|id| id.eq_ignore_ascii_case(&prog_id())) }
+
+/// Kennung des Programms, das Windows für https-Adressen nimmt.
+pub fn current() -> Option<String> {
     unsafe {
         let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let result = (|| {
             let list: IApplicationAssociationRegistration = CoCreateInstance(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER)?;
             let kind = wide("https");
             let id = list.QueryCurrentDefault(PCWSTR(kind.as_ptr()), AT_URLPROTOCOL, AL_EFFECTIVE)?;
-            let same = id.to_string().is_ok_and(|id| id.eq_ignore_ascii_case(&prog_id()));
+            let name = id.to_string();
             CoTaskMemFree(Some(id.0 as _));
-            windows::core::Result::Ok(same)
+            windows::core::Result::Ok(name)
         })();
         if ready { CoUninitialize() }
-        result.unwrap_or(false)
+        result.ok()?.ok()
     }
 }
 

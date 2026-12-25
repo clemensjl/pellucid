@@ -22,11 +22,16 @@ pub fn open_state(path: &Path) -> Connection {
 pub fn open_data(path: &Path) -> Connection {
     let db = open(path, DATA, Duration::from_secs(3));
     _ = db.execute_batch("PRAGMA secure_delete=ON;");
-    _ = db.execute(
+    _ = prune(&db);
+    db
+}
+
+/// Behält die neuesten Einträge.
+pub fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
         "DELETE FROM history WHERE id IN (SELECT id FROM history ORDER BY last DESC LIMIT -1 OFFSET ?1)",
         [HISTORY_CAP as i64],
-    );
-    db
+    )
 }
 
 enum Failure {
