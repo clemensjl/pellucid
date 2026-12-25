@@ -168,6 +168,20 @@ pub fn caption_buttons(hwnd: HWND) -> RECT {
     RECT { left: r.left + dx, top: (r.top + dy).max(0), right: client(hwnd).right, bottom: r.bottom + dy }
 }
 
+fn clear_old_caption(hwnd: HWND) {
+    unsafe {
+        let buttons = caption_buttons(hwnd);
+        let (mut frame, mut at) = (RECT::default(), POINT::default());
+        _ = GetWindowRect(hwnd, &mut frame);
+        _ = ClientToScreen(hwnd, &mut at);
+        let (dx, dy) = (at.x - frame.left, at.y - frame.top);
+        let dc = GetDCEx(Some(hwnd), None, DCX_WINDOW | DCX_CACHE);
+        let area = RECT { left: dx, top: dy, right: buttons.left + dx, bottom: buttons.bottom + dy + 2 };
+        FillRect(dc, &area, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+        ReleaseDC(Some(hwnd), dc);
+    }
+}
+
 unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let mut result = LRESULT(0);
@@ -192,14 +206,29 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 result
             }
-            // Ohne Desktop-Komposition würde Windows sonst die alte Titelleiste in unsere Fläche malen.
+            // Windows würde sonst die alte Titelleiste in unsere Fläche malen, sichtbar durchs Glas.
             WM_NCACTIVATE => {
                 let on = wp.0 != 0 || POPUP_ACTIVE.load(Ordering::Relaxed);
                 DefWindowProcW(hwnd, msg, WPARAM(on as usize), LPARAM(-1))
             }
             // WM_NCUAHDRAWCAPTION und WM_NCUAHDRAWFRAME: undokumentiert, malen dieselbe alte Titelleiste.
             0x00AE | 0x00AF => LRESULT(0),
-            WM_NCPAINT if !DwmIsCompositionEnabled().is_ok_and(|on| on.as_bool()) => LRESULT(0),
+            // Windows malt hier neben den Fensterknöpfen auch die alte Titelleiste. Links der Knöpfe wird sie gleich
+            // wieder gelöscht: Schwarz ist im Glasrahmen durchsichtig.
+            WM_NCPAINT => {
+                let result = DefWindowProcW(hwnd, msg, wp, lp);
+                clear_old_caption(hwnd);
+                result
+            }
+            // Ein neuer Titel lässt Windows die alte Titelleiste malen, bei uns mitten in die Tabs.
+            // Solange das Fenster als unsichtbar gilt, malt es nicht.
+            WM_SETTEXT | WM_SETICON => {
+                let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_VISIBLE.0 as isize));
+                let result = DefWindowProcW(hwnd, msg, wp, lp);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+                result
+            }
             WM_SIZE => {
                 ui_thread::later(|b| b.window_changed());
                 LRESULT(0)

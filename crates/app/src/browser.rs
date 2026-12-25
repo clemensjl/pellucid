@@ -1,8 +1,8 @@
 //! Der ganze Browser-Zustand: Fenster, Tabs, Anordnung.
-use pellucid_shield::{Kind, Shield};
+use pellucid_shield::Shield;
 use pellucid_store::Store;
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc, time::Instant};
+use std::{path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -33,6 +33,7 @@ pub struct Tab {
     pub blocked: u32,
     pub opener: Option<u32>,
     pub view: Option<View>,
+    pub guard: Rc<Guard>,
     pub last_used: Instant,
     /// View ist da, aber angehalten.
     pub napping: bool,
@@ -169,8 +170,7 @@ impl Browser {
         for url in &urls { b.active = b.add_tab(&resolve(url, ""), None) }
         if b.tabs.is_empty() { b.active = b.add_tab(START, None) }
 
-        let shield = b.shield.clone();
-        background(move || shield.load());
+        b.start_shield();
         page::start(&b);
         b.mark("Fenster sichtbar");
         b.create_environment()?;
@@ -297,7 +297,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
-            opener, view: None, last_used: Instant::now(), napping: false,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false,
         });
         id
     }
@@ -549,53 +549,6 @@ impl Browser {
         });
     }
 
-    /// Schild vor jede Anfrage. Der Zähler wandert gebündelt zur Oberfläche.
-    pub fn guard(&self, id: u32, web: &ICoreWebView2) -> Result<()> {
-        let (Some(env), shield) = (self.env.clone(), self.shield.clone()) else { return Ok(()) };
-        let mut token = 0;
-        unsafe {
-            let all = wide("*");
-            web.cast::<ICoreWebView2_22>()?.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                PCWSTR(all.as_ptr()), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-            )?;
-            web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |web, args| {
-                let (Some(web), Some(args)) = (web, args) else { return Ok(()) };
-                let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-                args.ResourceContext(&mut context)?;
-                let kind = match context {
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => Kind::Document,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => Kind::Stylesheet,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => Kind::Image,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => Kind::Media,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => Kind::Font,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => Kind::Script,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => Kind::Xhr,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => Kind::Websocket,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => Kind::Ping,
-                    _ => Kind::Other,
-                };
-                let request = args.Request()?;
-                let url = text(|p| request.Uri(p));
-                if shield.block(&url, &text(|p| web.Source(p)), kind) {
-                    let response = env.CreateWebResourceResponse(None, 403, windows::core::w!("Blocked"), windows::core::w!("Cache-Control: no-store"))?;
-                    args.SetResponse(&response)?;
-                    ui_thread::later(move |b| b.blocked(id));
-                }
-                Ok(())
-            })), &mut token)?;
-        }
-        Ok(())
-    }
-
-    fn blocked(&mut self, id: u32) {
-        self.store.add_blocked(1);
-        if let Some(t) = self.tab_mut(id) {
-            t.blocked += 1;
-            let n = t.blocked;
-            self.emit("blocked", json!({"tab": id, "count": n, "total": self.store.blocked_total()}));
-        }
-    }
-
     pub fn patch(&mut self, id: u32, change: impl FnOnce(&mut Tab)) {
         if let Some(t) = self.tab_mut(id) { change(t); self.emit_tab(id) }
     }
@@ -655,7 +608,7 @@ impl Browser {
         self.emit("win", self.win_state());
     }
     pub fn settings_changed(&mut self, all: Value) {
-        self.shield.set_enabled(all["shield"] == true);
+        self.switch_shield(all["shield"] == true);
         self.settings = all;
         page::settings_changed(self);
         self.emit("settings", self.settings.clone());
