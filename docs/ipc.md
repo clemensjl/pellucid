@@ -66,6 +66,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `ext.check` | | Anzahl neuer Fassungen |
 | `ext.accept`, `ext.decline` | `id` | Antwort auf `waiting` |
 | `permission.answer` | `request, allow, remember` | |
+| `mini.open` | `id?` | öffnet das Video des Tabs im Mini-Player, auch ein angehaltenes. Ohne Video kommt `mini.none` |
+| `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 | `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
@@ -74,7 +76,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
@@ -83,7 +85,12 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.warm`, `overlay.hidde
 Fensterknöpfe zeichnet die Oberfläche. Über dem Maximieren-Knopf liegt ein unsichtbares Fenster (`caption.rs`), damit Windows dort seine Andock-Vorschau zeigt. `win.max_button` sagt, ob die Maus darüber steht und drückt, den Klick erledigt die App.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `auto_update` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+
+## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
+Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
+Bekommt `mini.look {language, system, site}`, `mini.state {t, from, to, live, buffered, rate, paused, ended, waiting, muted, volume, …}` (Sekunden), `mini.focus` (bool), `mini.leave`, `mini.hidden`.
+Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

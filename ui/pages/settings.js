@@ -43,6 +43,7 @@ export function render(root, ctx) {
         row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
       ]],
       ['tabs', [
+        flip('mini', 'mini_player'),
         row('sleep', select(t('set.sleep'), [[0, t('set.sleep_never')], [15, t('set.minutes', { n: 15 })], [30, t('set.minutes', { n: 30 })], [60, t('set.hour')]], s.sleep_minutes ?? 30, (v) => set('sleep_minutes', Number(v), draw)), { words: 'ram speicher memory' }),
       ]],
       ['ai', [

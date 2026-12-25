@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -72,6 +72,7 @@ pub struct Browser {
     pub page: page::State,
     pub update: update::State,
     pub extensions: Extensions,
+    pub mini: mini::Mini,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -170,7 +171,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true || update::restarted() {
@@ -189,6 +190,7 @@ impl Browser {
 
         b.start_shield();
         page::start(&b);
+        mini::start(&b);
         b.mark("Fenster sichtbar");
         b.create_environment()?;
         b.mark("Laufzeit angefordert");
@@ -287,6 +289,7 @@ impl Browser {
             t.view = None;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
+        mini::reset(self);
     }
 
     // ---- Nachrichten an die Oberfläche
@@ -379,6 +382,7 @@ impl Browser {
         }
         if before != id { self.hand_over(before) }
         self.arrange();
+        mini::release(self, id);
         if before != id { ai_bridge::switched(self, before) }
         self.emit_tabs();
         self.focus_content();
@@ -390,18 +394,25 @@ impl Browser {
         let view = |id| self.tab(id).and_then(|t| t.view.as_ref());
         let Some(old) = view(before) else { return };
         let new = view(self.active).filter(|_| self.tab(self.active).is_some_and(|t| !t.veiled));
-        let Some(new) = new.filter(|_| !ai_bridge::acting(self, before)) else { return old.show(false) };
-        new.below(old);
+        // Steckt der alte schon im Mini-Player, klafft hier nichts, was er verdecken könnte.
+        let new = new.filter(|_| old.parent() == self.hwnd && !ai_bridge::acting(self, before));
+        let Some(new) = new else { return mini::left(self, before) };
         let id = self.active;
         let done = move |b: &mut Browser| if b.active == id && b.leaving == Some(before) { b.leave() };
-        new.painted(false, move |b, _| done(b));
-        ui_thread::after(150, done);
+        if new.parent() == self.hwnd {
+            new.below(old);
+            new.painted(false, move |b, _| done(b));
+            ui_thread::after(150, done);
+        } else {
+            // Kommt erst noch aus dem Mini-Player zurück und legt sich dann selbst obenauf.
+            ui_thread::after(450, done);
+        }
         self.leaving = Some(before);
     }
     fn leave(&mut self) {
         let Some(id) = self.leaving.take() else { return };
         if id == self.active { return }
-        if let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) { v.show(false) }
+        mini::left(self, id);
         // Die KI kann inzwischen dort angefangen haben.
         ai_bridge::switched(self, id);
     }
@@ -418,6 +429,7 @@ impl Browser {
 
     pub fn close(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
+        mini::forget(self, id);
         let gone = self.tabs.remove(i);
         if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
         page::closing(self, id, gone.view);
@@ -446,11 +458,14 @@ impl Browser {
 
     pub fn go(&mut self, id: u32, url: &str) {
         self.wake_view(id);
+        mini::release(self, id);
         self.save_soon();
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
         tab.moves += 1;
         if url.starts_with("pellucid:") {
+            mini::forget(self, id);
+            let Some(tab) = self.tab_mut(id) else { return };
             let view = tab.view.take();
             (tab.title, tab.favicon, tab.color) = Default::default();
             (tab.loading, tab.back, tab.forward, tab.audible) = (false, false, false, false);
@@ -459,7 +474,7 @@ impl Browser {
             self.arrange();
         } else if let Some(v) = &tab.view {
             v.navigate(url);
-            v.focus();
+            self.focus_tab(id);
         } else {
             self.wake(id);
         }
@@ -701,6 +716,7 @@ impl Browser {
             t.secure = url.starts_with("https://");
             t.url = url;
         });
+        mini::navigated(self, id);
     }
 
     /// Trägt die Seite in den Verlauf ein. Ihr Titel gehört auch in die Sitzung, spätere Titelwechsel nicht: Manche Seiten blinken damit.
@@ -731,9 +747,11 @@ impl Browser {
     }
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
     pub fn place(&self, view: &View) {
-        view.bounds(self.page_area());
+        // Im Mini-Player bestimmt der die Größe.
+        if view.parent() == self.hwnd { view.bounds(self.page_area()) }
     }
-    fn page_area(&self) -> RECT {
+    /// Platz der Webseite in der Fensterfläche.
+    pub fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
         if self.full_page { return c }
         RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
@@ -743,6 +761,7 @@ impl Browser {
         extensions::close_popup(self);
         self.overlay.hide();
         self.arrange();
+        if self.minimized() { mini::main_left(self) } else if window::is_active(self.hwnd) { mini::main_back(self) }
         self.emit("win", self.win_state());
         self.save_soon();
     }
@@ -754,7 +773,7 @@ impl Browser {
         for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
-        if !active { self.overlay.hide() }
+        if active { mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
         self.emit("focus", json!(active));
     }
     pub fn theme_changed(&mut self) {
@@ -767,6 +786,7 @@ impl Browser {
         self.switch_shield(all["shield"] == true);
         self.settings = all;
         page::settings_changed(self);
+        mini::settings_changed(self);
         self.emit("settings", self.settings.clone());
         ai_bridge::settings_changed(self);
         self.theme_changed();
@@ -860,13 +880,16 @@ impl Browser {
         self.store.save_session(&self.session());
         self.tabs.clear();
         extensions::engine_gone(self);
+        self.mini = Default::default();
         self.ui = None;
         self.overlay = Overlay::default();
         unsafe { _ = DestroyWindow(self.hwnd) };
     }
 
-    pub fn focus_page(&self) {
-        if let Some(v) = self.tab(self.active).and_then(|t| t.view.as_ref()) { v.focus() }
+    pub fn focus_page(&self) { self.focus_tab(self.active) }
+    fn focus_tab(&self, id: u32) {
+        let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) else { return };
+        if v.parent() == self.hwnd { v.focus() } else { self.mini.focus_later() }
     }
     /// Tastatur in die Leiste oder in die Webseite.
     pub fn focus(&self, bar: bool) {

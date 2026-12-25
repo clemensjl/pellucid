@@ -2,7 +2,7 @@ import { add } from '../i18n.js';
 add({
   'tab.new': 'Neuer Tab', 'tab.close': 'Tab schließen', 'tab.mute': 'Ton aus', 'tab.unmute': 'Ton an', 'tab.start': 'Startseite', 'tab.settings': 'Einstellungen',
   'tab.history': 'Verlauf', 'tab.bookmarks': 'Lesezeichen', 'tab.downloads': 'Downloads', 'tab.licenses': 'Lizenzen', 'tab.list': 'Offene Tabs', 'tab.asleep': 'schläft',
-  'tab.reload': 'Neu laden', 'tab.duplicate': 'Duplizieren', 'tab.pin': 'Anheften', 'tab.unpin': 'Nicht mehr anheften', 'tab.others': 'Andere Tabs schließen',
+  'tab.reload': 'Neu laden', 'tab.mini': 'Video im Mini-Player', 'mini.none': 'Kein Video auf dieser Seite', 'mini.here': 'Das Video läuft im Mini-Player.', 'mini.back': 'Hier weiterschauen', 'tab.duplicate': 'Duplizieren', 'tab.pin': 'Anheften', 'tab.unpin': 'Nicht mehr anheften', 'tab.others': 'Andere Tabs schließen',
   'tab.right': 'Tabs rechts davon schließen', 'tab.reopen': 'Tab wieder öffnen',
   'nav.back': 'Zurück', 'nav.forward': 'Vor', 'nav.reload': 'Neu laden', 'nav.stop': 'Laden abbrechen',
   'addr.label': 'Adresse oder Suche', 'addr.empty': 'Suchen oder Adresse eingeben', 'addr.star': 'Lesezeichen setzen', 'addr.starred': 'Lesezeichen bearbeiten',
@@ -32,7 +32,7 @@ add({
 }, {
   'tab.new': 'New tab', 'tab.close': 'Close tab', 'tab.mute': 'Mute tab', 'tab.unmute': 'Unmute tab', 'tab.start': 'Start page', 'tab.settings': 'Settings',
   'tab.history': 'History', 'tab.bookmarks': 'Bookmarks', 'tab.downloads': 'Downloads', 'tab.licenses': 'Licenses', 'tab.list': 'Open tabs', 'tab.asleep': 'asleep',
-  'tab.reload': 'Reload', 'tab.duplicate': 'Duplicate', 'tab.pin': 'Pin', 'tab.unpin': 'Unpin', 'tab.others': 'Close other tabs',
+  'tab.reload': 'Reload', 'tab.mini': 'Video in mini player', 'mini.none': 'No video on this page', 'mini.here': 'The video is playing in the mini player.', 'mini.back': 'Watch here', 'tab.duplicate': 'Duplicate', 'tab.pin': 'Pin', 'tab.unpin': 'Unpin', 'tab.others': 'Close other tabs',
   'tab.right': 'Close tabs to the right', 'tab.reopen': 'Reopen closed tab',
   'nav.back': 'Back', 'nav.forward': 'Forward', 'nav.reload': 'Reload', 'nav.stop': 'Stop loading',
   'addr.label': 'Address or search', 'addr.empty': 'Search or enter address', 'addr.star': 'Add bookmark', 'addr.starred': 'Edit bookmark',

@@ -2,14 +2,14 @@
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{browser::{Browser, search_url}, ui_thread, view::text, wide};
+use crate::{browser::{Browser, search_url}, mini, ui_thread, view::text, wide};
 
 /// Nur was hier steht, bleibt. So taucht auch nichts auf, was Edge später dazuerfindet.
 const KEEP: &[&str] = &[
     "back", "forward", "reload", "saveAs", "print", "inspectElement",
     "undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll",
     "copyLinkLocation", "saveLinkAs", "copyImage", "copyImageLocation", "saveImageAs",
-    "copyVideoFrame", "saveMediaAs", "copyMediaLocation", "saveVideoFrameAs", "loop", "showAllControls", "pictureInPicture",
+    "copyVideoFrame", "saveMediaAs", "copyMediaLocation", "saveVideoFrameAs", "loop", "showAllControls",
     // Vorschläge der Rechtschreibprüfung. Ihr Text kommt erst, wenn das Menü schon offen ist.
     "spellcheck",
     // Einträge von Erweiterungen
@@ -79,6 +79,10 @@ fn build(b: &Browser, tab: u32, args: &ICoreWebView2ContextMenuRequestedEventArg
         }
         if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE && web_address(&source) {
             entry(at, say("Bild in neuem Tab öffnen", "Open image in new tab"), Box::new(move |b| { b.open(&source, Some(tab), true); }))?;
+            at += 1;
+        }
+        if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO {
+            entry(at, say("Im Mini-Player ansehen", "Watch in mini player"), Box::new(move |b| mini::open(b, tab)))?;
             at += 1;
         }
         let words = selected.split_whitespace().collect::<Vec<_>>().join(" ");

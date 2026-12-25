@@ -1,0 +1,98 @@
+/* Liegt durchsichtig über dem Video. In Ruhe bleibt nur die Unterkante: Sie ist die Zeitleiste. */
+:root {
+  --mark: oklch(from var(--site) clamp(.74, l, .88) max(c, .02) h);
+  --dim: rgb(9 12 15 / .58);
+  --ink: #f4f6f8; --ink-2: #d5dae0;
+  /* Abstand der Zeitleiste vom Rand, wenn sie zum Greifen aufsteigt. */
+  --rise: 14px;
+}
+html, body { overflow: hidden }
+/* Dieselbe Rundung, die Windows dem Video darunter gibt. */
+html { clip-path: inset(0 round 8px) }
+body { opacity: 0; transition: opacity var(--mid) var(--out) }
+body.in { opacity: 1 }
+body > * { position: absolute }
+#stage { inset: 0; cursor: default }
+.dragging, .dragging * { cursor: grabbing !important }
+#veil { inset: 0; opacity: 0; transition: opacity var(--mid) var(--out);
+  background: linear-gradient(rgb(9 12 15 / .5), transparent 34%), linear-gradient(transparent 42%, rgb(9 12 15 / .74)), rgb(9 12 15 / .14) }
+#top, #mid, #low { opacity: 0; pointer-events: none; transition: opacity var(--mid) var(--out), transform var(--mid) var(--out) }
+#top { inset: 8px 8px auto; display: flex; justify-content: space-between; transform: translateY(-6px) }
+#mid { inset: 0; display: flex; align-items: center; justify-content: center; gap: 18px }
+#low { inset: auto 14px calc(var(--rise) + 10px); transform: translateY(6px) }
+.on #veil, .on :is(#top, #mid, #low) { opacity: 1; transform: none }
+.on :is(#top, #mid, #low) .b, .on #live, .on #level { pointer-events: auto }
+
+.b { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; color: var(--ink); filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)) }
+.b svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--fast) var(--out) }
+.b:active svg { transform: scale(.86) }
+@media (hover: hover) { .b:hover { background: rgb(255 255 255 / .16) } }
+.b:focus-visible, #live:focus-visible { outline: 2px solid #fff; outline-offset: 1px }
+#less, #more { width: 40px; height: 40px; border-radius: 50% }
+#less svg, #more svg { width: 26px; height: 26px }
+#less text, #more text { font: 700 7px var(--font); fill: currentColor; stroke: none; text-anchor: middle }
+#play { width: 56px; height: 56px; border-radius: 50%; background: var(--dim); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 0 0 1px rgb(255 255 255 / .1); filter: none; transition: transform var(--mid) var(--settle), background var(--fast) }
+@media (hover: hover) { #play:hover { background: rgb(9 12 15 / .76); transform: scale(1.05) } }
+#play:active { transform: scale(.95) }
+#play svg { width: 28px; height: 28px; fill: currentColor; stroke-width: 1 }
+/* Angehalten sieht man auch ohne Maus. */
+.paused #mid { opacity: 1 }
+.paused:not(.on) :is(#less, #more) { opacity: 0 }
+.waiting #play::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--ink); animation: turn .8s linear infinite }
+@keyframes turn { to { transform: rotate(1turn) } }
+
+#info { display: flex; align-items: center; gap: 8px; height: 32px; color: var(--ink); font-size: var(--t-s); text-shadow: 0 1px 2px rgb(0 0 0 / .6) }
+#time { font-variant-numeric: tabular-nums; white-space: nowrap }
+#time small { font-size: inherit; color: var(--ink-2) }
+#live { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; background: var(--dim); font-size: var(--t-xs); font-weight: 600; color: var(--ink-2) }
+#live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .6 }
+#live.now { color: var(--ink) } #live.now::before { background: #ff5a52; opacity: 1 }
+#vol { display: flex; align-items: center; margin-left: auto; margin-right: -6px }
+#level { position: relative; width: 0; height: 32px; opacity: 0; touch-action: none; transition: width var(--mid) var(--out), opacity var(--fast) }
+#vol:is(:hover, :focus-within, .held) #level { width: 68px; opacity: 1 }
+#level::before, #level i { content: ""; position: absolute; left: 4px; right: 8px; top: 14px; height: 4px; border-radius: 2px; background: rgb(255 255 255 / .3) }
+#level i { background: var(--ink); transform-origin: 0 50%; transform: scaleX(var(--v, 1)) }
+#level:focus-visible { outline: 2px solid #fff; border-radius: 6px }
+
+/* Ein Bauteil in zwei Lagen: in Ruhe ein Strich an der Unterkante, beim Überfahren steigt er auf und lässt sich greifen. */
+#line { inset: auto 0 0; height: 24px; touch-action: none; outline: 0; transition: transform var(--mid) var(--out); pointer-events: none }
+.on #line { transform: translateY(calc(var(--rise) * -.5)); pointer-events: auto }
+#rail { position: absolute; inset: auto 0 0; height: 3px; overflow: hidden; background: rgb(255 255 255 / .22); transition: inset var(--mid) var(--out), height var(--fast) var(--out), border-radius var(--mid) }
+.on #rail { inset: auto 14px 10px; height: 4px; border-radius: 4px }
+.on #line:is(:hover, .held, :focus-visible) #rail { height: 6px; bottom: 9px }
+#rail i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0) }
+#buf { background: rgb(255 255 255 / .3); transition: transform var(--slow) linear }
+#done { background: var(--mark) }
+body:not(.on) #done { transition: transform 1s linear }
+#knob { position: absolute; left: 14px; bottom: 5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .5); opacity: 0; transition: opacity var(--fast) }
+.on #line:is(:hover, .held, :focus-visible) #knob { opacity: 1 }
+#line:focus-visible #rail { outline: 2px solid #fff; outline-offset: 3px }
+#tip { position: absolute; left: 0; bottom: 26px; padding: 3px 8px; border-radius: 7px; background: rgb(9 12 15 / .86); color: var(--ink); font-size: var(--t-s); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--fast) }
+#line:is(:hover, .held) #tip { opacity: 1 }
+/* Unter der Zeitblase hat die Zeile darüber Pause. */
+body:has(#line:is(:hover, .held)) #low { opacity: .0 }
+.still :is(#line, #less, #more) { display: none }
+
+.edge { z-index: 5; touch-action: none }
+[data-edge="n"], [data-edge="s"] { left: 14px; right: 14px; height: 6px; cursor: ns-resize } [data-edge="n"] { top: 0 } [data-edge="s"] { bottom: 0 }
+[data-edge="w"], [data-edge="e"] { top: 14px; bottom: 14px; width: 6px; cursor: ew-resize } [data-edge="w"] { left: 0 } [data-edge="e"] { right: 0 }
+[data-edge="nw"], [data-edge="se"], [data-edge="ne"], [data-edge="sw"] { width: 14px; height: 14px }
+[data-edge="nw"] { left: 0; top: 0; cursor: nwse-resize } [data-edge="se"] { right: 0; bottom: 0; cursor: nwse-resize }
+[data-edge="ne"] { right: 0; top: 0; cursor: nesw-resize } [data-edge="sw"] { left: 0; bottom: 0; cursor: nesw-resize }
+
+/* Hat das Fenster die Tastatur, sieht man es am Rand. */
+#ring { inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .75); opacity: 0; pointer-events: none; transition: opacity var(--fast) }
+.keys #ring { opacity: 1 }
+
+/* Klein oder schmal: Die Zeit steht allein, Knöpfe rücken zusammen. */
+@media (max-height: 190px), (max-width: 250px) {
+  #play { width: 44px; height: 44px } #play svg { width: 22px; height: 22px }
+  #less, #more { width: 34px; height: 34px } #less svg, #more svg { width: 22px; height: 22px }
+  #mid { gap: 10px }
+  #top { inset: 4px 4px auto } #info { font-size: var(--t-xs) } #low { bottom: calc(var(--rise) + 4px) }
+}
+@media (max-height: 150px) { #mid { bottom: 18px } #vol:is(:hover, :focus-within, .held) #level { width: 52px } }
+@media (min-width: 620px) and (min-height: 340px) {
+  #play { width: 68px; height: 68px } #play svg { width: 34px; height: 34px } #mid { gap: 28px }
+  #less, #more { width: 48px; height: 48px } #less svg, #more svg { width: 32px; height: 32px }
+}

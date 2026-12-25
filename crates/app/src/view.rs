@@ -95,6 +95,21 @@ impl View {
         }
     }
 
+    pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
+    /// Fläche in den Maßen, die sie jetzt hat, am linken Rand und ab `top`.
+    pub fn place_in(&self, top: i32) -> RECT {
+        let c = window::client(self.host);
+        RECT { left: 0, top, right: c.right, bottom: top + c.bottom }
+    }
+    /// Zieht mitsamt der laufenden Seite in ein anderes Fenster um.
+    pub fn move_to(&self, parent: HWND, on_top: bool) {
+        unsafe {
+            if self.parent() != parent { _ = SetParent(self.host, Some(parent)); }
+            _ = SetWindowPos(self.host, Some(if on_top { HWND_TOP } else { HWND_BOTTOM }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            _ = self.controller.NotifyParentWindowPositionChanged();
+        }
+    }
+
     pub fn show(&self, on: bool) {
         if self.shown.replace(Some(on)) == Some(on) { return }
         unsafe {

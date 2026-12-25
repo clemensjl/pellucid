@@ -10,6 +10,7 @@ mod data;
 mod extensions;
 mod import_bridge;
 mod ipc;
+mod mini;
 mod overlay;
 mod page;
 mod shield_bridge;
