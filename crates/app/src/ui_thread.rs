@@ -8,7 +8,7 @@ use std::{
 };
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
-    UI::WindowsAndMessaging::{PostMessageW, WM_APP},
+    UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer, WM_APP},
 };
 
 use crate::browser::Browser;
@@ -22,6 +22,7 @@ static TARGET: AtomicIsize = AtomicIsize::new(0);
 static REMOTE: Mutex<Vec<Remote>> = Mutex::new(Vec::new());
 thread_local! {
     static QUEUE: RefCell<VecDeque<Local>> = const { RefCell::new(VecDeque::new()) };
+    static TIMERS: RefCell<Vec<(usize, Local)>> = const { RefCell::new(Vec::new()) };
     static BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
 }
 
@@ -50,6 +51,18 @@ pub fn uninstall() {
 pub fn later(job: impl FnOnce(&mut Browser) + 'static) {
     QUEUE.with_borrow_mut(|q| q.push_back(Box::new(job)));
     wake();
+}
+
+/// Vom Fenster-Thread aus, einmal nach dieser Zeit.
+pub fn after(ms: u32, job: impl FnOnce(&mut Browser) + 'static) {
+    let id = unsafe { SetTimer(None, 0, ms, Some(fire)) };
+    TIMERS.with_borrow_mut(|t| t.push((id, Box::new(job))));
+}
+
+unsafe extern "system" fn fire(_: HWND, _: u32, id: usize, _: u32) {
+    unsafe { _ = KillTimer(None, id) };
+    let job = TIMERS.with_borrow_mut(|t| t.iter().position(|(i, _)| *i == id).map(|i| t.swap_remove(i).1));
+    if let Some(job) = job { later(job) }
 }
 
 /// Von jedem Thread aus.
