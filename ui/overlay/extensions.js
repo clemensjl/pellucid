@@ -1,6 +1,6 @@
 // Erweiterungen: Liste hinter dem Puzzleteil, Frage vor dem Hinzufügen, Meldung danach.
 import { icon } from '../bar/icons.js';
-import { rights, problem } from '../extensions-words.js';
+import { rightRows, problem } from '../extensions-words.js';
 import sheet from './extensions.css' with { type: 'css' };
 import { el } from './dom.js';
 document.adoptedStyleSheets.push(sheet);
@@ -70,7 +70,7 @@ function add(root, data, ctx) {
     }, true);
     show(
       el('div', { class: 'x-top' }, face(e.icon, true), el('div', {}, title(t(e.installed ? 'ext.replace' : 'ext.ask', { name: e.name })), el('p', { class: 'o-note', text: t('ext.version', { v: e.version }) }))),
-      el('p', { class: 'x-may', text: t('ext.may') }), el('ul', { class: 'x-rights', tabindex: '0' }, ...rights(e.rights).map((text) => el('li', { text }))),
+      el('p', { class: 'x-may', text: t('ext.may') }), el('ul', { class: 'x-rights', tabindex: '0' }, ...rightRows(e.rights)),
       e.restart && el('p', { class: 'o-note', text: t('ext.restart') }),
       el('div', { class: 'o-row o-end x-act' }, cancel(), yes));
   }

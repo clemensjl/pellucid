@@ -33,6 +33,8 @@ pub struct Extensions {
     staged: Option<Entry>,
     /// Zustimmung da, muss noch ins Profil.
     queue: Vec<Entry>,
+    /// Gerade auf dem Weg ins Profil.
+    loading: Vec<String>,
     /// Was die Oberfläche noch erzählen soll. Überlebt den Neustart der Laufzeit.
     news: Value,
     popup: Option<popup::Popup>,
@@ -53,6 +55,23 @@ impl Extensions {
         Self { engine: !list.is_empty() || !gone.is_empty(), list, gone, checked: saved["checked"].as_u64().unwrap_or(0), ..Default::default() }
     }
     fn find(&mut self, id: &str) -> Option<&mut Entry> { self.list.iter_mut().find(|e| e.id == id) }
+    /// Aus dem Profil heraus. Der Vermerk bleibt, solange noch eine Fassung dorthin unterwegs ist.
+    fn removed(&mut self, id: &str) { if !self.loading.iter().any(|l| l == id) { self.gone.retain(|g| g != id) } }
+    /// Trägt ein, was im Profil angekommen ist, und gibt die abgelöste Fassung zurück. Was der Nutzer inzwischen
+    /// umgestellt hat, gilt. Hat er die Erweiterung entfernt, kommt sie als Fehler zurück.
+    fn settle(&mut self, mut entry: Entry) -> std::result::Result<Option<Entry>, Box<Entry>> {
+        if self.gone.contains(&entry.id) { return Err(Box::new(entry)) }
+        let Some(old) = self.find(&entry.id) else { self.list.push(entry); return Ok(None) };
+        (entry.on, entry.pinned) = (old.on, old.pinned);
+        let same = old.folder == entry.folder;
+        if same {
+            entry.declined = std::mem::take(&mut old.declined);
+            let folder = |w: &Option<Box<Entry>>| w.as_ref().map(|w| w.folder.clone());
+            if folder(&old.waiting) != folder(&entry.waiting) { entry.waiting = old.waiting.take() }
+        }
+        let old = std::mem::replace(old, entry);
+        Ok((!same).then_some(old))
+    }
 }
 
 fn root(b: &Browser) -> PathBuf { b.dir.join("extensions") }
@@ -155,14 +174,17 @@ fn installed(b: &mut Browser, then: impl FnOnce(&mut Browser, Installed) + 'stat
 /// Gleicht das Profil mit unserer Liste ab: Entferntes heraus, Fehlendes hinein, an und aus wie gewählt.
 fn sync(b: &mut Browser) {
     installed(b, |b, all| {
-        for id in std::mem::take(&mut b.extensions.gone) { if let Some((_, _, e)) = all.iter().find(|i| i.0 == id) { remove(e) } }
+        // Vergessen erst, wenn es wirklich heraus ist. Sonst liefe es nach einem Fehlschlag unbemerkt weiter.
+        let x = &mut b.extensions;
+        x.gone.retain(|id| x.loading.contains(id) || all.iter().any(|i| i.0 == *id));
+        for id in &x.gone { if let Some((_, _, e)) = all.iter().find(|i| i.0 == *id) { remove(e, id) } }
         for mut entry in b.extensions.list.clone() {
             match all.iter().find(|i| i.0 == entry.id) {
                 Some((_, on, e)) if entry.bridge == BRIDGE => if *on != entry.on { enable(e, entry.on) },
                 _ => {
                     background(move || {
                         let ok = entry.bridge == BRIDGE || entry.refresh().is_ok();
-                        ui_thread::remote(move |b| if ok { b.extensions.queue.push(entry); flush(b) });
+                        ui_thread::remote(move |b| if ok && b.extensions.find(&entry.id).is_some_and(|e| e.folder == entry.folder) { b.extensions.queue.push(entry); flush(b) });
                     });
                 }
             }
@@ -174,8 +196,12 @@ fn sync(b: &mut Browser) {
 fn enable(e: &ICoreWebView2BrowserExtension, on: bool) {
     unsafe { _ = e.Enable(on, &BrowserExtensionEnableCompletedHandler::create(Box::new(|r| { if let Err(e) = r { eprintln!("Erweiterung: {e}") } Ok(()) }))) };
 }
-fn remove(e: &ICoreWebView2BrowserExtension) {
-    unsafe { _ = e.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(|r| { if let Err(e) = r { eprintln!("Erweiterung: {e}") } Ok(()) }))) };
+fn remove(e: &ICoreWebView2BrowserExtension, id: &str) {
+    let id = id.to_owned();
+    unsafe { _ = e.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(move |r| {
+        match r { Ok(()) => ui_thread::later(move |b| { b.extensions.removed(&id); save(b) }), Err(e) => eprintln!("Erweiterung: {e}") }
+        Ok(())
+    }))) };
 }
 
 /// Löscht Ordner, die niemand mehr braucht. WebView2 hält sie bis zum Neustart offen, darum beim Start.
@@ -198,6 +224,7 @@ fn flush(b: &mut Browser) {
             let Ok(p) = &p else { added(b, entry, None); continue };
             let path = wide(&entry.folder.to_string_lossy());
             let mut waiting = Some(entry.clone());
+            b.extensions.loading.push(entry.id.clone());
             let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |result, e| {
                 if let Err(e) = &result { eprintln!("Erweiterung: {e}") }
                 if let Some(entry) = waiting.take() { ui_thread::later(move |b| added(b, entry, e)) }
@@ -209,25 +236,29 @@ fn flush(b: &mut Browser) {
 }
 
 fn added(b: &mut Browser, entry: Entry, e: Option<ICoreWebView2BrowserExtension>) {
+    if let Some(i) = b.extensions.loading.iter().position(|id| *id == entry.id) { b.extensions.loading.remove(i); }
     let good = e.filter(|e| {
-        let same = text(|p| unsafe { e.Id(p) }) == entry.id;
-        if !same { remove(e) }
-        same
+        let id = text(|p| unsafe { e.Id(p) });
+        if id != entry.id { remove(e, &id) }
+        id == entry.id
     });
-    let old = b.extensions.list.iter().position(|e| e.id == entry.id);
-    let same_version = old.is_some_and(|i| b.extensions.list[i].folder == entry.folder);
+    let known = b.extensions.find(&entry.id).map(|e| e.folder == entry.folder);
+    let (id, name) = (entry.id.clone(), entry.name.clone());
     let Some(e) = good else {
-        if !same_version { b.extensions.news = json!({"kind": "failed", "id": entry.id, "name": entry.name}) }
+        let gone = b.extensions.gone.contains(&id);
+        if known != Some(true) && !gone { b.extensions.news = json!({"kind": "failed", "id": id, "name": name}) }
         return changed(b);
     };
-    if !entry.on { enable(&e, false) }
-    if !same_version { b.extensions.news = json!({"kind": if old.is_some() { "updated" } else { "added" }, "id": entry.id, "name": entry.name}) }
-    match old {
-        Some(i) => {
-            let before = std::mem::replace(&mut b.extensions.list[i], entry);
-            if !same_version { background(move || _ = fs::remove_dir_all(before.folder)) }
+    match b.extensions.settle(entry) {
+        Ok(before) => {
+            if b.extensions.find(&id).is_some_and(|e| !e.on) { enable(&e, false) }
+            if known != Some(true) { b.extensions.news = json!({"kind": if known.is_some() { "updated" } else { "added" }, "id": id, "name": name}) }
+            if let Some(before) = before { background(move || _ = fs::remove_dir_all(before.folder)) }
         }
-        None => b.extensions.list.push(entry),
+        Err(entry) => {
+            remove(&e, &id);
+            background(move || _ = fs::remove_dir_all(entry.folder));
+        }
     }
     changed(b);
 }
@@ -321,6 +352,8 @@ fn check(b: &mut Browser, done: impl FnOnce(&mut Browser, Res<usize>) + Send + '
 
 fn offer(b: &mut Browser, new: Entry) {
     let Some(old) = b.extensions.find(&new.id) else { return background(move || _ = fs::remove_dir_all(new.folder)) };
+    // Eine ältere Fassung brächte behobene Lücken zurück.
+    if !store::later(&new.version, &old.version) { return background(move || _ = fs::remove_dir_all(new.folder)) }
     if new.rights.beyond(&old.rights).none() { return install(b, new) }
     if let Some(before) = old.waiting.replace(Box::new(new)) { background(move || _ = fs::remove_dir_all(before.folder)) }
     changed(b);
@@ -348,7 +381,10 @@ pub fn listen(web: &ICoreWebView2, popup: bool, blank: bool) {
                 let Some(args) = args else { return Ok(()) };
                 args.SetHandled(true)?;
                 let url = text(|p| args.Uri(p));
-                ui_thread::later(move |b| if !from_worker(b, &url) && ["https://", "http://"].iter().any(|s| url.starts_with(s)) {
+                let mut by_user = Default::default();
+                args.IsUserInitiated(&mut by_user)?;
+                let by_user = by_user.as_bool();
+                ui_thread::later(move |b| if is_worker(&url) { from_worker(b, &url, by_user) } else if ["https://", "http://"].iter().any(|s| url.starts_with(s)) {
                     b.open(&url, None, false);
                     close_popup(b);
                 });
@@ -370,14 +406,16 @@ pub fn same_owner(from: &str, to: &str) -> bool { owner(from).is_some_and(|id| o
 
 const WORKER: &str = "https://pellucid.invalid/";
 
-/// Ein Service Worker hat keinen anderen Weg zu uns als einen neuen Tab mit dieser Adresse. Der Schlüssel darin
-/// steht nur in den Dateien der Erweiterung, eine Webseite kennt ihn nicht.
-pub fn from_worker(b: &mut Browser, url: &str) -> bool {
-    let Some((token, what)) = url.strip_prefix(WORKER).and_then(|r| r.split_once('#')) else { return false };
+/// Ein Service Worker hat keinen anderen Weg zu uns als einen neuen Tab mit dieser Adresse. Der Schlüssel darin nennt
+/// die Erweiterung. Geheim ist er nicht immer: Gibt sie alle ihre Dateien frei, kann eine Webseite ihn lesen. Als Herkunft
+/// nennt WebView2 auch bei echten Rufen die Seite, die gerade vorn ist. Sie gelten aber immer als vom Nutzer gewollt.
+/// Eine Webseite braucht dafür einen Klick und könnte dann ohnehin ein Fenster öffnen.
+pub fn from_worker(b: &mut Browser, url: &str, by_user: bool) {
+    if !by_user { return }
+    let Some((token, what)) = url.strip_prefix(WORKER).and_then(|r| r.split_once('#')) else { return };
     let id = b.extensions.list.iter().find(|e| !e.token.is_empty() && e.token == token).map(|e| e.id.clone());
     if id.is_some() { b.extensions.called = Some(Instant::now()) }
     if let (Some(id), Ok(what)) = (id, serde_json::from_str(&unescape(what))) { told(b, &id, &what, false) }
-    true
 }
 pub fn is_worker(url: &str) -> bool { url.starts_with(WORKER) }
 
@@ -443,7 +481,12 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             let (root, lang) = (root(b), lang(b));
             return background(move || {
                 let entry = from_folder(&root, &from, lang);
-                ui_thread::remote(move |b| match entry { Ok(e) => { install(b, e); reply.ok() } Err(e) => reply.send(Err(e.into())) });
+                ui_thread::remote(move |b| match entry {
+                    // Inzwischen entfernt.
+                    Ok(e) if b.extensions.find(&id).is_none() => { background(move || _ = fs::remove_dir_all(e.folder)); reply.send(Err("missing".into())) }
+                    Ok(e) => { install(b, e); reply.ok() }
+                    Err(e) => reply.send(Err(e.into())),
+                });
             });
         }
         "ext.install" => match b.extensions.staged.take_if(|e| e.id == id) {
@@ -468,6 +511,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             let e = &mut b.extensions;
             let Some(i) = e.list.iter().position(|e| e.id == id) else { return reply.send(Err("missing".into())) };
             let old = e.list.remove(i);
+            e.queue.retain(|q| q.id != id);
             // Gemerkt, falls das Entfernen erst nach einem Neustart gelingt.
             e.gone.push(id.clone());
             for tab in b.tabs.iter().filter(|t| owner(&t.url).is_some_and(|o| o == id)).map(|t| t.id).collect::<Vec<_>>() { b.close(tab) }
@@ -527,5 +571,31 @@ mod tests {
         assert_eq!(owner("chrome-extension://invalid/"), None);
         assert_eq!(owner(&format!("https://{id}/")), None);
         assert_eq!(unescape("%7B%22a%22%3A%22%C3%BC%25%22%7D%"), "{\"a\":\"ü%\"}%");
+    }
+
+    #[test]
+    fn a_choice_made_while_loading_stays() {
+        let entry = |id: &str, folder: &str| Entry { id: id.into(), folder: folder.into(), on: true, pinned: true, ..Default::default() };
+        // Ausgeschaltet und aus der Leiste genommen, während die neue Fassung lädt.
+        let mut x = Extensions { list: vec![Entry { on: false, pinned: false, ..entry("a", "alt") }], ..Default::default() };
+        let old = x.settle(entry("a", "neu")).unwrap();
+        assert!(old.is_some_and(|o| o.folder == Path::new("alt")));
+        assert!(!x.list[0].on && !x.list[0].pinned && x.list[0].folder == Path::new("neu"));
+        // Nur neu geladen: Was inzwischen wartet oder abgelehnt ist, bleibt.
+        x.list[0].declined = "2".into();
+        x.list[0].waiting = Some(Box::new(entry("a", "wartet")));
+        assert!(x.settle(entry("a", "neu")).unwrap().is_none());
+        assert!(x.list[0].waiting.is_some() && x.list[0].declined == "2");
+        // Entfernt, während sie lädt. Dass die alte Fassung heraus ist, darf den Vermerk nicht löschen.
+        x.list.clear();
+        x.gone.push("a".into());
+        x.loading.push("a".into());
+        x.removed("a");
+        assert_eq!(x.settle(entry("a", "neu")).unwrap_err().id, "a");
+        assert!(x.list.is_empty());
+        x.loading.clear();
+        x.removed("a");
+        assert!(x.gone.is_empty());
+        assert!(x.settle(entry("b", "b")).unwrap().is_none() && x.list.len() == 1);
     }
 }

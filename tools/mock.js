@@ -29,7 +29,7 @@
     extension('a', 'NordPass® Password Manager & Digital Vault', '#00bdb2', q.get('ext') === 'wait' ? { waiting: { version: '8.0.0', more: { all: false, sites: [], can: ['nativeMessaging', 'history'], technical: [] } } } : {}),
     extension('b', 'uBlock Origin Lite', '#800', { version: '2026.12.20.1', rights: { all: true, sites: [], can: ['declarativeNetRequest'], technical: ['scripting'] } }),
     extension('c', 'Dark Reader', '#223', { on: false }),
-    extension('d', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#a60', { icon: '', source: 'folder', origin: 'C:\\Users\\jemand\\Documents\\Projekte\\sehr-langer-ordnername\\meine-erweiterung', pinned: false, action: false, options: false, rights: { all: false, sites: ['orf.at', 'derstandard.at', 'willhaben.at', 'github.com', 'jele.at'], can: ['seltsamesRecht'], technical: [] } }),
+    extension('d', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#a60', { icon: '', source: 'folder', origin: 'C:\\Users\\jemand\\Documents\\Projekte\\sehr-langer-ordnername\\meine-erweiterung', pinned: false, action: false, options: false, rights: { all: false, files: true, sites: ['*.orf.at', 'derstandard.at', 'willhaben.at', 'github.com', 'jele.at', '*.donaudampfschifffahrtselektrizitaetenhauptbetriebswerk.example'], can: ['seltsamesRecht', 'favicon'], technical: [] } }),
   ] : [] };
   const ext = (id, change) => { const e = s.extensions.list.find((e) => e.id === id); if (e) Object.assign(e, change); emit('ext', structuredClone(s.extensions)); };
   const later = (value, ms) => new Promise((r) => setTimeout(r, ms, value));

@@ -543,7 +543,8 @@ impl Browser {
                 args.IsUserInitiated(&mut by_user)?;
                 let url = text(|p| args.Uri(p));
                 if extensions::is_worker(&url) {
-                    ui_thread::later(move |b| _ = extensions::from_worker(b, &url));
+                    let by_user = by_user.as_bool();
+                    ui_thread::later(move |b| extensions::from_worker(b, &url, by_user));
                     return Ok(());
                 }
                 if !by_user.as_bool() {

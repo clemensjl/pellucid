@@ -3,12 +3,12 @@ import settings from './settings.css' with { type: 'css' };
 import sheet from './extensions.css' with { type: 'css' };
 import { h, icon, busy, toast, flush, ask, toggle, style } from './kit.js';
 import { state as line } from './rows.js';
-import { rights, problem } from '../extensions-words.js';
+import { rightRows, problem } from '../extensions-words.js';
 style(settings);
 style(sheet);
 
 const STORE = 'https://chromewebstore.google.com/';
-const list = (r) => h('ul.pg-ext-rights', {}, rights(r).map((text) => h('li', {}, text)));
+const list = (r) => h('ul.pg-ext-rights', {}, rightRows(r));
 const group = (name, ...rows) => h('section.pg-group', {}, h('h2', {}, name), h('div', {}, rows));
 const face = (e) => h('span.pg-ext-face', { 'aria-hidden': 'true' }, e.icon ? h('img', { src: e.icon, alt: '' }) : icon('puzzle'));
 

@@ -16,14 +16,14 @@ add({
   'ext.on': '{name} eingeschaltet', 'ext.rights': 'Was sie darf', 'ext.remove': 'Entfernen', 'ext.remove_ask': '{name} entfernen?', 'ext.remove_text': 'Ihre Einstellungen und Daten auf diesem PC werden gelöscht.', 'ext.keep': 'Behalten', 'ext.removed': '{name} ist entfernt.',
   'ext.reload': 'Neu laden', 'ext.reloaded': '{name} ist neu geladen.', 'ext.from_folder': 'Aus {path}',
   'ext.updates': 'Updates', 'ext.updates_text': '{brand} sucht einmal am Tag von selbst. Will eine neue Version mehr dürfen, fragt es dich vorher.', 'ext.check': 'Jetzt suchen', 'ext.check_run': 'Sucht …', 'ext.check_none': 'Alles ist aktuell.', 'ext.check_some': 'Neue Versionen gefunden: {n}',
-  'ext.develop': 'Entwickeln', 'ext.develop_title': 'Eigene Erweiterung laden', 'ext.develop_text': 'Wähl den Ordner, in dem ihre manifest.json liegt. {brand} arbeitet mit einer Kopie, „Neu laden“ holt deine Änderungen.', 'ext.develop_go': 'Ordner wählen',
-  'ext.limits': 'Gut zu wissen', 'ext.limits_text': 'Erweiterungen sind für Chrome gemacht. In {brand} fehlen ihnen Seitenleisten, eigene Tastenkürzel und Zahlen am Symbol. Wer eine Erweiterung mit Zugriff auf alle Websites hinzufügt, vertraut ihr auch seine Passwörter an.',
+  'ext.develop': 'Entwickeln', 'ext.develop_title': 'Eigene Erweiterung laden', 'ext.develop_text': 'Wähl den Ordner, in dem ihre manifest.json liegt. {brand} arbeitet mit einer Kopie, „Neu laden“ holt deine Änderungen samt neuer Rechte, ohne noch einmal zu fragen. Eigene Erweiterungen mit Zugriff auf alle Websites können auch Dateien auf deinem PC lesen. Lade nur, was du selbst geschrieben hast oder kennst.', 'ext.develop_go': 'Ordner wählen',
+  'ext.limits': 'Gut zu wissen', 'ext.limits_text': 'Erweiterungen sind für Chrome gemacht. In {brand} fehlen ihnen Seitenleisten, Bildschirmfotos, eigene Tastenkürzel und Zahlen am Symbol. Wer eine Erweiterung mit Zugriff auf alle Websites hinzufügt, vertraut ihr auch seine Passwörter an.',
   'ext.err.net': 'Der Store ist gerade nicht erreichbar. Prüf deine Internetverbindung.', 'ext.err.missing': 'Diese Erweiterung gibt es im Store nicht oder sie passt nicht zu {brand}.', 'ext.err.size': 'Die Erweiterung ist zu groß.',
   'ext.err.format': 'Das Paket ist beschädigt. Versuch es später noch einmal.', 'ext.err.identity': 'Das Paket gehört nicht zu dieser Erweiterung. Es wurde nichts installiert.', 'ext.err.signature': 'Die Unterschrift des Pakets stimmt nicht. Es wurde nichts installiert.',
   'ext.err.path': 'Das Paket enthält unerlaubte Dateinamen. Es wurde nichts installiert.', 'ext.err.disk': 'Die Dateien ließen sich nicht speichern. Ist noch Platz auf der Festplatte?', 'ext.err.manifest': 'Die Beschreibung der Erweiterung ist unvollständig oder fehlerhaft.',
   'ext.err.old': 'Diese Erweiterung ist zu alt. Sie nutzt eine Technik, die auch Chrome nicht mehr unterstützt.', 'ext.err.kind': 'Das ist ein Design oder eine App. {brand} kann nur Erweiterungen hinzufügen.',
   'ext.err.nomanifest': 'In diesem Ordner liegt keine manifest.json.', 'ext.err.downloads': 'Für die erste Erweiterung startet {brand} kurz neu. Warte, bis deine Downloads fertig sind.', 'ext.err.other': 'Das hat nicht geklappt. Versuch es noch einmal.',
-  'right.all': 'Auf allen Websites alles lesen und ändern, was du siehst und eintippst, auch Passwörter', 'right.sites': 'Auf {list} alles lesen und ändern, was du siehst und eintippst', 'right.sites_more': '{list} und {n} weiteren Websites', 'right.file': 'Dateien auf deinem PC lesen, die du im Browser öffnest',
+  'right.all': 'Auf allen Websites alles lesen und ändern, was du siehst und eintippst, auch Passwörter', 'right.sites': 'Auf {list} alles lesen und ändern, was du siehst und eintippst', 'right.sites_more': '{list} und {n} weiteren Websites', 'right.sites_all': 'Alle {n} Websites zeigen', 'right.under': 'allen Seiten von {host}', 'right.under_row': '{host} und alles darunter', 'right.icons': 'Die Symbole besuchter Websites lesen, daran sieht sie, wo du warst', 'right.storage': 'Angeschlossene Laufwerke erkennen und auswerfen', 'right.speech': 'Mitlesen, was vorgelesen wird', 'right.wallpaper': 'Dein Hintergrundbild ändern', 'right.file': 'Dateien und Ordner auf deinem PC lesen, auch ohne dass du sie öffnest',
   'right.tabs': 'Sehen, welche Seiten du offen hast und besuchst', 'right.history': 'Deinen Verlauf lesen und ändern', 'right.bookmarks': 'Lesezeichen lesen und ändern', 'right.cookies': 'Cookies lesen und ändern, mit denen du auf Websites angemeldet bist',
   'right.requests': 'Mitlesen, was Websites im Hintergrund laden', 'right.block': 'Inhalte auf Websites blockieren', 'right.native': 'Mit Programmen auf deinem PC sprechen', 'right.paste': 'Deine Zwischenablage lesen', 'right.copy': 'Etwas in deine Zwischenablage legen',
   'right.downloads': 'Dateien herunterladen und deine Downloads sehen', 'right.notifications': 'Dir Mitteilungen zeigen', 'right.location': 'Deinen Standort wissen', 'right.identity': 'Dich bei einem Konto anmelden', 'right.management': 'Deine anderen Erweiterungen sehen und ausschalten',
@@ -44,14 +44,14 @@ add({
   'ext.on': '{name} turned on', 'ext.rights': 'What it can do', 'ext.remove': 'Remove', 'ext.remove_ask': 'Remove {name}?', 'ext.remove_text': 'Its settings and data on this PC will be deleted.', 'ext.keep': 'Keep', 'ext.removed': '{name} has been removed.',
   'ext.reload': 'Reload', 'ext.reloaded': '{name} has been reloaded.', 'ext.from_folder': 'From {path}',
   'ext.updates': 'Updates', 'ext.updates_text': '{brand} checks once a day. If a new version wants to do more, it asks you first.', 'ext.check': 'Check now', 'ext.check_run': 'Checking …', 'ext.check_none': 'Everything is up to date.', 'ext.check_some': 'New versions found: {n}',
-  'ext.develop': 'Develop', 'ext.develop_title': 'Load your own extension', 'ext.develop_text': 'Choose the folder that contains its manifest.json. {brand} works with a copy; “Reload” picks up your changes.', 'ext.develop_go': 'Choose folder',
-  'ext.limits': 'Good to know', 'ext.limits_text': 'Extensions are made for Chrome. In {brand} they have no side panels, no keyboard shortcuts of their own and no numbers on their icon. If you add an extension with access to all websites, you also trust it with your passwords.',
+  'ext.develop': 'Develop', 'ext.develop_title': 'Load your own extension', 'ext.develop_text': 'Choose the folder that contains its manifest.json. {brand} works with a copy; “Reload” picks up your changes including new permissions, without asking again. Your own extensions with access to all websites can also read files on your PC. Only load what you wrote yourself or trust.', 'ext.develop_go': 'Choose folder',
+  'ext.limits': 'Good to know', 'ext.limits_text': 'Extensions are made for Chrome. In {brand} they have no side panels, no screenshots, no keyboard shortcuts of their own and no numbers on their icon. If you add an extension with access to all websites, you also trust it with your passwords.',
   'ext.err.net': 'The store cannot be reached right now. Check your internet connection.', 'ext.err.missing': 'The store does not have this extension, or it does not work with {brand}.', 'ext.err.size': 'The extension is too large.',
   'ext.err.format': 'The package is damaged. Try again later.', 'ext.err.identity': 'The package does not belong to this extension. Nothing was installed.', 'ext.err.signature': 'The signature of the package is wrong. Nothing was installed.',
   'ext.err.path': 'The package contains file names that are not allowed. Nothing was installed.', 'ext.err.disk': 'The files could not be saved. Is there space left on the disk?', 'ext.err.manifest': 'The description of the extension is incomplete or broken.',
   'ext.err.old': 'This extension is too old. It uses technology that Chrome no longer supports either.', 'ext.err.kind': 'This is a theme or an app. {brand} can only add extensions.',
   'ext.err.nomanifest': 'There is no manifest.json in this folder.', 'ext.err.downloads': '{brand} restarts briefly for the first extension. Wait until your downloads are finished.', 'ext.err.other': 'That did not work. Try again.',
-  'right.all': 'Read and change everything you see and type on all websites, including passwords', 'right.sites': 'Read and change everything you see and type on {list}', 'right.sites_more': '{list} and {n} more websites', 'right.file': 'Read files on your PC that you open in the browser',
+  'right.all': 'Read and change everything you see and type on all websites, including passwords', 'right.sites': 'Read and change everything you see and type on {list}', 'right.sites_more': '{list} and {n} more websites', 'right.sites_all': 'Show all {n} websites', 'right.under': 'all pages of {host}', 'right.under_row': '{host} and everything below it', 'right.icons': 'Read the icons of websites you visit, which shows where you have been', 'right.storage': 'Detect and eject connected drives', 'right.speech': 'Read what is spoken aloud', 'right.wallpaper': 'Change your wallpaper', 'right.file': 'Read files and folders on your PC, even if you do not open them',
   'right.tabs': 'See which pages you have open and visit', 'right.history': 'Read and change your history', 'right.bookmarks': 'Read and change bookmarks', 'right.cookies': 'Read and change the cookies that keep you signed in to websites',
   'right.requests': 'See what websites load in the background', 'right.block': 'Block content on websites', 'right.native': 'Talk to programs on your PC', 'right.paste': 'Read your clipboard', 'right.copy': 'Put something on your clipboard',
   'right.downloads': 'Download files and see your downloads', 'right.notifications': 'Show you notifications', 'right.location': 'Know your location', 'right.identity': 'Sign you in to an account', 'right.management': 'See your other extensions and turn them off',
@@ -61,27 +61,33 @@ add({
 
 const RIGHTS = {
   tabs: 'tabs', webNavigation: 'tabs', sessions: 'tabs', tabGroups: 'tabs', processes: 'tabs', history: 'history', topSites: 'history', bookmarks: 'bookmarks', readingList: 'bookmarks', cookies: 'cookies',
-  webRequest: 'requests', declarativeNetRequest: 'block', nativeMessaging: 'native', clipboardRead: 'paste', clipboardWrite: 'copy', downloads: 'downloads', 'downloads.open': 'downloads', 'downloads.ui': 'downloads',
+  webRequest: 'requests', declarativeNetRequestFeedback: 'requests', favicon: 'icons', 'system.storage': 'storage', ttsEngine: 'speech', wallpaper: 'wallpaper', declarativeNetRequest: 'block', nativeMessaging: 'native', clipboardRead: 'paste', clipboardWrite: 'copy', downloads: 'downloads', 'downloads.open': 'downloads', 'downloads.ui': 'downloads',
   notifications: 'notifications', geolocation: 'location', identity: 'identity', 'identity.email': 'identity', management: 'management', privacy: 'privacy', proxy: 'proxy', browsingData: 'clear', contentSettings: 'content',
   debugger: 'debugger', pageCapture: 'capture', tabCapture: 'capture', desktopCapture: 'capture', userScripts: 'scripts',
 };
 const FIRST = ['debugger', 'cookies', 'native', 'proxy', 'capture', 'tabs', 'history'];
 
-/** Rechte als Sätze, das Schwerwiegendste zuerst. */
-export function rights({ all, sites = [], can = [] }) {
+/** Rechte als Sätze, das Schwerwiegendste zuerst. Eine lange Liste von Websites hängt als `more` am Satz. */
+function rights({ all, files, sites = [], can = [] }) {
   const lines = [];
   if (all) lines.push(t('right.all'));
-  const web = sites.filter((s) => s !== 'file://');
-  if (!all && web.length) {
+  if (!all && sites.length) {
+    const name = (s, key) => s.startsWith('*.') ? t(key, { host: s.slice(2) }) : s, web = sites.map((s) => name(s, 'right.under'));
     const list = new Intl.ListFormat(language(), { type: 'conjunction' });
-    lines.push(t('right.sites', { list: web.length > 4 ? t('right.sites_more', { list: web.slice(0, 3).join(', '), n: web.length - 3 }) : list.format(web) }));
+    const text = t('right.sites', { list: web.length > 4 ? t('right.sites_more', { list: web.slice(0, 3).join(', '), n: web.length - 3 }) : list.format(web) });
+    lines.push(web.length > 4 ? { text, more: sites.map((s) => name(s, 'right.under_row')) } : text);
   }
-  if (!all && sites.includes('file://')) lines.push(t('right.file'));
+  if (files) lines.push(t('right.file'));
   const keys = [...new Set(can.map((c) => RIGHTS[c] ?? `:${c}`))];
   const rank = (k) => { const i = FIRST.indexOf(k); return i < 0 ? FIRST.length + k.startsWith(':') : i; };
   for (const k of keys.sort((a, b) => rank(a) - rank(b))) lines.push(k[0] === ':' ? t('right.other', { name: k.slice(1) }) : t(`right.${k}`));
   return lines.length ? lines : [t('right.none')];
 }
+/** Dieselben Sätze als Listenpunkte, für Seite und Overlay. */
+export const rightRows = (r) => rights(r).map((line) => {
+  const make = (tag, ...inside) => { const e = document.createElement(tag); e.append(...inside); return e; };
+  return line.more ? make('li', line.text, make('details', make('summary', t('right.sites_all', { n: line.more.length })), make('ul', ...line.more.map((s) => make('li', s))))) : make('li', line);
+});
 /** Fehlerkennung aus der App als Satz. */
 export function problem(e, brand) {
   const key = `ext.err.${e?.message}`, text = t(key, { brand });

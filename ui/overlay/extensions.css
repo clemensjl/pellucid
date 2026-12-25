@@ -24,6 +24,9 @@
 .x-may { margin: 16px 0 0; font-size: var(--t-s); font-weight: 600 }
 .x-rights { margin: 4px 0 0; padding: 0 0 0 17px; max-height: 270px; overflow: auto; scrollbar-width: thin; font-size: var(--t-s); line-height: 1.45; border-radius: 4px }
 .x-rights li { padding: 3px 0; overflow-wrap: anywhere }
+.x-rights summary { width: fit-content; padding: 4px 0; color: var(--ink-2); cursor: default }
+.x-rights details ul { margin: 0; padding-left: 16px }
+@media (hover: hover) { .x-rights summary:hover { color: var(--ink) } }
 .x-rights li::marker { color: var(--ink-3) }
 .x-rights + .o-note { margin-top: 10px }
 .x-act { margin-top: 18px }
