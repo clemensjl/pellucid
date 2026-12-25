@@ -35,7 +35,7 @@
       { id: 'ollama', name: 'Ollama', needs: 'none', state: 'offline', detail: '' }, { id: 'lmstudio', name: 'LM Studio', needs: 'none', state: 'missing', detail: '' }, { id: 'compatible', name: 'Eigener Server', needs: 'key', state: 'no_key', detail: '' }],
     'ai.models': () => [{ id: 'claude-opus-5-6', name: 'Claude Opus 5.6' }, { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' }], 'ai.test': () => ({ ok: true }),
     'ai.send': (a) => {
-      const c = a.chat; let n = 0;
+      const c = a.chat; let n = 0; s.chat = c;
       emit('ai.step', { chat: c, id: 's1', label: 'Liest „Glas – Wikipedia“', state: 'running' });
       setTimeout(() => emit('ai.step', { chat: c, id: 's1', label: 'Liest „Glas – Wikipedia“', state: 'done' }), 500);
       const answer = 'Glas ist ein **amorpher Feststoff**. [[tab:2|Glas ist ein Sammelbegriff für eine Gruppe amorpher Feststoffe]]\n\n- Quarzsand bildet das Netzwerk\n- Soda senkt den Schmelzpunkt\n';
@@ -43,9 +43,9 @@
       const step = () => { if (n < words.length) { emit('ai.text', { chat: c, text: words[n++] }); setTimeout(step, 25); } else if (a.act) { emit('ai.ask', { chat: c, request: 'r1', kind: 'action', host: 'shop.example', action: 'click', element: 'Jetzt kaufen', text: '' }); } else emit('ai.done', { chat: c }); };
       setTimeout(step, 700);
     },
-    'ai.answer': () => { setTimeout(() => emit('ai.done', { chat: 'main' }), 400); },
+    'ai.answer': () => { setTimeout(() => emit('ai.done', { chat: s.chat }), 400); },
   };
-  window.mock = { emit, state: s, calls: [] };
+  window.mock = { emit, state: s, calls: [], handlers };
   window.chrome ??= {};
   window.chrome.webview = {
     addEventListener: (_, f) => listeners.push(f),

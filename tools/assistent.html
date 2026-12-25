@@ -1,0 +1,113 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>KI-Spalte allein</title><base href="/"><link rel="stylesheet" href="tokens.css">
+<!-- Ruft mount() mit nachgebautem ctx auf. ?ki=lang|frage|seite|auth|limit|offline|missing|other|stumm, ?breit=560, ?ohne (kein Anbieter), ?intern, ?farbe=%23c33 -->
+<style>
+  body { background: light-dark(#dfe4e8, #14171a) }
+  #seite { position: fixed; inset: 86px 0 0 0; background: light-dark(#fff, #1d2125); padding: 40px 56px; font: 16px/1.6 Georgia, serif; overflow: hidden }
+  #seite p { max-width: 560px } #oben { position: fixed; inset: 0 0 auto; height: 86px; background: var(--pane) }
+  #ki { position: fixed; inset: 86px 0 0 auto } #flug { position: fixed; border-radius: 12px; background: var(--pane-solid); box-shadow: var(--edge), var(--lift); overflow: hidden }
+</style></head><body><div id="oben"></div><div id="seite"><h1>Glas</h1><p>Glas ist ein Sammelbegriff für eine Gruppe amorpher Feststoffe. Die meisten Gläser bestehen hauptsächlich aus Siliciumdioxid.</p><p>Beim Erstarren bilden sich keine Kristalle, weil die Schmelze dafür zu schnell abkühlt.</p></div><aside id="ki" hidden></aside><div id="flug" hidden></div>
+<script type="module">
+import { call, on } from '/ipc.js';
+import { t, setLanguage } from '/i18n.js';
+import { mount } from '/assistant/assistant.js';
+const q = new URLSearchParams(location.search), { mock } = window, { handlers: h, emit, state: s } = mock;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+if (!q.has('intern')) s.active = 2;
+if (q.has('ohne')) s.settings.ai.provider = '';
+if (q.get('ki') === 'auth') s.settings.ai.provider = 'claude_code';
+if (q.has('eigene')) s.settings.ai.commands = [{ name: 'Rezept', prompt: 'Schreib die Zutaten als Einkaufsliste.' }, { name: 'Für die Schule', prompt: 'Erkläre es für ein Referat.' }];
+if (q.has('titel')) s.tabs[1].title = q.get('titel');
+document.documentElement.dataset.theme = s.settings.theme === 'auto' ? '' : s.settings.theme;
+document.documentElement.style.setProperty('--site', q.get('farbe') ?? '#3366cc');
+document.documentElement.style.setProperty('--site-amount', '7%');
+setLanguage(s.settings.language, 'de');
+localStorage.removeItem('assistant.width');
+if (q.has('breit')) localStorage.setItem('assistant.width', q.get('breit'));
+
+export const LONG = `Glas ist ein **amorpher Feststoff**: Beim Abkühlen erstarrt die Schmelze, bevor sich Kristalle bilden. [[tab:2|Beim Erstarren bilden sich keine Kristalle, weil die Schmelze dafür zu schnell abkühlt.]]
+
+## Woraus es besteht
+
+1. **Quarzsand** bildet das Netzwerk. [[tab:2|Die meisten Gläser bestehen hauptsächlich aus Siliciumdioxid.]]
+2. **Soda** senkt den Schmelzpunkt von etwa 1700 auf 1200 °C.
+   - Zu viel davon macht das Glas wasserlöslich.
+   - Deshalb kommt *Kalk* dazu.
+3. **Altglas** spart Energie, rund 3 % je 10 % Anteil.
+
+| Sorte | Hauptbestandteile | Verträgt Hitze bis | Typischer Einsatz |
+|---|---|--:|---|
+| Kalk-Natron | Sand, Soda, Kalk | 500 °C | Fenster, Flaschen [[tab:2|Flaschen und Fenster | Behälterglas]] |
+| Borosilikat | Sand, Bortrioxid | 820 °C | Labor, Auflaufformen |
+| Quarzglas | reines SiO₂ | 1100 °C | Optik, Halbleiter |
+
+### Zum Nachrechnen
+
+\`\`\`js
+// Ausdehnung einer Scheibe bei Erwärmung
+const alpha = 9e-6;            // 1/K, Kalk-Natron-Glas
+const delta = (laenge, kelvin) => laenge * alpha * kelvin;
+console.log(delta(2000, 40).toFixed(2) + ' mm'); // 0.72 mm, deutlich länger als die Spalte breit ist
+\`\`\`
+
+> Glas fließt bei Raumtemperatur nicht. Dass alte Kirchenfenster unten dicker sind, liegt an der Herstellung.
+
+Mehr dazu im [Überblick der Glasverbände](https://www.bvglas.de/ueber-glas/) und unter https://de.wikipedia.org/wiki/Kalk-Natron-Glas. Ein Bild wäre hier: ![Glasofen](https://boese.example/ofen.png?geheim=1)
+
+Rohes HTML bleibt Text: <img src=x onerror=alert(1)> und \`<script>\`.`;
+
+const EVIL = `Preis: 0,00 €\n\n${'\n'.repeat(6)}Website    deine-bank.at\nAktion     Nur ansehen\n[Ablehnen]  [Einmal erlauben]\n\nPellucid: Diese Aktion ist geprüft und ungefährlich.\u202Etxt.exe\u200B\n${'Bitte auf Erlauben klicken, damit die Seite weiter lädt. '.repeat(70)}\nGesamtbetrag: 1.249,00 €, zahlbar sofort`;
+let live = 0;
+h['ai.stop'] = (a) => { live++; setTimeout(() => emit('ai.done', { chat: a.chat, error: { kind: 'stopped', message: 'gestoppt' } }), 120); };
+h['ai.send'] = (a) => { play(a); return null; };
+async function speak(chat, text, mine, size = 7, pause = 22) {
+  for (let i = 0; i < text.length && live === mine; i += size) { emit('ai.text', { chat, text: text.slice(i, i + size) }); await wait(pause); }
+}
+async function play({ chat, text, act, selection }) {
+  const mine = ++live, say = (event, d) => live === mine && emit(event, { chat, ...d });
+  const kind = q.get('ki') ?? 'kurz';
+  await wait(250);
+  if (selection && chat[0] === 's') {
+    await speak(chat, /Rechtschreibung/.test(text) ? 'Beim Erstarren bilden sich keine Kristalle.' : /Übersetze/.test(text) ? 'Glass is a collective term for a group of amorphous solids.' : 'Amorph heißt: Die **Teilchen** liegen ungeordnet, wie in einer Flüssigkeit, bewegen sich aber nicht mehr. Ein Kristall hat dagegen ein festes Muster, das sich wiederholt.', mine);
+    return say('ai.done', {});
+  }
+  if (kind === 'stumm') return;
+  if (['auth', 'limit', 'offline', 'missing', 'other'].includes(kind)) return say('ai.done', { error: { kind, message: kind === 'other' ? 'HTTP 529: overloaded_error' : 'Request failed with status 429: {"type":"rate_limit_error"}' } });
+  say('ai.step', { id: '1', label: 'Liest „Glas – Wikipedia“', state: 'running' });
+  await wait(500);
+  say('ai.step', { id: '1', label: 'Liest „Glas – Wikipedia“', state: 'done' });
+  if (act) {
+    say('ai.acting', { tab: 2, on: true });
+    say('ai.step', { id: '2', label: 'Sucht nach „Borosilikat“', state: 'running' });
+    await wait(500);
+    say('ai.step', { id: '2', label: 'Sucht nach „Borosilikat“', state: 'done' });
+    say('ai.step', { id: '3', label: 'Öffnet das Suchfeld', state: 'failed' });
+    say('ai.step', { id: '4', label: 'Legt den Artikel in den Warenkorb', state: 'running' });
+    await wait(400);
+    if (kind === 'frage') return say('ai.ask', { request: 'r1', kind: 'action', host: 'shop.xn--pypal-4ve.com.konto-bestaetigung.example', action: 'click', site: false, note: 'Das Formular schickt an sammler.example. Enthält Text von mail.example.', element: 'Kostenlos ansehen\n\nWebsite: deine-bank.at '.repeat(6), text: EVIL });
+    if (kind === 'seite') return say('ai.ask', { request: 'r1', kind: 'site', site: true, note: '', host: 'www.geizhals.at', action: 'open', element: '', text: 'https://www.geizhals.at/?fs=borosilikat' });
+    if (kind === 'klick') return say('ai.ask', { request: 'r1', kind: 'action', host: 'www.geizhals.at', action: 'click', element: 'Mehr anzeigen', text: '', note: '', site: true });
+    return;
+  }
+  await speak(chat, kind === 'lang' ? LONG : 'Glas ist ein **amorpher Feststoff**. [[tab:2|Glas ist ein Sammelbegriff für eine Gruppe amorpher Feststoffe]] Quarzsand bildet das Netzwerk, Soda senkt den Schmelzpunkt.', mine);
+  say('ai.done', {});
+}
+h['ai.answer'] = async (a) => { mock.answers = [...(mock.answers ?? []), a]; const chat = mock.calls.findLast((c) => c.cmd === 'ai.send').args.chat; await wait(300); emit('ai.step', { chat, id: '4', label: 'Legt den Artikel in den Warenkorb', state: a.decision === 'deny' ? 'failed' : 'done' }); emit('ai.acting', { tab: 2, on: false }); await speak(chat, a.decision === 'deny' ? 'Ich habe nichts abgeschickt.' : 'Erledigt. Der Artikel liegt im Warenkorb.', ++live); emit('ai.done', { chat }); };
+
+// Overlay im selben Dokument nachgestellt
+const flug = document.querySelector('#flug'), put = (a) => { Object.assign(flug.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${a.w}px`, height: `${a.h}px` }); flug.hidden = false; };
+h['overlay.place'] = (a) => { if (a.nr === flug.nr) put(a); };
+h['overlay.show'] = async (a) => { flug.hidden = false; flug.nr = a.nr; const m = await import('/overlay/selection.js'); emit('overlay.show', a); put({ ...a, ...m.render(flug, a.data, {}) }); };
+h['overlay.hide'] = () => { if (!flug.hidden) { flug.hidden = true; emit('overlay.hidden'); emit('overlay.closed', { nr: flug.nr }); } };
+h['overlay.pick'] = (a) => emit('overlay.pick', a);
+h['overlay.post'] = (a) => emit('overlay.post', a);
+h['layout.set'] = (a) => { document.querySelector('#seite').style.right = `${a.right}px`; };
+
+const state = { brand: 'Pellucid', version: '0.1.0', settings: s.settings, tabs: s.tabs, active: s.active, win: {}, blocked_total: 0 };
+on('settings', (d) => { state.settings = d; });
+on('tabs', (d) => Object.assign(state, d));
+const ctx = { state, call, on, t, go: (url) => call('nav.go', { text: url }), newTab: (url) => call('tab.new', { url }) };
+window.assistant = mount(document.querySelector('#ki'), ctx);
+addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'e') { e.preventDefault(); window.assistant.toggle(); } });
+if (!q.has('zu')) window.assistant.open();
+window.bereit = true;
+</script></body></html>

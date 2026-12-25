@@ -642,6 +642,8 @@ impl Browser {
                 self.navigate_command(self.active, cmd);
             } else {
                 // Alles Übrige (Suchen, Lesezeichen, Verlauf, Downloads, Assistent) regelt die Oberfläche.
+                // Für ihre Eingabefelder braucht sie die Tastatur, die sonst bei der Webseite bliebe.
+                if matches!(name, "assistant" | "find") && let Some(ui) = &self.ui { ui.focus() }
                 self.emit("shortcut", json!(name));
             }
         }
@@ -696,6 +698,7 @@ impl Browser {
                 return reply.send(Ok(json!(id)));
             }
             "tab.select" => self.select(id),
+            "tab.focus" => self.focus_page(),
             "tab.close" => self.close(id),
             "tab.reopen" => self.reopen(),
             "tab.move" => if let Some(i) = self.index(id) {

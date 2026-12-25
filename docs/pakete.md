@@ -21,8 +21,8 @@ Vor schweren Builds prüfen, ob ein Spiel läuft (FortniteClient, javaw, RDR2, S
 `ctx = {state, call, on, t, go(url), newTab(url)}`. `state` ist lebendig: `{brand, version, settings, tabs, active, win, blocked_total}`.
 - `ui/pages/index.js`: `export function show(main, url, ctx)` zeichnet eine interne Seite, gibt eine Aufräumfunktion zurück.
 - `ui/setup/setup.js`: `export function run(root, ctx)` → Promise, fertig wenn `setup_done` gespeichert ist. Liegt über allem.
-- `ui/assistant/assistant.js`: `export function mount(root, ctx)` → `{open(prompt?), close(), toggle()}`. `app.js` lädt das Modul per `import()` nur bei `variant === "ai"`, setzt die Breite über `layout.set {right}` und legt die Spalte rechts unter die Leisten. In Lite wird keine Datei aus `ui/assistant/` geladen und kein KI-Knopf gezeichnet.
-- `ui/overlay/<kind>.js`: `export function render(root, data, ctx)`, gibt die gewünschte Größe `{w, h}` zurück. `overlay.js` lädt den Inhalt nach `kind`.
+- `ui/assistant/assistant.js`: `export function mount(root, ctx)` → `{open(prompt?), close(), toggle()}`. `app.js` lädt das Modul per `import()` nur bei `variant === "ai"`, setzt die Breite über `layout.set {right}` und legt die Spalte rechts unter die Leisten. In Lite wird keine Datei aus `ui/assistant/` geladen und kein KI-Knopf gezeichnet. `root` ist `<aside id="assistant" hidden>`: Das Modul nimmt `hidden` selbst weg und setzt seine Breite, `app.js` misst sie und meldet `layout.set`.
+- `ui/overlay/<kind>.js`: `export function render(root, data, ctx)`, gibt die gewünschte Größe `{w, h}` zurück (fehlt `h`, wird gemessen). `overlay.js` lädt den Inhalt nach `kind`. Freiwillig: `update(nachricht, ctx)` für `overlay.post`, `leave()` beim Schließen. `ctx = {call, on, t, place, hide, pick(wert, offenLassen)}`.
 - Jedes Modul bringt seine CSS-Datei selbst mit und hängt sie einmal ein. Klassen tragen einen Vorsatz des Pakets.
 
 ## Übergaben in `pellucid-ai`
