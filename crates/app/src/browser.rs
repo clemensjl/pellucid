@@ -34,6 +34,8 @@ pub struct Tab {
     pub opener: Option<u32>,
     pub view: Option<View>,
     pub last_used: Instant,
+    /// View ist da, aber angehalten.
+    pub napping: bool,
 }
 
 impl Tab {
@@ -43,7 +45,7 @@ impl Tab {
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
-            "asleep": self.view.is_none() && !self.internal(),
+            "asleep": (self.view.is_none() || self.napping) && !self.internal(),
         })
     }
 }
@@ -61,6 +63,7 @@ pub struct Browser {
     pub active: u32,
     pub closed: Vec<(String, usize)>,
     pub started: Instant,
+    pub page: page::State,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -68,6 +71,8 @@ pub struct Browser {
     right: f64,
     full_page: bool,
     restore_placement: Option<WINDOWPLACEMENT>,
+    /// Neue Tabs, bei denen noch offen ist, ob sie nach vorn kommen.
+    undecided: Vec<u32>,
 }
 
 /// Adresse oder Suche? Gibt immer eine ladbare Adresse zurück.
@@ -77,6 +82,15 @@ pub fn resolve(input: &str, search: &str) -> String {
     let lower = t.to_ascii_lowercase();
     if ["http://", "https://", "file://", "pellucid:", "about:blank", "view-source:"].iter().any(|p| lower.starts_with(p)) {
         return t.into();
+    }
+    // Lokale Datei oder Netzlaufwerk, etwa per Doppelklick auf eine .html.
+    let start = match t.as_bytes() {
+        [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic() => "file:///",
+        [b'\\', b'\\', _, ..] => "file:",
+        _ => "",
+    };
+    if !start.is_empty() {
+        return format!("{start}{}", t.replace('\\', "/").replace('%', "%25").replace('#', "%23").replace('?', "%3F"));
     }
     let host = t.split(['/', '?', '#']).next().unwrap_or_default();
     let (name, port) = host.rsplit_once(':').map_or((host, None), |(n, p)| (n, Some(p)));
@@ -89,7 +103,11 @@ pub fn resolve(input: &str, search: &str) -> String {
     if !t.contains(char::is_whitespace) && !host.contains('@') && port_ok && (is_ip || tld_ok || local) {
         return format!("{}://{t}", if is_ip || local { "http" } else { "https" });
     }
-    let q = encode(t);
+    search_url(t, search)
+}
+
+pub fn search_url(text: &str, search: &str) -> String {
+    let q = encode(text);
     let base = match search {
         "duckduckgo" => "https://duckduckgo.com/?q=",
         "bing" => "https://www.bing.com/search?q=",
@@ -133,7 +151,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, closed: vec![], next_id: 1, top: 84.0, right: 0.0, full_page: false,
-            restore_placement: None, started, dir,
+            restore_placement: None, started, dir, page: Default::default(), undecided: vec![],
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true {
@@ -152,6 +170,7 @@ impl Browser {
 
         let shield = b.shield.clone();
         background(move || shield.load());
+        page::start(&b);
         b.mark("Fenster sichtbar");
         b.create_environment()?;
         b.mark("Laufzeit angefordert");
@@ -187,7 +206,7 @@ impl Browser {
         }
     }
 
-    fn fatal(&self, message: &str) {
+    pub fn fatal(&self, message: &str) {
         let (m, t) = (wide(message), wide(brand::NAME));
         unsafe {
             MessageBoxW(Some(self.hwnd), PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_ICONERROR);
@@ -203,6 +222,7 @@ impl Browser {
                 b.mark("Oberfläche angelegt");
                 if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
                 b.watch_keys(&view);
+                page::watch_ui(&view.web);
                 b.ui = Some(view);
                 b.arrange();
             }
@@ -211,6 +231,20 @@ impl Browser {
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
         self.wake(self.active);
+    }
+
+    /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
+    pub fn restart_engine(&mut self) {
+        self.overlay.hide();
+        if std::mem::take(&mut self.full_page) { self.fullscreen(false) }
+        self.env = None;
+        self.ui = None;
+        self.overlay = Overlay::default();
+        for t in &mut self.tabs {
+            t.view = None;
+            (t.loading, t.audible, t.napping) = (false, false, false);
+        }
+        if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
     }
 
     // ---- Nachrichten an die Oberfläche
@@ -241,6 +275,11 @@ impl Browser {
         match self.settings["theme"].as_str() { Some("dark") => true, Some("light") => false, _ => window::dark_mode() }
     }
 
+    pub fn german(&self) -> bool {
+        match self.settings["language"].as_str() { Some("de") => true, Some("en") => false, _ => language().starts_with("de") }
+    }
+    pub fn minimized(&self) -> bool { unsafe { IsIconic(self.hwnd) }.as_bool() }
+
     // ---- Tabs
 
     pub fn tab(&self, id: u32) -> Option<&Tab> { self.tabs.iter().find(|t| t.id == id) }
@@ -257,7 +296,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
-            opener, view: None, last_used: Instant::now(),
+            opener, view: None, last_used: Instant::now(), napping: false,
         });
         id
     }
@@ -284,6 +323,11 @@ impl Browser {
         }
         self.overlay.hide();
         self.wake(id);
+        // Das Vollbild gehört dem Video im alten Tab.
+        if before != id && std::mem::take(&mut self.full_page) {
+            if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
+            self.fullscreen(false);
+        }
         self.arrange();
         if before != id && let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.show(false) }
         self.emit_tabs();
@@ -294,9 +338,12 @@ impl Browser {
         let Some(i) = self.index(id) else { return };
         let gone = self.tabs.remove(i);
         if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
-        drop(gone.view);
+        page::closing(self, id, gone.view);
         if self.tabs.is_empty() {
-            return self.quit();
+            self.quit();
+            // Beenden kann an laufenden Downloads hängen. Dann bleibt eine Startseite.
+            if self.ui.is_some() { self.open(START, None, false); }
+            return;
         }
         if self.active == id {
             // Wie in Chrome: zurück zum Ausgangs-Tab, sonst zum Nachbarn.
@@ -307,13 +354,23 @@ impl Browser {
         }
     }
 
+    /// Schließt einen Tab, der nie eine Seite gezeigt hat. Den braucht niemand zum Wiederöffnen.
+    pub fn close_unused(&mut self, id: u32) {
+        let n = self.closed.len();
+        self.close(id);
+        self.closed.truncate(n);
+    }
+
     pub fn go(&mut self, id: u32, url: &str) {
+        self.wake_view(id);
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
         if url.starts_with("pellucid:") {
-            tab.view = None;
+            let view = tab.view.take();
             (tab.title, tab.favicon, tab.color) = Default::default();
-            (tab.loading, tab.back, tab.forward) = (false, false, false);
+            (tab.loading, tab.back, tab.forward, tab.audible) = (false, false, false, false);
+            page::closing(self, id, view);
+            if self.active == id && std::mem::take(&mut self.full_page) { self.fullscreen(false) }
             self.arrange();
         } else if let Some(v) = &tab.view {
             v.navigate(url);
@@ -324,8 +381,13 @@ impl Browser {
         self.emit_tab(id);
     }
 
-    /// Legt die WebView eines Tabs an, falls er noch keine hat.
+    fn wake_view(&mut self, id: u32) {
+        if let Some(t) = self.tab_mut(id) { page::rouse(t) }
+    }
+
+    /// Weckt einen schlafenden Tab oder legt seine WebView an, falls er noch keine hat.
     pub fn wake(&mut self, id: u32) {
+        self.wake_view(id);
         let Some(env) = self.env.clone() else { return };
         let hwnd = self.hwnd;
         let Some(tab) = self.tab_mut(id) else { return };
@@ -368,14 +430,17 @@ impl Browser {
                 Ok(())
             })), &mut token)?;
             web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-                ui_thread::later(move |b| b.patch(id, |t| { t.loading = true; t.blocked = 0 }));
+                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0 }));
                 Ok(())
             })), &mut token)?;
-            web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, _| {
+            web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, args| {
+                let mut ok = BOOL(0);
+                if let Some(a) = args { a.IsSuccess(&mut ok)? }
                 let title = web.map(|w| text(|p| w.DocumentTitle(p))).unwrap_or_default();
                 ui_thread::later(move |b| {
-                    b.patch(id, |t| t.loading = false);
-                    if let Some(t) = b.tab(id) {
+                    b.page_says(id, |t| t.loading = false);
+                    // Fehlerseiten, Downloads und Quelltext gehören nicht in den Verlauf.
+                    if let Some(t) = b.tab(id).filter(|t| ok.as_bool() && t.view.is_some() && !t.url.starts_with("view-source:")) {
                         let (store, url) = (b.store.clone(), t.url.clone());
                         background(move || store.visit(&url, &title));
                     }
@@ -387,14 +452,14 @@ impl Browser {
                     let (mut back, mut forward) = (BOOL(0), BOOL(0));
                     _ = web.CanGoBack(&mut back);
                     _ = web.CanGoForward(&mut forward);
-                    ui_thread::later(move |b| b.patch(id, |t| (t.back, t.forward) = (back.as_bool(), forward.as_bool())));
+                    ui_thread::later(move |b| b.page_says(id, |t| (t.back, t.forward) = (back.as_bool(), forward.as_bool())));
                 }
                 Ok(())
             })), &mut token)?;
             web.add_DocumentTitleChanged(&DocumentTitleChangedEventHandler::create(Box::new(move |web, _| {
                 if let Some(web) = web {
                     let title = text(|p| web.DocumentTitle(p));
-                    ui_thread::later(move |b| b.patch(id, |t| t.title = title));
+                    ui_thread::later(move |b| b.page_says(id, |t| t.title = title));
                 }
                 Ok(())
             })), &mut token)?;
@@ -402,7 +467,7 @@ impl Browser {
                 web.add_FaviconChanged(&FaviconChangedEventHandler::create(Box::new(move |web, _| {
                     if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
                         let icon = text(|p| web.FaviconUri(p));
-                        ui_thread::later(move |b| b.patch(id, |t| t.favicon = icon));
+                        ui_thread::later(move |b| b.page_says(id, |t| t.favicon = icon));
                     }
                     Ok(())
                 })), &mut token)?;
@@ -427,7 +492,8 @@ impl Browser {
                     ui_thread::later(move |b| b.emit("popup.blocked", json!({"tab": id})));
                     return Ok(());
                 }
-                let quiet = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 || GetAsyncKeyState(VK_MBUTTON.0 as i32) < 0;
+                let down = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;
+                let quiet = page::in_background(down(VK_CONTROL) || down(VK_MBUTTON), down(VK_SHIFT));
                 let deferral = args.GetDeferral()?;
                 ui_thread::later(move |b| b.open_child(id, args, deferral, quiet));
                 Ok(())
@@ -438,13 +504,40 @@ impl Browser {
 
     fn open_child(&mut self, opener: u32, args: ICoreWebView2NewWindowRequestedEventArgs, deferral: ICoreWebView2Deferral, quiet: bool) {
         let Some(env) = self.env.clone() else { return };
-        let id = self.add_tab(&text(|p| unsafe { args.Uri(p) }), Some(opener));
+        let url = text(|p| unsafe { args.Uri(p) });
+        let scheme = url.split(':').next().unwrap_or_default().to_ascii_lowercase();
+        if !matches!(scheme.as_str(), "" | "http" | "https" | "about" | "blob" | "data" | "file" | "javascript") {
+            // mailto: und Ähnliches startet ein Programm, dafür braucht es keinen leeren Tab.
+            // Interne Seiten darf eine Website gar nicht öffnen.
+            // Die Seite öffnet selbst, damit die Nachfrage von WebView2 ihre Herkunft kennt.
+            if scheme != "pellucid" && let Some(v) = self.tab(opener).and_then(|t| t.view.as_ref()) {
+                v.eval(&format!("location.href = {}", json!(url)), |_, _| {});
+            }
+            unsafe { _ = deferral.Complete() };
+            return;
+        }
+        let id = self.add_tab(&url, Some(opener));
         if let Some(t) = self.tab_mut(id) { t.loading = true }
-        if !quiet { self.select(id) } else { self.emit_tabs() }
+        self.emit_tabs();
+        // Ob Mittelklick oder Strg im Spiel war, weiß die Seite am besten. Sie kann aber stillstehen, bis das
+        // neue Fenster da ist, darum entsteht der Tab sofort und kommt erst mit der Antwort nach vorn.
+        if !quiet {
+            let decide = move |b: &mut Browser, answer: &str| {
+                let click: Option<(bool, bool)> = serde_json::from_str(answer).unwrap_or(None);
+                let Some(i) = b.undecided.iter().position(|t| *t == id) else { return };
+                b.undecided.swap_remove(i);
+                if b.tab(id).is_some() && !click.is_some_and(|(c, s)| page::in_background(c, s)) { b.select(id) }
+            };
+            self.undecided.push(id);
+            page::ask_click(self, opener, &args, move |b, a| decide(b, &a));
+            ui_thread::after(500, move |b| decide(b, "null"));
+        }
         View::create(&env, self.hwnd, false, move |b, view| {
             if let Ok(view) = view && b.tab(id).is_some() {
-                unsafe { _ = args.SetNewWindow(&view.web) };
+                // Erst verdrahten, dann übergeben: Danach lädt die Seite schon.
+                let web = view.web.clone();
                 b.adopt(id, view);
+                unsafe { _ = args.SetNewWindow(&web) };
                 b.arrange();
                 if b.active == id { b.focus_page() }
             }
@@ -503,8 +596,19 @@ impl Browser {
         if let Some(t) = self.tab_mut(id) { change(t); self.emit_tab(id) }
     }
 
+    /// Wie `patch`, für Meldungen der Webseite. Eine abgelegte View, die nur noch einen Download zu Ende
+    /// bringt, ändert am Tab nichts mehr.
+    pub fn page_says(&mut self, id: u32, change: impl FnOnce(&mut Tab)) {
+        if self.tab(id).is_some_and(|t| t.view.is_some()) { self.patch(id, change) }
+    }
+
     fn navigated(&mut self, id: u32, url: String) {
-        self.patch(id, |t| { t.secure = url.starts_with("https://"); t.url = url });
+        self.page_says(id, |t| {
+            // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
+            if t.url.strip_prefix("view-source:") == Some(&url) { return }
+            t.secure = url.starts_with("https://");
+            t.url = url;
+        });
     }
 
     // ---- Anordnung und Fenster
@@ -545,6 +649,7 @@ impl Browser {
     pub fn settings_changed(&mut self, all: Value) {
         self.shield.set_enabled(all["shield"] == true);
         self.settings = all;
+        page::settings_changed(self);
         self.emit("settings", self.settings.clone());
         self.theme_changed();
     }
@@ -586,6 +691,7 @@ impl Browser {
     }
 
     pub fn quit(&mut self) {
+        if !page::may_quit(self) { return }
         self.save_session();
         self.tabs.clear();
         self.ui = None;
@@ -640,6 +746,8 @@ impl Browser {
                 if let Some(t) = d.parse::<usize>().ok().and_then(|d| self.tabs.get(d - 1)) { self.select(t.id) }
             } else if let Some(cmd) = name.strip_prefix("nav.") {
                 self.navigate_command(self.active, cmd);
+            } else if name.starts_with("page.") {
+                page::shortcut(self, name);
             } else {
                 // Alles Übrige (Suchen, Lesezeichen, Verlauf, Downloads, Assistent) regelt die Oberfläche.
                 // Für ihre Eingabefelder braucht sie die Tastatur, die sonst bei der Webseite bliebe.
@@ -692,6 +800,7 @@ impl Browser {
                 if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
             }
             "app.quit" => self.quit(),
+            "app.is_default" | "app.default_browser" | "tab.mute" => return page::command(self, cmd, args, reply),
             "tab.new" => {
                 let url = args["url"].as_str().map_or(START.into(), |u| resolve(u, self.settings["search"].as_str().unwrap_or("")));
                 let id = self.open(&url, None, args["background"] == true);
@@ -738,7 +847,7 @@ impl Browser {
             "overlay.post" => self.overlay.send(&json!({"event": "overlay.post", "data": args}).to_string()),
             "overlay.pick" => self.emit("overlay.pick", args.clone()),
             _ => match cmd.strip_prefix("nav.") {
-                Some(nav) => self.navigate_command(id, nav),
+                Some(nav) => { self.wake_view(id); self.navigate_command(id, nav) }
                 None => return reply.send(Err(format!("{cmd} gibt es nicht"))),
             },
         }
@@ -766,6 +875,14 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (false, false, true, VK_LEFT) => "nav.back",
         (false, false, true, VK_RIGHT) => "nav.forward",
         (false, false, false, VK_F11) => "fullscreen",
+        (true, false, false, VK_OEM_PLUS | VK_ADD) | (true, true, false, VK_OEM_PLUS) => "page.zoom_in",
+        (true, false, false, VK_OEM_MINUS | VK_SUBTRACT) => "page.zoom_out",
+        (true, false, false, VK_0 | VK_NUMPAD0) => "page.zoom_reset",
+        (true, false, false, VK_P) => "page.print",
+        (true, false, false, VK_U) => "page.source",
+        (false, false, false, VK_F12) | (true, true, false, VK_I) => "page.devtools",
+        (false, false, false, VK_F3) | (true, false, false, VK_G) => "page.find_next",
+        (false, true, false, VK_F3) | (true, true, false, VK_G) => "page.find_previous",
         (true, false, false, VK_F) => "find",
         (true, false, false, VK_D) => "bookmark",
         (true, false, false, VK_H) => "history",
@@ -782,11 +899,23 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
 mod tests {
     use super::*;
     #[test]
+    fn page_shortcuts() {
+        let key = |k: VIRTUAL_KEY, ctrl, shift| shortcut(k.0, ctrl, shift, false);
+        assert_eq!(key(VK_OEM_PLUS, true, false), Some("page.zoom_in"));
+        assert_eq!(key(VK_SUBTRACT, true, false), Some("page.zoom_out"));
+        assert_eq!(key(VK_0, true, false), Some("page.zoom_reset"));
+        assert_eq!(key(VK_G, true, true), Some("page.find_previous"));
+        assert_eq!(key(VK_I, true, true), Some("page.devtools"));
+        assert_eq!(key(VK_0, false, false), None);
+    }
+    #[test]
     fn address_or_search() {
         assert_eq!(resolve("orf.at", "google"), "https://orf.at");
         assert_eq!(resolve("localhost:3000/x", "google"), "http://localhost:3000/x");
         assert_eq!(resolve("192.168.0.1", "google"), "http://192.168.0.1");
         assert_eq!(resolve("was ist rust", "google"), "https://www.google.com/search?q=was+ist+rust");
+        assert_eq!(resolve(r"C:\Alte Seiten\a#1.html", "google"), "file:///C:/Alte Seiten/a%231.html");
+        assert_eq!(resolve(r"\\nas\docs\a b.html", "google"), "file://nas/docs/a b.html");
         assert_eq!(resolve("3.14", "google"), "https://www.google.com/search?q=3.14");
         assert_eq!(resolve("a@b.at", "duckduckgo"), "https://duckduckgo.com/?q=a%40b.at");
         assert_eq!(resolve("javascript:alert(1)", "google"), "https://www.google.com/search?q=javascript%3Aalert%281%29");

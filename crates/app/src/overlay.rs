@@ -8,7 +8,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-use crate::{view::View, window};
+use crate::{page, view::View, window};
 
 #[derive(Default)]
 pub struct Overlay {
@@ -30,6 +30,7 @@ impl Overlay {
         View::create(env, hwnd, true, move |b, view| {
             if let Ok(view) = view {
                 _ = view.make_ui(&env2, "overlay.html", true);
+                page::watch_overlay(&view.web);
                 view.show(true);
                 b.overlay.view = Some(view);
             }
@@ -44,6 +45,13 @@ impl Overlay {
     pub fn loaded(&mut self, main: HWND) {
         self.ready = true;
         if let Some(args) = self.waiting.take() { self.show(main, args) }
+    }
+
+    /// Der Prozess dahinter ist abgestürzt. Bis `loaded` wartet jeder Wunsch.
+    pub fn reload(&mut self) {
+        self.hide();
+        self.ready = false;
+        if let Some(v) = &self.view { unsafe { _ = v.web.Reload() } }
     }
 
     /// `{kind, x, y, w, h, data}`, Maße in CSS-Pixeln der Oberfläche.

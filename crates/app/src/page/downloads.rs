@@ -1,0 +1,388 @@
+//! Eigene Downloadverwaltung statt der Edge-Blase. SmartScreen prüft weiter mit.
+use serde_json::{Value, json};
+use std::{cell::Cell, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant, SystemTime}};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        UI::{Shell::{Common::ITEMIDLIST, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
+    },
+    core::{BOOL, IUnknown, Interface, PCWSTR, Result, w},
+};
+
+use crate::{background, brand, browser::{Browser, START}, ipc::Reply, ui_thread, view::{View, text}, wide};
+
+#[derive(Default)]
+pub struct Downloads {
+    /// Neueste zuerst.
+    list: Vec<Download>,
+    next: u64,
+    /// Views geschlossener Tabs, deren Download noch läuft. Mit der View würde er abbrechen.
+    kept: Vec<(u32, View)>,
+    quit_confirmed: bool,
+    asking: bool,
+    /// Hier ist die Rückfrage von WebView2 offen, siehe `check`.
+    reviewing: Option<ICoreWebView2_9>,
+}
+
+struct Download {
+    id: u64,
+    path: PathBuf,
+    url: String,
+    received: i64,
+    total: i64,
+    state: &'static str,
+    /// Alles ist da, aber SmartScreen kennt die Datei nicht und wartet auf ein Ja oder Nein.
+    unknown: bool,
+    /// Beginn in ms seit 1970.
+    time: u64,
+    live: Option<(ICoreWebView2DownloadOperation, u32)>,
+}
+
+const KEEP: usize = 200;
+
+impl Download {
+    fn json(&self) -> Value {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        json!({"id": self.id, "name": name, "url": self.url, "received": self.received, "total": self.total, "state": self.state, "unknown": self.unknown, "time": self.time})
+    }
+    fn active(&self) -> bool { matches!(self.state, "running" | "paused") }
+
+    /// Liest den Stand aus der laufenden Übertragung.
+    fn refresh(&mut self) {
+        let Some((op, _)) = &self.live else { return };
+        let (mut received, mut total) = (0, 0);
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+        unsafe {
+            _ = op.BytesReceived(&mut received);
+            _ = op.TotalBytesToReceive(&mut total);
+            _ = op.State(&mut state);
+            _ = op.InterruptReason(&mut reason);
+        }
+        (self.received, self.total) = (received, total.max(0));
+        self.state = match state {
+            COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => "done",
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED => "paused",
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => "failed",
+            _ => "running",
+        };
+        if self.state == "done" { self.total = received }
+        self.unknown &= self.state == "running";
+    }
+}
+
+impl Downloads {
+    pub fn saved(&self) -> Value {
+        self.list.iter().take(KEEP).map(|d| {
+            let mut v = d.json();
+            v["path"] = json!(d.path);
+            v
+        }).collect()
+    }
+    /// Was beim letzten Beenden noch lief, ist abgebrochen.
+    pub fn restore(&mut self, saved: &Value) {
+        for d in saved.as_array().into_iter().flatten() {
+            self.next += 1;
+            self.list.push(Download {
+                id: self.next,
+                path: d["path"].as_str().unwrap_or_default().into(),
+                url: d["url"].as_str().unwrap_or_default().into(),
+                received: d["received"].as_i64().unwrap_or(0),
+                total: d["total"].as_i64().unwrap_or(0),
+                state: if d["state"] == "done" { "done" } else { "failed" },
+                unknown: false,
+                time: d["time"].as_u64().unwrap_or(0),
+                live: None,
+            });
+        }
+    }
+    /// Die Laufzeit ist abgestürzt, mit ihr alle Übertragungen.
+    pub fn engine_gone(&mut self) {
+        self.kept.clear();
+        self.reviewing = None;
+        for d in &mut self.list {
+            d.live = None;
+            d.unknown = false;
+            if d.active() { d.state = "failed" }
+        }
+    }
+    /// Leert die Liste. Laufende bleiben, die Dateien auch.
+    pub fn forget(&mut self) { self.list.retain(Download::active) }
+    fn json(&self) -> Value { self.list.iter().map(Download::json).collect() }
+    fn find(&mut self, id: u64) -> Option<&mut Download> { self.list.iter_mut().find(|d| d.id == id) }
+    pub fn running_in(&self, tab: u32) -> bool {
+        self.list.iter().any(|d| d.active() && d.live.as_ref().is_some_and(|l| l.1 == tab))
+    }
+}
+
+/// Programme und Skripte. Nur bei ihnen kann SmartScreen nachfragen, und das geht nicht über die API,
+/// sondern nur in der Blase von WebView2. Darum bleibt sie dort im Spiel, aber zu, bis sie gebraucht wird.
+fn risky(path: &Path) -> bool {
+    const KINDS: &[&str] = &[
+        "exe", "msi", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "com", "scr", "pif", "cpl", "bat", "cmd", "ps1", "vbs", "vbe",
+        "js", "jse", "wsf", "wsh", "hta", "msc", "msp", "mst", "reg", "lnk", "url", "jar", "dll", "sys", "iso", "img", "vhd", "vhdx",
+        "zip", "7z", "rar", "cab", "gadget", "application", "xll",
+    ];
+    path.extension().is_some_and(|e| KINDS.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+/// Hält die Edge-Blase zu, außer dort, wo gerade die Rückfrage zu einer Datei offen ist.
+pub fn watch_bubble(web: &ICoreWebView2) -> Result<()> {
+    let mut token = 0;
+    unsafe {
+        web.cast::<ICoreWebView2_9>()?.add_IsDefaultDownloadDialogOpenChanged(&IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(move |web, _| {
+            let mut open = BOOL(0);
+            let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_9>().ok()) else { return Ok(()) };
+            web.IsDefaultDownloadDialogOpen(&mut open)?;
+            ui_thread::later(move |b| {
+                let reviewing = &mut b.page.downloads.reviewing;
+                let here = reviewing.as_ref().is_some_and(|r| r.cast::<IUnknown>() == web.cast::<IUnknown>());
+                match (open.as_bool(), here) {
+                    (true, false) => _ = web.CloseDefaultDownloadDialog(),
+                    (false, true) => *reviewing = None,
+                    _ => {}
+                }
+            });
+            Ok(())
+        })), &mut token)
+    }
+}
+
+pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
+    watch_bubble(web)?;
+    let mut token = 0;
+    unsafe {
+        web.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |web, args| {
+            let Some(args) = args else { return Ok(()) };
+            let op = args.DownloadOperation()?;
+            let path = PathBuf::from(text(|p| args.ResultFilePath(p)));
+            args.SetHandled(!risky(&path))?;
+            // Ein Tab, der nur für diesen Download aufging, hat nie eine Seite gezeigt.
+            let empty = web.is_some_and(|w| matches!(text(|p| w.Source(p)).as_str(), "" | "about:blank"));
+            ui_thread::later(move |b| started(b, tab, op, path, empty));
+            Ok(())
+        })), &mut token)
+    }
+}
+
+fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool) {
+    let list = &mut b.page.downloads;
+    list.next += 1;
+    let id = list.next;
+    let mut url = text(|p| unsafe { op.Uri(p) });
+    // Eingebettete Dateien tragen ihren ganzen Inhalt in der Adresse.
+    if url.starts_with("data:") { url = "data:".into() }
+    if let Err(e) = follow(id, &op) { eprintln!("Download: {e}") }
+    let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    list.list.insert(0, Download { id, path, url, received: 0, total: 0, state: "running", unknown: false, time, live: Some((op, tab)) });
+    list.list.truncate(KEEP.max(list.list.iter().rposition(Download::active).map_or(0, |i| i + 1)));
+    changed(b, id);
+    super::save(b);
+    let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()).filter(|_| empty) else { return };
+    // Manche Seite füllt ein leeres Fenster per Skript, etwa mit einem Bericht zum Speichern. Der bleibt offen.
+    view.eval("!document.body?.hasChildNodes()", move |b, unused| {
+        if unused != "true" || b.tab(tab).is_none() { return }
+        // In einen frischen Tab getippte Adresse: zurück zur Startseite. Sonst war der Tab nur Mittel zum Zweck.
+        if b.active == tab && b.tab(tab).is_some_and(|t| t.opener.is_none()) { b.go(tab, START) } else { b.close_unused(tab) }
+    });
+}
+
+/// Fortschritt höchstens viermal je Sekunde melden, Zustandswechsel sofort.
+fn follow(id: u64, op: &ICoreWebView2DownloadOperation) -> Result<()> {
+    let last = Rc::new(Cell::new(Instant::now()));
+    let mut token = 0;
+    unsafe {
+        op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
+            if last.get().elapsed() >= Duration::from_millis(250) {
+                last.set(Instant::now());
+                ui_thread::later(move |b| changed(b, id));
+            }
+            Ok(())
+        })), &mut token)?;
+        op.add_StateChanged(&StateChangedEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| {
+                changed(b, id);
+                super::save(b);
+                release(b);
+            });
+            Ok(())
+        })), &mut token)
+    }
+}
+
+fn changed(b: &mut Browser, id: u64) {
+    let Some(d) = b.page.downloads.find(id) else { return };
+    d.refresh();
+    if d.state == "done" { d.live = None }
+    let data = d.json();
+    b.emit("download", data);
+}
+
+/// Schließt Views, die nur noch für einen Download da waren.
+fn release(b: &mut Browser) {
+    let mut kept = std::mem::take(&mut b.page.downloads.kept);
+    kept.retain(|(tab, _)| b.page.downloads.running_in(*tab));
+    b.page.downloads.kept = kept;
+}
+
+pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
+    let Some(view) = view else { return };
+    if !b.page.downloads.running_in(tab) { return }
+    view.show(false);
+    // Ton und Skripte der Seite enden trotzdem.
+    view.navigate("about:blank");
+    b.page.downloads.kept.push((tab, view));
+}
+
+pub fn may_quit(b: &mut Browser) -> bool {
+    let hwnd = b.hwnd.0 as isize;
+    let german = b.german();
+    let d = &mut b.page.downloads;
+    let running = d.list.iter().filter(|d| d.active()).count();
+    if d.quit_confirmed || running == 0 { return true }
+    if std::mem::replace(&mut d.asking, true) { return false }
+    let message = match (german, running) {
+        (true, 1) => "Ein Download ist noch nicht fertig und bricht dann ab. Trotzdem beenden?".into(),
+        (true, n) => format!("{n} Downloads sind noch nicht fertig und brechen dann ab. Trotzdem beenden?"),
+        (false, 1) => "A download is not finished yet and will be cancelled. Quit anyway?".into(),
+        (false, n) => format!("{n} downloads are not finished yet and will be cancelled. Quit anyway?"),
+    };
+    // Auf eigenem Thread, damit der Download und die Anzeige dahinter weiterlaufen.
+    background(move || {
+        let (message, title) = (wide(&message), wide(brand::NAME));
+        let owner = windows::Win32::Foundation::HWND(hwnd as _);
+        let answer = unsafe { MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), PCWSTR(title.as_ptr()), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
+        ui_thread::remote(move |b| {
+            b.page.downloads.asking = false;
+            if answer == IDYES {
+                b.page.downloads.quit_confirmed = true;
+                b.quit();
+            }
+        });
+    });
+    false
+}
+
+/// Alle zwei Sekunden: Letzten Stand nachreichen, den die Drosselung verschluckt hat. Ist eine Datei ganz da und trotzdem nicht fertig, wartet SmartScreen auf eine Antwort.
+pub fn check(b: &mut Browser) {
+    let moved: Vec<u64> = b.page.downloads.list.iter_mut().filter(|d| d.active() && d.live.is_some()).filter_map(|d| {
+        let before = (d.received, d.state);
+        d.refresh();
+        (before != (d.received, d.state)).then_some(d.id)
+    }).collect();
+    for id in moved { changed(b, id) }
+    // Beantwortet: Die Blase hat ihren Zweck erfüllt.
+    let d = &mut b.page.downloads;
+    if !d.list.iter().any(|d| d.unknown) && let Some(web) = d.reviewing.take() { unsafe { _ = web.CloseDefaultDownloadDialog() } }
+    let stuck: Vec<u64> = b.page.downloads.list.iter_mut()
+        .filter(|d| d.live.is_some() && d.state == "running" && !d.unknown && risky(&d.path) && d.total > 0 && d.received >= d.total)
+        .map(|d| { d.unknown = true; d.id }).collect();
+    if stuck.is_empty() { return }
+    // Erst beim nächsten Mal melden, die Prüfung selbst dauert einen Moment.
+    ui_thread::after(2500, move |b| {
+        let mut ask = false;
+        for id in stuck {
+            changed(b, id);
+            ask |= b.page.downloads.find(id).is_some_and(|d| d.unknown);
+        }
+        if ask { review(b) }
+    });
+}
+
+/// Zeigt die Rückfrage von WebView2 zu einer Datei, die SmartScreen nicht kennt.
+fn review(b: &mut Browser) {
+    // Auf der Startseite gibt es keine Webseite, dann hängt die Rückfrage an der Oberfläche.
+    let Some(view) = b.tab(b.active).and_then(|t| t.view.as_ref()).or(b.ui.as_ref()) else { return };
+    if let Ok(web) = view.web.cast::<ICoreWebView2_9>() {
+        b.page.downloads.reviewing = Some(web.clone());
+        unsafe { _ = web.OpenDefaultDownloadDialog() };
+    }
+}
+
+pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
+    if cmd == "download.review" { review(b); return reply.ok() }
+    if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
+    let id = args["id"].as_u64().unwrap_or(0);
+    let Some(d) = b.page.downloads.find(id) else { return reply.send(Err("Diesen Download gibt es nicht mehr".into())) };
+    let op = d.live.as_ref().map(|l| l.0.clone());
+    match cmd {
+        "download.open" | "download.folder" => {
+            if cmd == "download.open" && d.state != "done" { return reply.send(Err("Der Download ist noch nicht fertig".into())) }
+            let (path, folder) = (d.path.clone(), cmd == "download.folder");
+            return background(move || reply.send(if folder { reveal(&path) } else { open(&path) }.map(|_| Value::Null)));
+        }
+        "download.pause" => if let Some(op) = op { unsafe { _ = op.Pause() } },
+        "download.resume" => {
+            let mut can = BOOL(0);
+            if let Some(op) = &op { unsafe { _ = op.CanResume(&mut can) } }
+            if let Some(op) = op.filter(|_| can.as_bool()) {
+                unsafe { _ = op.Resume() };
+            } else if d.state == "failed" && let Err(e) = restart(b, id) {
+                return reply.send(Err(e.into()));
+            }
+        }
+        "download.cancel" => if let Some(op) = op { unsafe { _ = op.Cancel() } },
+        "download.remove" => {
+            if let Some(op) = op.filter(|_| d.active()) { unsafe { _ = op.Cancel() } }
+            b.page.downloads.list.retain(|d| d.id != id);
+            super::save(b);
+            release(b);
+        }
+        _ => return reply.send(Err(format!("{cmd} gibt es nicht"))),
+    }
+    changed(b, id);
+    reply.send(Ok(b.page.downloads.json()));
+}
+
+/// Lässt sich eine Übertragung nicht fortsetzen, beginnt sie von vorn. Der alte Eintrag verschwindet.
+fn restart(b: &mut Browser, id: u64) -> std::result::Result<(), &'static str> {
+    let url = b.page.downloads.find(id).map(|d| d.url.clone()).unwrap_or_default();
+    if !url.starts_with("https://") && !url.starts_with("http://") { return Err("Bitte auf der Website neu herunterladen") }
+    // Wie ein Klick auf den Link: Ein leerer Hilfstab lädt und schließt sich, sobald der Download steht.
+    b.page.downloads.list.retain(|d| d.id != id);
+    let from = b.active;
+    b.open(&url, Some(from), true);
+    Ok(())
+}
+
+fn wide_path(path: &Path) -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() }
+
+/// Nur auf ausdrücklichen Klick. Bei Programmen fragt Windows über die Herkunftsmarke der Datei selbst nach.
+fn open(path: &Path) -> std::result::Result<(), String> {
+    if !path.is_file() { return Err("Die Datei wurde verschoben oder gelöscht".into()) }
+    let file = wide_path(path);
+    let folder = wide_path(path.parent().unwrap_or(path));
+    let result = with_com(|| unsafe { ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), None, PCWSTR(folder.as_ptr()), SW_SHOWNORMAL) }.0 as isize);
+    // 31: kein Programm zugeordnet. Dann fragt Windows, womit geöffnet werden soll.
+    match result {
+        33.. => Ok(()),
+        31 => {
+            with_com(|| unsafe { ShellExecuteW(None, w!("openas"), PCWSTR(file.as_ptr()), None, None, SW_SHOWNORMAL) });
+            Ok(())
+        }
+        _ => Err("Windows konnte die Datei nicht öffnen".into()),
+    }
+}
+
+fn reveal(path: &Path) -> std::result::Result<(), String> {
+    // Ist die Datei weg oder noch unfertig, wenigstens den Ordner zeigen.
+    let target = if path.exists() { path } else { path.parent().unwrap_or(path) };
+    let target = wide_path(target);
+    with_com(|| unsafe {
+        let mut item: *mut ITEMIDLIST = std::ptr::null_mut();
+        SHParseDisplayName(PCWSTR(target.as_ptr()), None, &mut item, 0, None)?;
+        let result = SHOpenFolderAndSelectItems(item, None, 0);
+        CoTaskMemFree(Some(item as _));
+        result
+    }).map_err(|_| "Der Ordner ist nicht mehr da".into())
+}
+
+fn with_com<T>(f: impl FnOnce() -> T) -> T {
+    unsafe {
+        let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let result = f();
+        if ready { CoUninitialize() }
+        result
+    }
+}

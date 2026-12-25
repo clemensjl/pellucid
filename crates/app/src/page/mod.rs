@@ -1,0 +1,581 @@
+//! Funktionen rund um die geladene Webseite. Je Thema ein Modul, hier die Verdrahtung.
+mod default_app;
+mod downloads;
+mod menu;
+mod permissions;
+mod sleep;
+
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    cell::Cell,
+    rc::Rc,
+    sync::{Mutex, atomic::{AtomicU64, Ordering}},
+    time::{Duration, Instant},
+};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::core::{BOOL, Interface, PCWSTR, Result};
+
+use crate::{background, browser::{Browser, Tab}, ipc::Reply, ui_thread, view::View, wide};
+
+/// Was dieses Paket sich merkt. Hängt an `Browser::page`.
+#[derive(Default)]
+pub struct State {
+    pub downloads: downloads::Downloads,
+    permissions: permissions::Permissions,
+    sleep: sleep::Sleep,
+    find: HashMap<u32, Find>,
+    /// Zoom je Website in Prozent. 100 steht nicht drin.
+    zoom: HashMap<String, u32>,
+    /// Zoom, den wir der WebView zuletzt gegeben haben. Alles andere kam vom Mausrad.
+    zoom_set: HashMap<u32, u32>,
+    /// Eingebettete Rahmen je Tab, mit ihrer Kennung.
+    frames: HashMap<u32, Vec<(u32, ICoreWebView2Frame2)>>,
+    /// Letzter Neuaufbau nach einem Absturz der WebView2-Laufzeit.
+    restarted: Option<Instant>,
+    /// Erst wahr, wenn die gespeicherte Datei gelesen ist. Vorher wird nichts geschrieben.
+    loaded: bool,
+}
+
+struct Find { com: ICoreWebView2Find, text: String, waiting: Option<Reply>, asked: u32, told: (i32, i32) }
+
+const TICK: u32 = 2000;
+
+/// Einmal beim Start: Gemerktes laden, Takt anwerfen.
+pub fn start(b: &Browser) {
+    let file = b.dir.join("page.json");
+    background(move || {
+        let saved = std::fs::read(file).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        ui_thread::remote(move |b| {
+            for (host, percent) in saved["zoom"].as_object().into_iter().flatten() {
+                if let Some(p) = percent.as_u64() { b.page.zoom.entry(host.clone()).or_insert(p as u32); }
+            }
+            b.page.downloads.restore(&saved["downloads"]);
+            b.page.loaded = true;
+            for id in b.tabs.iter().map(|t| t.id).collect::<Vec<_>>() { apply_zoom(b, id) }
+        });
+    });
+    ui_thread::after(TICK, tick);
+}
+
+fn tick(b: &mut Browser) {
+    ui_thread::after(TICK, tick);
+    // Farbe ändert sich auch ohne Navigation, etwa beim Umschalten auf dunkel.
+    if !b.minimized() { measure_color(b, b.active) }
+    permissions::expire(b);
+    downloads::check(b);
+    sleep::check(b);
+    let open: Vec<u32> = b.tabs.iter().map(|t| t.id).collect();
+    b.page.find.retain(|id, _| open.contains(id));
+    b.page.frames.retain(|id, _| open.contains(id));
+    b.page.zoom_set.retain(|id, _| open.contains(id));
+}
+
+/// Schreibt den Stand im Hintergrund. Ein älterer Stand überschreibt nie einen neueren.
+fn save(b: &Browser) {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    static WRITTEN: Mutex<u64> = Mutex::new(0);
+    if !b.page.loaded { return }
+    let (file, nr) = (b.dir.join("page.json"), NEXT.fetch_add(1, Ordering::Relaxed));
+    let data = json!({"zoom": b.page.zoom, "downloads": b.page.downloads.saved()}).to_string();
+    background(move || {
+        let mut written = WRITTEN.lock().unwrap();
+        if *written > nr { return }
+        *written = nr;
+        let part = file.with_extension("part");
+        if let Err(e) = std::fs::write(&part, data).and_then(|_| std::fs::rename(&part, &file)) { eprintln!("page.json: {e}") }
+    });
+}
+
+/// Merkt sich in jedem Dokument den letzten Klick. Nur so ist nach einem Mittelklick sicher,
+/// dass der neue Tab in den Hintergrund soll: Beim Ereignis ist die Taste längst losgelassen.
+const LAST_CLICK: &str = r#"(() => {
+  let last = null;
+  const note = (e) => { if (e.isTrusted) last = [performance.now(), e.button === 1 || e.ctrlKey, e.shiftKey]; };
+  addEventListener('click', note, true);
+  addEventListener('auxclick', note, true);
+  Object.defineProperty(window, Symbol.for('pellucid.click'), {
+    value: () => last && performance.now() - last[0] < 3000 ? [last[1], last[2]] : null });
+})()"#;
+const ASK_CLICK: &str = "window[Symbol.for('pellucid.click')]?.()";
+
+/// Fragt den Rahmen, aus dem der neue Tab kommt. Antwort: `[Mittelklick oder Strg, Umschalt]` oder `null`.
+pub fn ask_click(b: &Browser, tab: u32, args: &ICoreWebView2NewWindowRequestedEventArgs, done: impl FnOnce(&mut Browser, String) + 'static) {
+    let mut frame = 0;
+    let info = args.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().and_then(|a| unsafe { a.OriginalSourceFrameInfo() });
+    if let Ok(info) = info.and_then(|i| i.cast::<ICoreWebView2FrameInfo2>()) { unsafe { _ = info.FrameId(&mut frame) } }
+    if let Some((_, frame)) = b.page.frames.get(&tab).and_then(|all| all.iter().find(|f| f.0 == frame)) {
+        let (js, mut done) = (wide(ASK_CLICK), Some(done));
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+            if let Some(done) = done.take() { ui_thread::later(move |b| done(b, answer)) }
+            Ok(())
+        }));
+        unsafe { _ = frame.ExecuteScript(PCWSTR(js.as_ptr()), &handler) };
+    } else if let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) {
+        view.eval(ASK_CLICK, done);
+    }
+}
+
+fn watch_frames(tab: u32, web: &ICoreWebView2) -> Result<()> {
+    let mut token = 0;
+    unsafe {
+        web.cast::<ICoreWebView2_4>()?.add_FrameCreated(&FrameCreatedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let frame = args.Frame()?;
+            let (mut id, mut token) = (0, 0);
+            frame.cast::<ICoreWebView2Frame5>()?.FrameId(&mut id)?;
+            frame.add_Destroyed(&FrameDestroyedEventHandler::create(Box::new(move |_, _| {
+                ui_thread::later(move |b| if let Some(all) = b.page.frames.get_mut(&tab) { all.retain(|f| f.0 != id) });
+                Ok(())
+            })), &mut token)?;
+            let frame = frame.cast()?;
+            ui_thread::later(move |b| b.page.frames.entry(tab).or_default().push((id, frame)));
+            Ok(())
+        })), &mut token)
+    }
+}
+
+/// Wird für jede neue Webseiten-View einmal aufgerufen, bevor sie etwas lädt.
+pub fn attach(b: &mut Browser, tab: u32, view: &View) {
+    if let Err(e) = b.guard(tab, &view.web) { eprintln!("Schild: {e}") }
+    if let Err(e) = watch(b, tab, view) { eprintln!("Seite: {e}") }
+    if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
+    if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
+    if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
+}
+
+fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
+    let web = &view.web;
+    let mut token = 0;
+    unsafe {
+        let js = wide(LAST_CLICK);
+        web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
+        watch_process(tab, web)?;
+        watch_frames(tab, web)?;
+        color_scheme(b, web);
+
+        let web8: ICoreWebView2_8 = web.cast()?;
+        if b.tab(tab).is_some_and(|t| t.muted) { web8.SetIsMuted(true)? }
+        web8.add_IsDocumentPlayingAudioChanged(&IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |web, _| {
+            let mut on = BOOL(0);
+            if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) { web.IsDocumentPlayingAudio(&mut on)? }
+            ui_thread::later(move |b| b.page_says(tab, |t| t.audible = on.as_bool()));
+            Ok(())
+        })), &mut token)?;
+
+        view.controller.add_ZoomFactorChanged(&ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+            let mut factor = 1.0;
+            if let Some(c) = controller { c.ZoomFactor(&mut factor)? }
+            ui_thread::later(move |b| zoom_changed(b, tab, (factor * 100.0).round() as u32));
+            Ok(())
+        })), &mut token)?;
+
+        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| permissions::left(b, tab));
+            Ok(())
+        })), &mut token)?;
+        web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |_, args| {
+            let mut fresh = BOOL(0);
+            if let Some(a) = args { a.IsNewDocument(&mut fresh)? }
+            ui_thread::later(move |b| {
+                if fresh.as_bool() {
+                    sleep::left(b, tab);
+                    // Die Suche endet mit dem Dokument.
+                    if let Some(f) = b.page.find.get_mut(&tab) { f.text.clear() }
+                }
+                apply_zoom(b, tab);
+                measure_color(b, tab);
+            });
+            Ok(())
+        })), &mut token)?;
+        web.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(&DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| measure_color(b, tab));
+            Ok(())
+        })), &mut token)?;
+        web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| measure_color(b, tab));
+            Ok(())
+        })), &mut token)?;
+        sleep::watch(tab, web)
+    }
+}
+
+/// Auch für die Oberfläche: Stirbt ihr Prozess, lädt sie neu, statt schwarz zu bleiben.
+pub fn watch_ui(web: &ICoreWebView2) {
+    if let Err(e) = watch_process(UI, web) { eprintln!("Oberfläche: {e}") }
+    if let Err(e) = downloads::watch_bubble(web) { eprintln!("Oberfläche: {e}") }
+}
+pub fn watch_overlay(web: &ICoreWebView2) {
+    if let Err(e) = watch_process(OVERLAY, web) { eprintln!("Overlay: {e}") }
+}
+/// Keine echten Tabs, deren Kennungen beginnen bei 1.
+const UI: u32 = 0;
+const OVERLAY: u32 = u32::MAX;
+
+fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
+    let mut token = 0;
+    unsafe {
+        web.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+            if let Some(a) = args { a.ProcessFailedKind(&mut kind)? }
+            match kind {
+                // Trifft alle Views zugleich. Der erste Bericht baut neu auf, die übrigen kommen von alten Views.
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED if tab == UI => ui_thread::later(|b| {
+                    let state = &mut b.page;
+                    (state.find, state.zoom_set, state.frames) = Default::default();
+                    state.permissions = Default::default();
+                    state.downloads.engine_gone();
+                    save(b);
+                    // Stürzt sie gleich wieder ab, hilft auch der nächste Versuch nicht.
+                    if b.page.restarted.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+                        return b.fatal("Die WebView2-Laufzeit stürzt wiederholt ab.");
+                    }
+                    b.restart_engine();
+                }),
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => ui_thread::later(move |b| {
+                    if tab == OVERLAY { return b.overlay.reload() }
+                    if tab == UI {
+                        if let Some(ui) = &b.ui { _ = ui.web.Reload() }
+                        return;
+                    }
+                    permissions::left(b, tab);
+                    b.patch(tab, |t| (t.loading, t.audible) = (false, false));
+                    b.emit("page.failed", json!({"tab": tab}));
+                }),
+                _ => {}
+            }
+            Ok(())
+        })), &mut token)
+    }
+}
+
+/// Webseiten und das Rechtsklick-Menü folgen der Hell/Dunkel-Wahl von Pellucid.
+fn color_scheme(b: &Browser, web: &ICoreWebView2) {
+    let scheme = match b.settings["theme"].as_str() {
+        Some("dark") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+        Some("light") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+    };
+    unsafe {
+        if let Ok(profile) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { _ = profile.SetPreferredColorScheme(scheme) }
+    }
+}
+
+pub fn settings_changed(b: &Browser) {
+    if let Some(ui) = &b.ui { color_scheme(b, &ui.web) }
+}
+
+/// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
+pub fn rouse(tab: &mut Tab) { sleep::rouse(tab) }
+
+/// Soll ein neuer Tab im Hintergrund aufgehen?
+pub fn in_background(middle_or_ctrl: bool, shift: bool) -> bool { middle_or_ctrl && !shift }
+
+/// Vor dem Beenden: Laufen noch Downloads, wird einmal gefragt. `true` heißt sofort beenden.
+pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
+
+/// Der Tab geht zu. Lädt er gerade etwas herunter, lebt seine View unsichtbar bis zum Ende weiter.
+pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
+    permissions::left(b, tab);
+    // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
+    if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
+    b.page.zoom_set.remove(&tab);
+    b.page.frames.remove(&tab);
+    downloads::closing(b, tab, view);
+}
+
+// ---- Farbe der Website
+
+/// `theme-color`, sonst die wirkliche Farbe oben auf der Seite. Verändert nichts an der Seite.
+const COLOR: &str = r#"(() => {
+  const rgba = (c) => {
+    let m = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(c);
+    if (m) return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+    m = /^#([\da-f]{6})$/i.exec(c);
+    if (m) { const n = parseInt(m[1], 16); return [n >> 16, n >> 8 & 255, n & 255, 1]; }
+    if (!CSS.supports('color', c)) return null;
+    const g = new OffscreenCanvas(1, 1).getContext('2d');
+    g.fillStyle = c; g.fillRect(0, 0, 1, 1);
+    const d = g.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const hex = (c) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  for (const m of document.querySelectorAll('meta[name="theme-color" i]')) {
+    if (m.media && !matchMedia(m.media).matches) continue;
+    const c = rgba(m.content.trim().toLowerCase());
+    if (c && c[3] > 0.5) return hex(c);
+  }
+  if (!document.body) return '';
+  const layers = [];
+  let e = document.elementFromPoint(innerWidth / 2, 3) || document.body;
+  for (; e; e = e.parentElement || e.getRootNode().host) {
+    const c = rgba(getComputedStyle(e).backgroundColor);
+    if (c && c[3] > 0) layers.push(c);
+    if (c && c[3] === 1) break;
+  }
+  if (!layers.length || layers.at(-1)[3] < 1) {
+    const body = rgba(getComputedStyle(document.body).backgroundColor);
+    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    const dark = scheme.includes('dark') && (!scheme.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
+    layers.push(body && body[3] === 1 ? body : dark ? [18, 18, 18, 1] : [255, 255, 255, 1]);
+  }
+  return hex(layers.reduceRight((under, c) => under.map((v, i) => i < 3 ? v + (c[i] - v) * c[3] : 1)));
+})()"#;
+
+fn measure_color(b: &Browser, id: u32) {
+    let Some(tab) = b.tab(id) else { return };
+    let Some(view) = &tab.view else { return };
+    if tab.napping { return }
+    view.eval(COLOR, move |b, json| {
+        let Ok(Value::String(color)) = serde_json::from_str(&json) else { return };
+        let valid = color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|c| c.is_ascii_hexdigit());
+        if valid && b.tab(id).is_some_and(|t| t.color != color) { b.patch(id, |t| t.color = color) }
+    });
+}
+
+// ---- Zoom
+
+const STEPS: [u32; 17] = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+
+fn step(now: u32, delta: i64) -> u32 {
+    match delta {
+        1.. => STEPS.into_iter().find(|s| *s > now).unwrap_or(500),
+        0 => 100,
+        _ => STEPS.into_iter().rev().find(|s| *s < now).unwrap_or(25),
+    }
+}
+
+pub fn host(url: &str) -> &str {
+    let Some((scheme, rest)) = url.split_once("://") else { return "" };
+    if scheme == "file" { return "file" }
+    rest.split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default()
+}
+
+fn zoom_of(b: &Browser, id: u32) -> u32 {
+    b.tab(id).and_then(|t| b.page.zoom.get(host(&t.url)).copied()).unwrap_or(100)
+}
+
+/// Gibt der View den Zoom ihrer Website.
+fn apply_zoom(b: &mut Browser, id: u32) {
+    let want = zoom_of(b, id);
+    let Some(view) = b.tab(id).and_then(|t| t.view.as_ref()) else { return };
+    // Auch bei gleichem Wert: Was vom Mausrad kam, vergisst WebView2 sonst bei der nächsten Navigation.
+    unsafe { _ = view.controller.SetZoomFactor(want as f64 / 100.0) };
+    b.page.zoom_set.insert(id, want);
+}
+
+fn set_zoom(b: &mut Browser, id: u32, percent: u32) {
+    let Some(host) = b.tab(id).map(|t| host(&t.url).to_owned()).filter(|h| !h.is_empty()) else { return };
+    if percent == 100 { b.page.zoom.remove(&host); } else { b.page.zoom.insert(host.clone(), percent); }
+    for id in b.tabs.iter().filter(|t| self::host(&t.url) == host).map(|t| t.id).collect::<Vec<_>>() { apply_zoom(b, id) }
+    b.emit("zoom", json!({"tab": id, "percent": percent}));
+    save(b);
+}
+
+/// Strg+Mausrad regelt WebView2 selbst, hier kommt nur das Ergebnis an.
+fn zoom_changed(b: &mut Browser, id: u32, percent: u32) {
+    if b.page.zoom_set.get(&id).is_some_and(|z| *z != percent) { set_zoom(b, id, percent) }
+}
+
+// ---- Suche in der Seite
+
+fn find(b: &mut Browser, id: u32, text: &str, next: i64, reply: Reply) -> Result<()> {
+    let none = json!({"current": 0, "total": 0});
+    let (Some(env), Some(web)) = (b.env.clone(), b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone())) else {
+        reply.send(Ok(none));
+        return Ok(());
+    };
+    if text.is_empty() {
+        if let Some(f) = b.page.find.get_mut(&id) {
+            f.text.clear();
+            if let Some(old) = f.waiting.take() { old.send(Ok(none.clone())) }
+            unsafe { _ = f.com.Stop() };
+            // Ein Sprung, der gerade noch läuft, malt seinen Treffer erst danach.
+            ui_thread::after(200, move |b| {
+                if let Some(f) = b.page.find.get(&id).filter(|f| f.text.is_empty()) { unsafe { _ = f.com.Stop() } }
+            });
+        }
+        reply.send(Ok(none));
+        return Ok(());
+    }
+    if let Entry::Vacant(slot) = b.page.find.entry(id) {
+        match finder(id, &web) {
+            Ok(com) => _ = slot.insert(Find { com, text: String::new(), waiting: None, asked: 0, told: (0, 0) }),
+            Err(e) => { reply.send(Err(e.to_string())); return Ok(()) }
+        }
+    }
+    unsafe {
+        let f = b.page.find.get_mut(&id).unwrap();
+        if let Some(old) = f.waiting.replace(reply) { old.send(Ok(none)) }
+        f.asked += 1;
+        let asked = f.asked;
+        // Ohne Treffer oder bei nur einem kommt kein Ereignis. Dann gilt nach kurzer Zeit der letzte Stand.
+        ui_thread::after(400, move |b| if b.page.find.get(&id).is_some_and(|f| f.asked == asked) { answer_find(b, id) });
+        if f.text == text && next != 0 {
+            return if next < 0 { f.com.FindPrevious() } else { f.com.FindNext() };
+        }
+        f.text = text.to_owned();
+        let options = env.cast::<ICoreWebView2Environment15>()?.CreateFindOptions()?;
+        let term = wide(text);
+        options.SetFindTerm(PCWSTR(term.as_ptr()))?;
+        options.SetSuppressDefaultFindDialog(true)?;
+        options.SetShouldHighlightAllMatches(true)?;
+        f.com.Stop()?;
+        f.com.Start(&options, &FindStartCompletedHandler::create(Box::new(move |_| {
+            ui_thread::later(move |b| found(b, id));
+            Ok(())
+        })))
+    }
+}
+
+fn finder(id: u32, web: &ICoreWebView2) -> Result<ICoreWebView2Find> {
+    let mut token = 0;
+    unsafe {
+        let com = web.cast::<ICoreWebView2_28>()?.Find()?;
+        com.add_MatchCountChanged(&FindMatchCountChangedEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| found(b, id));
+            Ok(())
+        })), &mut token)?;
+        com.add_ActiveMatchIndexChanged(&FindActiveMatchIndexChangedEventHandler::create(Box::new(move |_, _| {
+            ui_thread::later(move |b| found(b, id));
+            Ok(())
+        })), &mut token)?;
+        Ok(com)
+    }
+}
+
+fn find_state(f: &Find) -> (i32, i32) {
+    let (mut current, mut total) = (0, 0);
+    unsafe { _ = f.com.ActiveMatchIndex(&mut current); _ = f.com.MatchCount(&mut total) };
+    (current.max(0), total.max(0))
+}
+
+fn found(b: &mut Browser, id: u32) {
+    let Some(f) = b.page.find.get_mut(&id).filter(|f| !f.text.is_empty()) else { return };
+    let (current, total) = find_state(f);
+    if total == 0 || current == 0 { return }
+    if std::mem::replace(&mut f.told, (current, total)) != (current, total) {
+        b.emit("find", json!({"tab": id, "current": current, "total": total}));
+    }
+    answer_find(b, id);
+}
+
+fn answer_find(b: &mut Browser, id: u32) {
+    let Some(f) = b.page.find.get_mut(&id) else { return };
+    let (current, total) = if f.text.is_empty() { (0, 0) } else { find_state(f) };
+    if let Some(reply) = f.waiting.take() { reply.send(Ok(json!({"current": current, "total": total}))) }
+}
+
+// ---- Befehle
+
+pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
+    let id = args["id"].as_u64().map_or(b.active, |v| v as u32);
+    if cmd.starts_with("download.") { return downloads::command(b, cmd, args, reply) }
+    let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
+    match cmd {
+        "page.find" => {
+            let text = args["text"].as_str().unwrap_or_default();
+            if let Err(e) = find(b, id, text, args["next"].as_i64().unwrap_or(0), reply) {
+                eprintln!("Suche: {e}");
+                answer_find(b, id);
+            }
+            return;
+        }
+        "page.zoom" => {
+            if let Some(delta) = args["delta"].as_i64() { set_zoom(b, id, step(zoom_of(b, id), delta)) }
+            return reply.send(Ok(json!({"percent": zoom_of(b, id)})));
+        }
+        "page.print" | "page.devtools" => run(b, id, cmd),
+        "page.view_source" => view_source(b, id),
+        "permission.answer" => permissions::answer(b, args),
+        "tab.mute" => {
+            let on = args["on"] == true;
+            if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) { unsafe { _ = web.SetIsMuted(on) } }
+            b.patch(id, |t| t.muted = on);
+        }
+        "app.is_default" => return background(move || reply.send(Ok(json!(default_app::is_default())))),
+        "app.default_browser" => return background(move || reply.send(default_app::register_and_ask().map(|_| Value::Null))),
+        _ => return reply.send(Err(format!("{cmd} gibt es nicht"))),
+    }
+    reply.ok();
+}
+
+pub fn shortcut(b: &mut Browser, name: &'static str) {
+    let id = b.active;
+    match name {
+        "page.zoom_in" | "page.zoom_out" | "page.zoom_reset" => {
+            let delta = match name { "page.zoom_in" => 1, "page.zoom_out" => -1, _ => 0 };
+            set_zoom(b, id, step(zoom_of(b, id), delta));
+        }
+        "page.find_next" | "page.find_previous" => match b.page.find.get(&id).filter(|f| !f.text.is_empty()) {
+            Some(f) => unsafe { _ = if name == "page.find_next" { f.com.FindNext() } else { f.com.FindPrevious() } },
+            None => b.emit("shortcut", json!("find")),
+        },
+        "page.print" | "page.devtools" => run(b, id, name),
+        _ => view_source(b, id),
+    }
+}
+
+/// Drucken und Entwicklerwerkzeuge.
+fn run(b: &Browser, id: u32, cmd: &str) {
+    let Some(view) = b.tab(id).and_then(|t| t.view.as_ref()) else { return };
+    unsafe {
+        _ = if cmd == "page.devtools" { view.web.OpenDevToolsWindow() }
+            else { view.web.cast::<ICoreWebView2_16>().and_then(|w| w.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)) };
+    }
+}
+
+pub fn view_source(b: &mut Browser, id: u32) {
+    let Some(url) = b.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")).map(|t| t.url.clone()) else { return };
+    b.open(&format!("view-source:{url}"), Some(id), false);
+}
+
+/// Cookies und Cache im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
+pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    let mut kinds = 0;
+    for w in what {
+        kinds |= match *w {
+            "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
+            "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
+            "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
+            _ => 0,
+        };
+    }
+    if what.contains(&"history") {
+        b.page.downloads.forget();
+        save(b);
+    }
+    let Some(ui) = b.ui.as_ref().filter(|_| kinds != 0) else { return done(Ok(())) };
+    unsafe {
+        let profile = ui.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
+        let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
+        // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
+        let done = Rc::new(Cell::new(Some(done)));
+        let later = done.clone();
+        let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+            if let Some(done) = later.take() { done(result.map_err(|e| e.to_string())) }
+            Ok(())
+        }));
+        if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
+            done(Err(e.to_string()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn zoom_steps_and_hosts() {
+        assert_eq!((step(100, 1), step(100, -1), step(95, 1), step(95, -1)), (110, 90, 100, 90));
+        assert_eq!((step(500, 1), step(25, -1), step(175, 0)), (500, 25, 100));
+        assert_eq!(host("https://a@b.at:8080/x?y@z"), "b.at:8080");
+        assert_eq!((host("file:///C:/x.html"), host("about:blank")), ("file", ""));
+    }
+    #[test]
+    fn where_new_tabs_open() {
+        assert!(in_background(true, false));
+        assert!(!in_background(true, true));
+        assert!(!in_background(false, true));
+    }
+}
