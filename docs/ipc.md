@@ -62,7 +62,8 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.pos
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail}]` |
+| `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail, account}]`, `account`: in Pellucid selbst angemeldet |
+| `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab, antwortet nach Abschluss |
 | `ai.models` | `provider` | `[{id, name}]` |
 | `ai.key` | `provider, key` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück |
 | `ai.test` | `provider, model` | `{ok}` nach einer echten Mini-Anfrage |
