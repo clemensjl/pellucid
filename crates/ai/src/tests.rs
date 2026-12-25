@@ -320,6 +320,22 @@ fn forbidden_addresses() {
 }
 
 #[test]
+fn extensions_and_their_stores_belong_to_the_user() {
+    let store = "https://chromewebstore.google.com/detail/x/abc";
+    // Auch mitgegeben, ausdrücklich genannt und mit lauter Ja-Antworten nicht.
+    for url in [store, "https://chrome.google.com/webstore/detail/x", "https://microsoftedge.microsoft.com/addons/detail/x", "chrome-extension://eiaeiblijfjekdanodkjadfinkhbfgcd/app.html"] {
+        let b = Browser::new(url).page(url, "geheim", vec![el(1, "button", "Hinzufügen")]).answer(&[Once, ForSite, Once, ForSite]);
+        with(&b, url, |g| {
+            assert_eq!(kind(g.snapshot().map(|_| ())), "refused", "{url}");
+            assert_eq!(kind(g.read(None).map(|_| ())), "refused", "{url}");
+            assert_eq!(kind(g.perform(&click(1))), "refused", "{url}");
+            assert_eq!(kind(g.perform(&go(url))), "refused", "{url}");
+        });
+        assert!(b.asked().is_empty() && b.done().is_empty(), "{url}");
+    }
+}
+
+#[test]
 fn local_pages_only_when_the_user_chose_them() {
     let own = "http://127.0.0.1:8080/";
     let b = Browser::new(own).page(own, "", vec![link(1, "Weitere Seite", "http://127.0.0.1:8080/b"), link(2, "Router", "http://127.0.0.1:9000/")]);

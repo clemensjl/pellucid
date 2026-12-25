@@ -1,0 +1,34 @@
+.x-head { padding: 14px 16px 6px }
+.x-list { padding: 0 6px 4px; max-height: 350px; overflow: auto; scrollbar-width: thin }
+.x-foot { padding: 0 6px 6px }
+.x-row { display: flex; align-items: center; gap: 2px; padding-right: 5px; border-radius: 8px }
+.x-row:focus-within { background: var(--hover) }
+.x-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 4px 8px 4px 10px; border-radius: 8px; text-align: left; font-size: var(--t-s) }
+.x-open:active { background: var(--press) }
+.x-open[aria-disabled="true"] .x-face { opacity: .45 }
+.x-face { flex: none; display: grid; place-items: center; width: 20px; height: 20px; object-fit: contain; color: var(--ink-2) }
+.x-face.big { width: 36px; height: 36px }
+.x-face.big .ic { width: 30px; height: 30px }
+.x-name { flex: 1; min-width: 0; display: grid }
+.x-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.x-name small { font-size: var(--t-xs); color: var(--ink-3) }
+.x-pin { color: var(--ink-3) }
+.x-pin[aria-pressed="true"] { color: var(--ink) }
+.x-pin[aria-pressed="true"] .ic { fill: currentColor }
+@media (hover: hover) { .x-row:hover { background: var(--hover) } }
+
+.x-add { outline: 0 }
+.x-top { display: flex; gap: 14px; align-items: flex-start }
+.x-top > div { min-width: 0 }
+.x-top .o-note { margin-top: 2px }
+.x-may { margin: 16px 0 0; font-size: var(--t-s); font-weight: 600 }
+.x-rights { margin: 4px 0 0; padding: 0 0 0 17px; max-height: 270px; overflow: auto; scrollbar-width: thin; font-size: var(--t-s); line-height: 1.45; border-radius: 4px }
+.x-rights li { padding: 3px 0; overflow-wrap: anywhere }
+.x-rights li::marker { color: var(--ink-3) }
+.x-rights + .o-note { margin-top: 10px }
+.x-act { margin-top: 18px }
+.x-act [aria-busy] { opacity: .65 }
+.x-wait { height: 3px; margin-top: 16px; border-radius: 2px; background: var(--press); overflow: hidden }
+.x-wait i { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--ink); animation: x-wait 1.1s ease-in-out infinite alternate }
+@keyframes x-wait { from { transform: translateX(0) } to { transform: translateX(186%) } }
+@media (prefers-reduced-motion: reduce) { .x-wait i { animation: none; width: 100%; opacity: .4 } }

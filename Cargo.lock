@@ -551,9 +551,11 @@ version = "0.2.0"
 dependencies = [
  "base64",
  "ed25519-compact",
+ "flate2",
  "pellucid-ai",
  "pellucid-shield",
  "pellucid-store",
+ "serde",
  "serde_json",
  "ureq",
  "webview2-com",

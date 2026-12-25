@@ -120,7 +120,11 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #bar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 780px) minmax(max-content, 1fr); align-items: center; gap: 8px; height: var(--bar-h); padding: 1px 8px 7px }
 /* Darunter liegen Lesezeichen statt der Seite, dort reicht der engere Abstand. */
 .marked #bar { height: 46px; padding-bottom: 3px }
-.side { display: flex; gap: 2px }
+.side, #exts { display: flex; gap: 2px }
+#exts:empty { display: none }
+#exts img { width: 20px; height: 20px; object-fit: contain }
+#puzzle.asks::after { content: ""; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--pane-solid) }
+@media (max-width: 760px) { #exts .pin { display: none } }
 .end { justify-content: flex-end }
 #reload .ic { transition: transform var(--mid) var(--out), opacity var(--fast) }
 .badge { position: absolute; right: 0; bottom: 2px; min-width: 15px; height: 14px; padding: 0 3.5px; border-radius: 7px; font: 600 9.5px/14px var(--font); font-variant-numeric: tabular-nums; text-align: center; color: var(--pane-solid); background: var(--ink-2) }
@@ -165,9 +169,10 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #chips { display: flex; gap: 2px }
 .chip { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 4px; border-radius: 7px; font-size: var(--t-xs); font-weight: 600; color: var(--ink); background: var(--hover); white-space: nowrap; animation: chip var(--mid) var(--out) }
 .chip .ic { width: 18px; height: 18px }
+.chip.main { color: var(--pane-solid); background: var(--ink); padding-right: 10px }
 .chip.bare { padding: 0 8px; font-variant-numeric: tabular-nums }
 @keyframes chip { from { opacity: 0; transform: translateX(8px) } }
-@media (hover: hover) { .chip:hover { background: var(--press) } }
+@media (hover: hover) { .chip.main:hover { opacity: .88 } .chip:not(.main):hover { background: var(--press) } }
 @media (max-width: 720px) { .chip:not(.bare) span { display: none } .chip:not(.bare) { padding: 0 4px } }
 @media (max-width: 560px) { #forward { display: none } }
 

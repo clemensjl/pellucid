@@ -1,6 +1,6 @@
 //! Dünne Hülle um eine WebView2-Instanz.
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
     Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
@@ -33,6 +33,21 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
     take_pwstr(out)
 }
 
+/// Läuft die Laufzeit mit Erweiterungen, leben Oberfläche und Overlay in einem eigenen Profil: Erweiterungen gelten je
+/// Profil und sehen sie so nie. Ohne Erweiterungen bleibt es bei einem, ein zweites kostet beim Start gut 100 ms.
+/// Darf nur zusammen mit `set_are_browser_extensions_enabled` gesetzt werden.
+pub static OWN_PROFILE: AtomicBool = AtomicBool::new(true);
+fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
+    unsafe {
+        if !ui || !OWN_PROFILE.load(Ordering::Relaxed) { return env.CreateCoreWebView2Controller(host, handler) }
+        let env: ICoreWebView2Environment10 = env.cast()?;
+        let options = env.CreateCoreWebView2ControllerOptions()?;
+        options.SetProfileName(UI_PROFILE)?;
+        env.CreateCoreWebView2ControllerWithOptions(host, &options, handler)
+    }
+}
+const UI_PROFILE: PCWSTR = windows::core::w!("ui");
+
 impl View {
     /// `transparent` für Oberfläche und Overlay, damit das Fensterglas durchscheint.
     /// `done` kommt genau einmal, auch wenn schon der Aufruf scheitert.
@@ -64,7 +79,7 @@ impl View {
             }
             Ok(())
         }));
-        if let Err(e) = unsafe { env.CreateCoreWebView2Controller(host, &handler) } {
+        if let Err(e) = controller(env, host, transparent, &handler) {
             eprintln!("WebView konnte nicht angelegt werden: {e}");
             unsafe { _ = DestroyWindow(host) };
             if let Some(done) = failed.take() { ui_thread::later(move |b| done(b, Err(e))) }

@@ -2,7 +2,7 @@
 import { call, on } from './ipc.js';
 import { t, setLanguage } from './i18n.js';
 import './bar/words.js';
-import { state, activeTab, internal } from './bar/state.js';
+import { state, activeTab, internal, extensionOf } from './bar/state.js';
 import { icon, hostOf } from './bar/icons.js';
 import * as float from './bar/float.js';
 import * as tabs from './bar/tabs.js';
@@ -117,11 +117,11 @@ function shield(tab) {
 }
 
 function shieldPanel(at, align) {
-  const tab = activeTab();
+  const tab = activeTab(), ext = extensionOf(tab.url);
   if (address.editing() && at !== $('shield')) return;
   float.toggle('shield', {
     at, align, w: 304, h: 420,
-    data: { id: tab.id, url: tab.url, inner: internal(tab), host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: state.brand },
+    data: { id: tab.id, url: tab.url, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
     onPick: (d) => d.settings && ctx.newTab('pellucid:settings'),
   });
 }
@@ -135,7 +135,7 @@ function menu(focusFirst) {
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
     new: () => call('tab.new'), reopen: () => call('tab.reopen'),
-    history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), settings: page('settings'),
+    history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
@@ -150,6 +150,7 @@ function menu(focusFirst) {
       { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
       { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
       { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
+      { id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' },
       { sep: true },
       { row: 'zoom', off: inner, percent: zooms.get(state.active) ?? 100 },
       { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off: inner },
@@ -211,6 +212,7 @@ const asks = [];           // offene Berechtigungsfragen
 function notices() {
   const tab = activeTab();
   if (!tab) return;
+  extensions();
   const urls = popups.get(tab.id);
   address.chip('popup', urls && {
     icon: 'popup', text: t('addr.popup'),
@@ -307,6 +309,14 @@ async function variant() {
   assistant = mod.mount(aside, ctx);
 }
 new ResizeObserver(() => { layout(); $('ai').ariaPressed = !aside.hidden && aside.offsetWidth > 0; }).observe(aside);
+let extensionModule = null;
+/** Ohne Erweiterung und abseits der Stores wird davon nichts geladen. */
+async function extensions() {
+  if (!ready || (!extensionModule && !state.extensions.list.length && !state.extensions.news && !/^https:\/\/(chromewebstore\.google|microsoftedge\.microsoft)\.com\//.test(activeTab()?.url))) return;
+  extensionModule ??= await load('./bar/extensions.js');
+  extensionModule?.draw(ctx);
+}
+on('ext', (d) => { state.extensions = d; extensions(); });
 let marksModule = null;
 async function marks() {
   if (!state.settings.bookmark_bar || !ready) return;
@@ -413,6 +423,8 @@ theme();
 wire();
 tabs.start();
 address.start();
+// Platz freihalten, damit nichts springt, wenn die Symbole kommen.
+if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => e.pinned && e.on && e.action).length) - 2}px`;
 guiding = !state.settings.setup_done;
 layout();
 draw();
@@ -423,6 +435,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
   ready = true;
   drawPage();
   marks();
+  extensions();
   if (!state.settings.setup_done) {
     const mod = await load('./setup/setup.js');
     if (mod) {

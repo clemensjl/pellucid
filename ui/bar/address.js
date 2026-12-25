@@ -1,7 +1,7 @@
 // Adressleiste: zeigt die Domain, wird beim Hineinklicken zur vollen Adresse, schlägt ab dem ersten Zeichen vor.
 import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
-import { state, activeTab, internal } from './state.js';
+import { state, activeTab, internal, extensionOf } from './state.js';
 import { icon, engine, hostOf } from './icons.js';
 import { open, post, close, showing, toggle } from './float.js';
 import { select, titleOf } from './tabs.js';
@@ -25,7 +25,7 @@ let soon = 0;
 
 // ---- Anzeige
 
-const urlOf = (tab) => (internal(tab) && !/settings|history|bookmarks|downloads/.test(tab?.url ?? '') ? '' : tab?.url ?? '');
+const urlOf = (tab) => (internal(tab) && !/settings|history|bookmarks|downloads|extensions/.test(tab?.url ?? '') ? '' : tab?.url ?? '');
 let drawn = '';
 export function draw() {
   const tab = activeTab();
@@ -37,11 +37,11 @@ export function draw() {
   if (!active) input.value = url;
   const inner = internal(tab);
   shown.classList.toggle('empty', !url);
-  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : hostOf(url) || url;
-  const local = inner || /^(file|about|view-source):/.test(url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(url);
+  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? (hostOf(url) || url);
+  const local = inner || /^(file|about|view-source|chrome-extension):/.test(url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(url);
   const bad = !local && url.startsWith('http:');
   lead.classList.toggle('bad', bad);
-  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download' }[url.slice(9)] ?? 'settings' : local ? 'file' : 'lock');
+  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : local ? 'file' : 'lock');
   site.replaceChildren(pic);
   if (bad) {
     const s = document.createElement('span');
@@ -76,7 +76,7 @@ function showFace() {
 
 // ---- Hinweise im Feld (Zoom, Pop-up, Frage)
 
-export function chip(name, { icon: pic, text, action, ttl } = {}) {
+export function chip(name, { icon: pic, text, action, ttl, main } = {}) {
   let el = [...chips.children].find((c) => c.name === name);
   if (el) clearTimeout(el.timer);
   if (!action) return el?.remove();
@@ -87,6 +87,7 @@ export function chip(name, { icon: pic, text, action, ttl } = {}) {
     chips.append(el);
   }
   el.classList.toggle('bare', !pic);
+  el.classList.toggle('main', !!main);
   const label = document.createElement('span');
   label.textContent = text;
   el.replaceChildren(...(pic ? [icon(pic)] : []), label);

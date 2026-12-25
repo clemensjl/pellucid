@@ -7,6 +7,7 @@ mod browser;
 mod browsers;
 mod caption;
 mod data;
+mod extensions;
 mod import_bridge;
 mod ipc;
 mod overlay;

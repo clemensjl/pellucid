@@ -74,6 +74,15 @@ fn is_local(url: &Url) -> bool {
     }
 }
 
+/// Seiten, die nie der KI gehören: Pellucid selbst, Seiten von Erweiterungen (etwa ein Passwortmanager) und
+/// die Läden, aus denen man Erweiterungen installiert.
+fn off_limits(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_end_matches('.');
+    matches!(url.scheme(), "pellucid" | "chrome-extension" | "extension" | "chrome" | "edge" | "devtools")
+        || matches!(host, "chromewebstore.google.com" | "microsoftedge.microsoft.com")
+        || (host == "chrome.google.com" && url.path().starts_with("/webstore"))
+}
+
 // ---- Seiteninhalt als Daten
 
 /// Rahmt Text von Webseiten ein. Die Grenze ist je Aufruf zufällig, eine Seite kann sie also nicht nachbauen.
@@ -354,11 +363,12 @@ impl<'a> Gate<'a> {
     }
 
     fn may_read(&self, tab: u32, url: &str) -> bool {
+        if Url::parse(url).is_ok_and(|u| off_limits(&u)) { return false }
         let site = Site::parse(url);
         // Mitgegebene Tabs darf er lesen, solange sie noch auf der Website von damals stehen.
         self.assigned.iter().any(|(t, was)| *t == tab && match (Site::parse(was), &site) {
             (Some(was), Some(now)) => was.covers(now),
-            _ => was == url && !url.starts_with("pellucid:"),
+            _ => was == url,
         }) || site.is_some_and(|s| self.open_to(&s))
     }
     fn open_to(&self, site: &Site) -> bool { self.sites.iter().chain(&self.visit).any(|s| s.covers(site)) }
@@ -689,6 +699,7 @@ impl<'a> Gate<'a> {
         let url = Url::parse(text).or_else(|e| if text.contains("://") || text.contains(char::is_whitespace) { Err(e) } else { Url::parse(&format!("https://{text}")) });
         let Ok(url) = url else { return refused("This is not a valid address. Use a full https:// address.") };
         let Some(site) = Site::of(&url) else { return refused("Only http and https addresses can be opened.") };
+        if off_limits(&url) { return refused("Extension stores are off limits. Only the user can install extensions.") }
         if !url.username().is_empty() || url.password().is_some() { return refused("Addresses with login data are not allowed.") }
         if url.as_str().len() > 4000 { return refused("The address is too long.") }
         if is_local(&url) && !self.sites.iter().any(|s| s.covers(&site)) && !self.user_named(&url) {

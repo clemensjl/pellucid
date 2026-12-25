@@ -223,6 +223,8 @@ fn selected(b: &mut Browser, tab: u32, json: &str) {
     if !enabled(b) || b.settings["ai"]["selection_bar"] == false || b.active != tab || acting(b, tab) { return }
     let Ok(event) = serde_json::from_str::<Value>(json) else { return };
     if event["name"] != BINDING { return }
+    // Seiten von Erweiterungen gehen die KI nichts an, etwa der Tresor eines Passwortmanagers.
+    if b.tab(tab).is_some_and(|t| t.url.starts_with("chrome-extension://")) { return }
     let Ok(s) = serde_json::from_str::<Value>(event["payload"].as_str().unwrap_or_default()) else { return };
     let mut zoom = 1.0;
     if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { unsafe { _ = v.controller.ZoomFactor(&mut zoom) } }
