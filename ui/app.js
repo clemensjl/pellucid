@@ -58,26 +58,39 @@ export function layout() {
   body.classList.toggle('full', full);
   body.classList.toggle('peek', full && peek && !page);
   body.classList.toggle('max', maximized);
+  body.classList.toggle('marked', !!state.settings.bookmark_bar);
   $('marks').hidden = !state.settings.bookmark_bar;
   // Das Setup braucht das ganze Fenster, auch wenn schon eine Website offen ist (erster Start über einen Link).
-  const top = guiding ? innerHeight : full && !peek ? 0 : 86 + (state.settings.bookmark_bar ? 34 : 0);
+  const top = guiding ? innerHeight : full && !peek ? 0 : state.settings.bookmark_bar ? 122 : 90;
   const right = full && !peek ? 0 : aside.hidden ? 0 : aside.offsetWidth;
-  const key = `${top}|${right}`;
+  // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
+  const grip = maximized ? 0 : 4;
+  const max = full ? null : { right: 44, top: grip, w: 44, h: 40 - grip };
+  const key = `${top}|${right}|${full}|${maximized}`;
   if (key === sent) return;
   sent = key;
-  call('layout.set', { top, right });
+  call('layout.set', { top, right, max });
 }
 
 // ---- Knöpfe
 
 const tip = (el, text, key) => { el.ariaLabel = text; el.title = key ? `${text} (${key})` : text; };
 function names() {
+  caps();
   const ctrl = t('key.ctrl');
   tip($('back'), t('nav.back'), 'Alt+←');
   tip($('forward'), t('nav.forward'), 'Alt+→');
   tip($('downloads'), t('bar.downloads'), `${ctrl}+J`);
   tip($('menu'), t('bar.menu'));
   tip($('ai'), t('bar.assistant'), `${ctrl}+E`);
+}
+function caps() {
+  const { maximized } = state.win;
+  $('caps').ariaLabel = t('win.label');
+  tip($('win-min'), t('win.min'));
+  tip($('win-max'), t(maximized ? 'win.restore' : 'win.max'));
+  tip($('win-close'), t('win.close'));
+  $('win-max').replaceChildren(icon(maximized ? 'winrestore' : 'winmax'));
 }
 let shape = '';
 function nav() {
@@ -116,7 +129,7 @@ function openDownloads() {
   $('downloads').classList.remove('fresh');
   float.toggle('downloads', { at: $('downloads'), align: 'end', w: 348, h: 440, onPick: (d) => d.all && ctx.newTab('pellucid:downloads') });
 }
-function openMenu(focusFirst) {
+function menu(focusFirst) {
   const inner = internal(activeTab());
   const ctrl = t('key.ctrl');
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
@@ -126,7 +139,7 @@ function openMenu(focusFirst) {
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), quit: () => call('app.quit'),
   };
-  float.toggle('menu', {
+  return {
     at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
     data: { focusFirst, items: [
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
@@ -144,8 +157,10 @@ function openMenu(focusFirst) {
       { id: 'settings', label: t('menu.settings'), icon: 'settings' },
       { id: 'quit', label: t('menu.quit', { brand: state.brand }), icon: 'quit' },
     ] },
-  });
+  };
 }
+const openMenu = (focusFirst) => float.toggle('menu', menu(focusFirst));
+on('overlay.ready', () => setTimeout(() => requestIdleCallback(() => float.warm('menu', menu(false)), { timeout: 2000 }), 400));
 let findModule = null;
 async function find() {
   if (internal(activeTab())) return;
@@ -163,9 +178,18 @@ function wire() {
   act('downloads', openDownloads);
   act('menu', (e) => openMenu(e.detail === 0));
   act('ai', () => assistant?.toggle());
+  $('win-min').append(icon('winmin'));
+  $('win-close').append(icon('winclose'));
+  for (const what of ['min', 'max', 'close']) $(`win-${what}`).onclick = () => call(`win.${what}`);
+  $('corner').onpointerdown = (e) => { if (e.button === 0) call('win.resize_top', { corner: true }); };
   names();
 }
-addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
+addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, textarea')) return;
+  e.preventDefault();
+  // Die freie Leiste ist die Titelleiste. Meist öffnet WebView2 dort das Fenstermenü schon selbst, dann kommt hier nichts an.
+  if (e.target.id === 'tabs' || e.target.id === 'caps' || e.target.closest('.cap')) call('win.menu');
+});
 addEventListener('keydown', (e) => {
   const zoom = { '+': 1, '-': -1, 0: 0 }[e.key];
   if (e.ctrlKey && !e.altKey && zoom !== undefined && !internal(activeTab())) { e.preventDefault(); doZoom(zoom); }
@@ -339,12 +363,15 @@ on('win', (d) => {
   theme();
   layout();
   tabs.layout();
+  if (was.maximized !== d.maximized) caps();
   if ((d.fullscreen && !was.fullscreen) || (d.page_fullscreen && !was.page_fullscreen)) {
     peek = false;
     layout();
     setTimeout(() => state.win.fullscreen || state.win.page_fullscreen ? float.open('hint', { at: { x: innerWidth / 2 - 130, y: 28 }, w: 260, h: 60, focus: false, data: { text: t(d.page_fullscreen ? 'full.esc' : 'full.f11') } }) : 0, 250);
   }
 });
+// Über dem Maximieren-Knopf liegt ein Fenster von Windows, die Maus kommt hier nicht an.
+on('win.max_button', ({ over, down }) => { $('win-max').classList.toggle('over', over); $('win-max').classList.toggle('down', down); });
 on('focus', (yes) => { state.focused = yes; body.classList.toggle('blur', !yes); });
 on('settings', (d) => {
   const before = state.settings;

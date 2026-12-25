@@ -4,6 +4,7 @@ mod ai_bridge;
 mod assets;
 mod brand;
 mod browser;
+mod caption;
 mod data;
 mod ipc;
 mod overlay;

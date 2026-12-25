@@ -12,6 +12,9 @@ pub struct View {
     host: HWND,
     pub controller: ICoreWebView2Controller,
     pub web: ICoreWebView2,
+    /// Zuletzt gesetzt. Dieselbe Größe noch einmal zu setzen kostet beim Tabwechsel Bilder.
+    at: Cell<Option<RECT>>,
+    shown: Cell<Option<bool>>,
 }
 
 impl Drop for View {
@@ -53,7 +56,7 @@ impl View {
                     let c2: ICoreWebView2Controller2 = controller.cast()?;
                     unsafe { c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 })? };
                 }
-                Ok(View { host, controller, web })
+                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None) })
             });
             if view.is_err() { unsafe { _ = DestroyWindow(host) } }
             if let Some(done) = done.take() {
@@ -69,6 +72,7 @@ impl View {
     }
 
     pub fn bounds(&self, r: RECT) {
+        if self.at.replace(Some(r)) == Some(r) { return }
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         unsafe {
             _ = SetWindowPos(self.host, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -77,27 +81,32 @@ impl View {
     }
 
     pub fn show(&self, on: bool) {
+        if self.shown.replace(Some(on)) == Some(on) { return }
         unsafe {
             _ = self.controller.SetIsVisible(on);
             _ = ShowWindow(self.host, if on { SW_SHOWNA } else { SW_HIDE });
         }
     }
 
-    /// Spart eine Ecke aus, `None` hebt das auf.
-    pub fn cut(&self, hole: Option<RECT>) {
-        use windows::Win32::Graphics::Gdi::*;
-        unsafe {
-            let Some(h) = hole else {
-                SetWindowRgn(self.host, None, true);
-                return;
-            };
-            let c = window::client(self.host);
-            let (all, hole) = (CreateRectRgn(0, 0, c.right, c.bottom), CreateRectRgn(h.left, h.top, h.right, h.bottom));
-            CombineRgn(Some(all), Some(all), Some(hole), RGN_DIFF);
-            _ = DeleteObject(hole.into());
-            // Die Region gehört danach Windows.
-            SetWindowRgn(self.host, Some(all), true);
-        }
+    /// Direkt unter diese andere View, damit sie noch zu sehen bleibt.
+    pub fn below(&self, other: &View) {
+        unsafe { _ = SetWindowPos(self.host, Some(other.host), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+
+    /// Meldet sich, sobald die View wieder ein Bild gezeichnet hat, bei `first` das erste mit Inhalt.
+    /// Ohne Gewähr: Wechselt die Seite dabei, kommt nie etwas oder gleich `false`.
+    pub fn painted(&self, first: bool, done: impl FnOnce(&mut Browser, bool) + 'static) {
+        const NEXT: &str = "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))";
+        const FIRST: &str = "new Promise((r) => new PerformanceObserver((l, o) => { o.disconnect(); requestAnimationFrame(() => r(1)) }).observe({ type: 'paint', buffered: true }))";
+        let params = serde_json::json!({"expression": if first { FIRST } else { NEXT }, "awaitPromise": true, "returnByValue": true});
+        let (method, params) = (wide("Runtime.evaluate"), wide(&params.to_string()));
+        let mut done = Some(done);
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
+            let ok = hr.is_ok() && !json.contains("exceptionDetails");
+            if let Some(done) = done.take() { ui_thread::later(move |b| done(b, ok)) }
+            Ok(())
+        }));
+        unsafe { _ = self.web.CallDevToolsProtocolMethod(PCWSTR(method.as_ptr()), PCWSTR(params.as_ptr()), &handler) };
     }
 
     pub fn focus(&self) {

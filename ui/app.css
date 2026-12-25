@@ -18,8 +18,7 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 
 /* Farbe der Seite: eigene Ebenen, die sich nur über die Deckkraft ablösen. */
 #tint, #tint i { position: absolute; inset: 0; pointer-events: none }
-/* Die Fensterknöpfe zeichnet Windows ohne diese Farbe, darum läuft sie davor aus. */
-#tint { z-index: -1; mask: linear-gradient(to left, transparent 146px, #000 720px) }
+#tint { z-index: -1 }
 #tint i { opacity: 0; transition: opacity var(--slow) linear }
 #tint i.on { opacity: var(--tint-amount) }
 :root { --tint-amount: .15 }
@@ -38,8 +37,9 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 
 /* ---- Tabs */
 #tabs { position: relative; display: flex; height: var(--tabs-h); padding-left: 6px; app-region: drag }
-#grip { position: absolute; inset: 0 0 auto; height: 4px; z-index: 5; cursor: ns-resize; app-region: no-drag }
-.max #grip, .full #grip { display: none }
+#grip { position: fixed; inset: 0 0 auto; height: 4px; z-index: 12; cursor: ns-resize; app-region: no-drag }
+#corner { position: fixed; top: 0; right: 0; width: 8px; height: 8px; z-index: 12; cursor: nesw-resize; app-region: no-drag }
+.max #grip, .full #grip, .max #corner, .full #corner { display: none }
 #strip { position: relative; flex: none; height: 100%; app-region: no-drag }
 #strip.over { overflow: auto hidden; scrollbar-width: none; mask: linear-gradient(90deg, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent) }
 #run { position: relative; height: 100% }
@@ -93,8 +93,33 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 .settling .tab.held, .settling #lit { z-index: 2; transition: transform 340ms var(--settle) }
 .settling #lit { z-index: 1 }
 
+/* ---- Fensterknöpfe, auch über dem Setup. Die Trefferfläche reicht bis in die Ecke, zu sehen ist nur die Scheibe darin. */
+#caps { position: fixed; top: 0; right: 0; z-index: 11; display: flex; width: var(--caps-w); height: var(--tabs-h); app-region: no-drag }
+.cap { position: relative; flex: 1; display: grid; place-items: center; padding-top: 2px; color: var(--ink-2) }
+.cap::before { content: ""; position: absolute; inset: 6px 3px 4px; border-radius: 9px; background: var(--hover); opacity: 0; transition: opacity var(--fast) }
+.cap > .ic { position: relative; width: 18px; height: 18px }
+.blur .cap { color: var(--ink-3) }
+@media (hover: hover) { .cap:hover, .blur .cap:hover { color: var(--ink) } .cap:hover::before { opacity: 1 } #win-close:hover, .blur #win-close:hover { color: #fff } }
+.cap.over, .blur .cap.over { color: var(--ink) }
+.cap.over::before { opacity: 1 }
+.cap:active::before, .cap.down::before { opacity: 1; background: var(--press); transition: none }
+#win-close::before, #win-close:active::before { background: var(--close) }
+#win-close:active::before { opacity: .8 }
+#win-close:active { color: #fff }
+.cap:focus-visible { outline: none }
+.cap:focus-visible::before { outline: 2px solid var(--focus); outline-offset: -2px; opacity: 1 }
+#win-close:focus-visible { color: #fff }
+@media (forced-colors: active) {
+  .cap, .blur .cap { color: ButtonText }
+  .cap::before, #win-close::before { forced-color-adjust: none; background: Highlight }
+  .cap:hover, .cap.over, .cap:focus-visible, .blur .cap:hover { color: HighlightText; forced-color-adjust: none }
+}
+.full #caps { display: none }
+
 /* ---- Leiste */
-#bar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 780px) minmax(max-content, 1fr); align-items: center; gap: 8px; height: var(--bar-h); padding: 0 8px 4px }
+#bar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 780px) minmax(max-content, 1fr); align-items: center; gap: 8px; height: var(--bar-h); padding: 1px 8px 7px }
+/* Darunter liegen Lesezeichen statt der Seite, dort reicht der engere Abstand. */
+.marked #bar { height: 46px; padding-bottom: 3px }
 .side { display: flex; gap: 2px }
 .end { justify-content: flex-end }
 #reload .ic { transition: transform var(--mid) var(--out), opacity var(--fast) }
@@ -154,7 +179,7 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #address.finding > :not(#find) { visibility: hidden }
 
 /* ---- Lesezeichenleiste */
-#marks { display: flex; align-items: flex-start; height: var(--marks-h); padding: 0 6px 6px; gap: 2px }
+#marks { display: flex; align-items: flex-start; height: var(--marks-h); padding: 0 6px 8px; gap: 2px }
 #marks .row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 2px; height: 28px; overflow: hidden }
 .mark { display: flex; align-items: center; gap: 7px; height: 28px; max-width: 180px; padding: 0 9px 0 7px; border-radius: 8px; font-size: 12.5px; color: var(--ink-2) }
 .mark > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

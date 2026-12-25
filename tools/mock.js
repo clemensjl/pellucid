@@ -22,7 +22,7 @@
   if (q.has('long')) s.tabs.push(tab(90, 'http://donaudampfschifffahrtsgesellschaft.example/a/b', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#ffe600', { audible: true }), tab(91, 'https://x.at/', 'مرحبا بالعالم', '#000000', { pinned: true, muted: true }), tab(92, 'https://sleep.example/', 'Schläft', '#cc0033', { asleep: true }));
   if (q.has('long')) s.tabs.sort((a, b) => b.pinned - a.pinned);
   const tabs = () => emit('tabs', { tabs: s.tabs, active: s.active });
-  const win = { maximized: false, fullscreen: false, page_fullscreen: false, dark: s.settings.theme === 'dark' || (s.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches), buttons: { w: 138, h: 31 } };
+  const win = { maximized: false, fullscreen: false, page_fullscreen: false, dark: s.settings.theme === 'dark' || (s.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches) };
   const handlers = {
     'app.boot': () => ({ brand: 'Pellucid', version: '0.1.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, win, blocked_total: 18423 }),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },

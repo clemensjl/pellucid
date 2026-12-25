@@ -11,7 +11,7 @@ use windows::{
     core::{PCWSTR, Result, w},
 };
 
-use crate::{brand, ui_thread, wide};
+use crate::{brand, caption, ui_thread, wide};
 
 const MAIN: PCWSTR = w!("PellucidMain");
 const POPUP: PCWSTR = w!("PellucidPopup");
@@ -46,7 +46,7 @@ pub fn register() -> Result<()> {
             LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
         };
         let (large, small) = (icon(SM_CXICON), icon(SM_CXSMICON));
-        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc)] {
+        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc)] {
             let class = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc),
@@ -99,6 +99,7 @@ pub fn create_main(rect: Option<RECT>) -> Result<HWND> {
             WS_EX_APPWINDOW, MAIN, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             r.left, r.top, w, h, None, None, Some(GetModuleHandleW(None)?.into()), None,
         )?;
+        caption::drop_native_buttons(hwnd);
         apply_glass(hwnd, dark_mode(), false);
         // Rahmenberechnung mit unserem WM_NCCALCSIZE neu anstoßen.
         _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
@@ -118,11 +119,11 @@ pub fn create_host(parent: HWND, on_top: bool) -> Result<HWND> {
     }
 }
 
-/// Größe am oberen Rand ändern. Den Griff zeichnet die Oberfläche, ziehen lässt Windows.
-pub fn resize_top(hwnd: HWND) {
+/// Größe am oberen Rand oder an der rechten oberen Ecke ändern. Den Griff zeichnet die Oberfläche, ziehen lässt Windows.
+pub fn resize_top(hwnd: HWND, corner: bool) {
     unsafe {
         _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-        _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(HTTOP as usize), LPARAM(0));
+        _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(if corner { HTTOPRIGHT } else { HTTOP } as usize), LPARAM(0));
     }
 }
 
@@ -137,6 +138,12 @@ pub fn create_popup(owner: HWND) -> Result<HWND> {
         SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(1)), Some(LPARAM(0)));
         Ok(hwnd)
     }
+}
+
+/// Verhüllt ist ein Fenster für alles außer den Augen da.
+pub fn cloak(hwnd: HWND, on: bool) {
+    let on = on as i32;
+    unsafe { _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &on as *const i32 as *const _, size_of::<i32>() as u32) };
 }
 
 /// Menüs bekommen die Tastatur, ohne dass das Hauptfenster inaktiv aussieht.
@@ -160,43 +167,8 @@ pub fn client(hwnd: HWND) -> RECT {
     r
 }
 
-/// Fläche der echten Windows-Fensterknöpfe, in Pixeln der Fensterfläche. Dort darf nichts darüberliegen,
-/// dann sind sie immer sichtbar und Windows zeigt seine Andock-Vorschau.
-pub fn caption_buttons(hwnd: HWND) -> RECT {
-    let mut r = RECT::default();
-    let mut frame = RECT::default();
-    let mut at = POINT::default();
-    unsafe {
-        _ = DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, &mut r as *mut _ as *mut c_void, size_of::<RECT>() as u32);
-        _ = GetWindowRect(hwnd, &mut frame);
-        _ = ClientToScreen(hwnd, &mut at);
-    }
-    let (dx, dy) = (frame.left - at.x, frame.top - at.y);
-    RECT { left: r.left + dx, top: (r.top + dy).max(0), right: client(hwnd).right, bottom: r.bottom + dy }
-}
-
-fn clear_old_caption(hwnd: HWND) {
-    unsafe {
-        let buttons = caption_buttons(hwnd);
-        let (mut frame, mut at) = (RECT::default(), POINT::default());
-        _ = GetWindowRect(hwnd, &mut frame);
-        _ = ClientToScreen(hwnd, &mut at);
-        let (dx, dy) = (at.x - frame.left, at.y - frame.top);
-        let dc = GetDCEx(Some(hwnd), None, DCX_WINDOW | DCX_CACHE);
-        let area = RECT { left: dx, top: dy, right: buttons.left + dx, bottom: buttons.bottom + dy + 2 };
-        // Unter den Knöpfen bleibt sonst die helle Unterkante der alten Leiste stehen.
-        let edge = RECT { left: area.right, top: area.bottom - 3, right: buttons.right + dx, ..area };
-        for r in [area, edge] { FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0)); }
-        ReleaseDC(Some(hwnd), dc);
-    }
-}
-
 unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        let mut result = LRESULT(0);
-        if DwmDefWindowProc(hwnd, msg, wp, lp, &mut result).as_bool() {
-            return result;
-        }
         match msg {
             ui_thread::WM_RUN => {
                 ui_thread::drain();
@@ -222,12 +194,21 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             // WM_NCUAHDRAWCAPTION und WM_NCUAHDRAWFRAME: undokumentiert, malen dieselbe alte Titelleiste.
             0x00AE | 0x00AF => LRESULT(0),
-            // Windows malt hier neben den Fensterknöpfen auch die alte Titelleiste. Links der Knöpfe wird sie gleich
-            // wieder gelöscht: Schwarz ist im Glasrahmen durchsichtig.
-            WM_NCPAINT => {
-                let result = DefWindowProcW(hwnd, msg, wp, lp);
-                clear_old_caption(hwnd);
-                result
+            // Den Rahmen malt DWM. Alles, was Windows hier noch malen würde, wäre die alte Titelleiste.
+            WM_NCPAINT => LRESULT(0),
+            // 0x0313: Rechtsklick auf das Symbol in der Taskleiste, mit Umschalttaste.
+            0x0313 => {
+                caption::system_menu(hwnd, Some(caption::point(lp)));
+                LRESULT(0)
+            }
+            WM_NCRBUTTONUP if wp.0 == HTCAPTION as usize => {
+                caption::system_menu(hwnd, Some(caption::point(lp)));
+                LRESULT(0)
+            }
+            // Alt+Leertaste. Windows öffnet das Menü nur bei Fenstern mit eigenen Knöpfen.
+            WM_SYSCOMMAND if wp.0 as u32 & 0xfff0 == SC_KEYMENU && lp.0 == 32 => {
+                caption::system_menu(hwnd, None);
+                LRESULT(0)
             }
             // Ein neuer Titel lässt Windows die alte Titelleiste malen, bei uns mitten in die Tabs.
             // Solange das Fenster als unsichtbar gilt, malt es nicht.

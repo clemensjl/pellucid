@@ -23,6 +23,8 @@ pub struct Overlay {
     nr: Value,
     focus: bool,
     back_to_bar: bool,
+    /// Zeichnet gerade unsichtbar zur Probe.
+    warming: bool,
     pub open: bool,
 }
 
@@ -75,8 +77,29 @@ impl Overlay {
         self.send(&json!({"event": "overlay.show", "data": args}).to_string());
     }
 
+    /// Das erste Bild einer Fläche ist teuer: Fenstergröße, Schrift, Symbole, Schatten. Das passiert einmal vorab,
+    /// für Windows schon sichtbar, für den Nutzer verhüllt.
+    pub fn warm(&mut self, main: HWND, args: &Value) {
+        if !self.ready || self.wanted || self.warming { return }
+        let (Some(hwnd), Some(view)) = (self.hwnd, &self.view) else { return };
+        self.warming = true;
+        window::cloak(hwnd, true);
+        let s = window::scale(main);
+        let px = |k: &str| (args[k].as_f64().unwrap_or(1.0) * s).round() as i32;
+        unsafe { _ = SetWindowPos(hwnd, None, 0, 0, px("w"), px("h"), SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW) };
+        view.bounds(window::client(hwnd));
+        self.send(&json!({"event": "overlay.warm", "data": args}).to_string());
+    }
+    pub fn warmed(&mut self) {
+        if !std::mem::take(&mut self.warming) { return }
+        let Some(hwnd) = self.hwnd else { return };
+        unsafe { _ = ShowWindow(hwnd, SW_HIDE) };
+        window::cloak(hwnd, false);
+    }
+
     pub fn place(&mut self, main: HWND, args: &Value) {
         if !self.wanted || (!args["nr"].is_null() && args["nr"] != self.nr) { return }
+        self.warmed();
         let (Some(hwnd), Some(view)) = (self.hwnd, &self.view) else { return };
         let s = window::scale(main);
         let px = |k: &str| (args[k].as_f64().unwrap_or(0.0) * s).round() as i32;

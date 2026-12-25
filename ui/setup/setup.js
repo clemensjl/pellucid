@@ -23,8 +23,8 @@ export function run(root, ctx) {
   return new Promise((resolve) => {
     const page = h('div.pg.pg-setup', { role: 'dialog', 'aria-modal': 'true' });
     root.append(page, h('div.pg-setup-drag'));
-    // Was darunter liegt, darf weder Tastatur noch Vorleser erreichen.
-    const under = [...document.body.children].filter((e) => !e.contains(root) && !e.inert);
+    // Was darunter liegt, darf weder Tastatur noch Vorleser erreichen. Fensterknöpfe und Griffe gehen immer.
+    const under = [...document.body.children].filter((e) => !e.contains(root) && !e.inert && !['caps', 'grip', 'corner'].includes(e.id));
     under.forEach((e) => { e.inert = true; });
     let view;
 
