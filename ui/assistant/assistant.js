@@ -3,7 +3,7 @@ import { el, icon, stopIcon, favicon, isWeb, hostOf, plain, copyButton, css } fr
 import { stream, withoutCites } from './markdown.js';
 import { showAsk, actionName } from './ask.js';
 import { commands, parse, suggestions } from './commands.js';
-import { createPicker, providerName, isLocal } from './picker.js';
+import { createPicker, providerName, isLocal, USAGE } from './picker.js';
 import { hostSelection } from './selection_host.js';
 import './texts.js';
 
@@ -485,6 +485,8 @@ export function mount(root, outer) {
     const d = asks.shift();
     if (!d) return;
     if (!open) api.open(undefined, true);
+    // Im Vollbild ist die Spalte sonst verdeckt.
+    dispatchEvent(new Event('ask-wanted'));
     picker.hide();
     closeMenu();
     composer.hidden = true;
@@ -567,10 +569,11 @@ export function mount(root, outer) {
     const again = el('button', { type: 'button', class: 'as-line', text: t('as.retry'), onclick: () => { if (!turn) start(mine.q, mine.node); } });
     const settings = (key) => el('button', { type: 'button', class: 'as-solid', text: t(key), onclick: openSettings });
     const other = el('button', { type: 'button', class: 'as-solid', text: t('as.other'), onclick: () => picker.show() });
-    const byKey = provider?.needs === 'key';
+    const byKey = provider?.needs === 'key', plan = provider?.id === 'codex';
+    const usage = el('button', { type: 'button', class: 'as-solid', text: t('as.usage'), onclick: () => ctx.newTab(USAGE) });
     const [title, text, ...buttons] = {
-      auth: [t('as.err.auth'), t(byKey ? 'as.err.auth_key' : 'as.err.auth_login', { name: who }), byKey ? settings('as.err.key_button') : again, byKey ? again : other],
-      limit: [t('as.err.limit'), t('as.err.limit_text', { name: who }), other, again],
+      auth: [t('as.err.auth'), t(byKey ? 'as.err.auth_key' : 'as.err.auth_login', { name: who }), byKey ? settings('as.err.key_button') : plan ? settings('as.err.sign_in') : again, byKey || plan ? again : other],
+      limit: [t('as.err.limit'), t('as.err.limit_text', { name: who }), ...(plan ? [usage] : []), other, again],
       offline: [t('as.err.offline', { name: who }), t(isLocal(provider?.id) ? 'as.err.offline_local' : 'as.err.offline_text', { name: who }), again, other],
       missing: [t('as.err.missing', { name: who }), t('as.err.missing_text'), other, again],
       empty: [t('as.err.other'), t('as.empty_answer'), again],

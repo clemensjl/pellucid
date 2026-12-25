@@ -38,6 +38,15 @@ fn main() -> windows::core::Result<()> {
     let mut dir = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
+        #[cfg(debug_assertions)]
+        if arg == "--set" {
+            if let Some((name, value)) = args.next().as_deref().and_then(|a| a.split_once('=')) && (name.starts_with("PELLUCID_") || name.starts_with("WEBVIEW2_")) {
+                // Hier läuft noch kein zweiter Thread.
+                unsafe { std::env::set_var(name, value) }
+            }
+            continue;
+        }
         if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if !arg.starts_with("--") { urls.push(arg) }
     }
     let own_data = dir.is_some();

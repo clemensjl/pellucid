@@ -145,6 +145,8 @@ pub fn run(chat: &mut Chat, turn: &Turn) -> Result<()> {
     gate.recalls = !chat.recent(turn.budget.history).is_empty();
     events.acting(work);
     let (mut said, result) = (String::new(), work_through(chat, turn, &mut gate, &tabs, work));
+    // Ein verzögertes Speichern soll die Frage noch bekommen, bevor der Browser wieder frei ist.
+    let result = result.and_then(|answer| gate.late(true).map(|_| answer));
     events.acting(None);
     let result = result.map(|answer| said = answer);
     chat.remember(turn.text, if said.trim().is_empty() { "(stopped before finishing)" } else { &said });
@@ -224,6 +226,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
                 Err(why) => { answer(why, true); step += 1; continue }
             };
             if let Call::Finish(text) = &call {
+                gate.late(true)?;
                 let mut out = Quotes::new(&chat.pages);
                 let text = out.push(text) + &out.finish();
                 // Hat das Modell die Antwort schon geschrieben, kommt sie nicht doppelt.

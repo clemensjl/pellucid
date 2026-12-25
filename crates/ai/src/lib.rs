@@ -2,16 +2,18 @@
 //! Alles hier ist blockierend und läuft auf Hintergrund-Threads.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::{net::{IpAddr, ToSocketAddrs}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 
 pub mod agent;
 pub mod chat;
+pub mod effect;
 pub mod guard;
 pub mod providers;
 #[cfg(any(test, debug_assertions))]
 pub mod script;
 #[cfg(test)]
 mod tests;
+pub mod touchy;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -19,7 +21,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, Serialize)]
 pub struct Error {
     /// "auth" | "limit" | "offline" | "missing" (Programm fehlt) | "stopped" | "other"
-    /// Nur innerhalb des Agenten: "refused" (Regel), "denied" (Nutzer), "fenced" (`message` ist die gestoppte Adresse),
+    /// Nur innerhalb des Agenten: "refused" (Regel), "denied" (Nutzer), "fenced" und "window" (`message` ist die gestoppte Adresse, im Tab oder in einem neuen Fenster),
     /// "gone" (Tab geschlossen, beendet den Auftrag)
     pub kind: &'static str,
     pub message: String,
@@ -149,6 +151,9 @@ pub enum Action {
     Back,
 }
 
+/// Entscheidet über angehaltene Anfragen.
+pub type Judge<'a> = &'a mut (dyn FnMut(&[effect::Sent]) -> bool + Send);
+
 pub trait PageHost: Send + Sync {
     fn tabs(&self) -> Vec<TabInfo>;
     /// Lesbarer Haupttext der Seite.
@@ -163,8 +168,20 @@ pub trait PageHost: Send + Sync {
     /// Solange gesetzt, bricht der Tab jede Navigation zu anderen Websites ab, auch Weiterleitungen.
     /// `act` meldet das als Fehler "fenced" mit der Adresse als Text.
     fn fence(&self, tab: u32, allowed: Option<&[guard::Site]>) -> Result<()>;
+    /// Dasselbe für Fenster, die die Seite dabei öffnet. Deren Adresse meldet `act` als Fehler "window".
     /// Führt genau eine Aktion aus und wartet, bis die Seite ruhig ist. Ob sie erlaubt ist, entscheidet `guard`.
     /// Klick, Eingabe und Auswahl scheitern, wenn das Element nicht mehr dem letzten `inspect` entspricht.
-    fn act(&self, tab: u32, action: &Action) -> Result<()>;
+    /// `agreed`: Der Nutzer hat dem Abschicken schon zugestimmt. Sonst hält der Browser nach Klick, Eingabe und
+    /// Auswahl alles an, was etwas ändern kann (`effect`), und schickt es nur ab, wenn `judge` Ja sagt.
+    fn act(&self, tab: u32, action: &Action, agreed: bool, judge: Judge) -> Result<()>;
+    /// Legt vor, was die letzte Aktion erst nachträglich abschicken will. `last`: danach handelt die KI nicht mehr.
+    fn late(&self, _tab: u32, _last: bool, _judge: Judge) -> Result<()> { Ok(()) }
+    /// Wohin ein Rechnername zeigt. Leer: Es gibt ihn nicht. `None`: keine Antwort.
+    fn resolve(&self, host: &str) -> Option<Vec<IpAddr>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let host = host.to_owned();
+        std::thread::spawn(move || _ = tx.send((host.as_str(), 0).to_socket_addrs().map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default()));
+        rx.recv_timeout(std::time::Duration::from_secs(4)).ok()
+    }
     fn open(&self, url: &str) -> Result<u32>;
 }

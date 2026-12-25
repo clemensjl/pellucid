@@ -5,11 +5,17 @@
 //! - Links werden als Adresse geöffnet und nie angeklickt, damit kein Skript der Seite am Klick hängt.
 //! - Alles andere fragt, die Vorgabe ist Nein. Vor und nach der Frage wird das Element frisch angesehen.
 //! - Geheime Felder, lokale Adressen und fremde Protokolle gehen nie, auch nicht mit Freigabe.
+//! - Was der Nutzer nicht bestätigt hat, schickt nichts ab: Löst eine Handlung etwas anderes aus, als die Frage
+//!   zeigte, hält der Browser die Anfrage an, und die Frage nennt Ziel, Art und Inhalt (`effect`).
+//! - In Postfach, Bank, Kasse und Kontoeinstellungen liest er nur, außer der Auftrag nennt die Sache (`touchy`).
+//!
+//! Die Wortlisten unten entscheiden nur noch, ob vor dem Klick gefragt wird und ob der Name eines Knopfs dafür
+//! reicht. Kennt keine Liste das Wort, zeigt die Anfrage selbst, was passiert.
 //!
 //! Ein `Gate` lebt genau einen Auftrag lang, damit endet auch jede Freigabe.
-use crate::{Action, Cancel, Element, Error, Events, Lang, PageHost, Result, Snapshot, TabInfo};
+use crate::{Action, Cancel, Element, Error, Events, Lang, PageHost, Result, Snapshot, TabInfo, effect::Sent, touchy};
 use serde::Serialize;
-use std::{collections::HashMap, net::Ipv4Addr};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, net::{IpAddr, Ipv4Addr, Ipv6Addr}};
 use url::{Host, Url};
 
 // ---- Websites
@@ -40,21 +46,25 @@ impl std::fmt::Display for Site {
     }
 }
 
-/// Eigener PC, Heimnetz und Firmennetz.
+fn inner_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast() || ip.is_multicast()
+        || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && o[1] & 0xc0 == 64) || o[..3] == [192, 0, 0]
+}
+/// Diese Adressen vergeben manche Proxys an jeden Namen. Hinter einem Namen sagen sie darum nichts aus.
+fn benchmark(ip: Ipv4Addr) -> bool { ip.octets()[0] == 198 && ip.octets()[1] & 0xfe == 18 }
+fn inner_v6(ip: Ipv6Addr) -> bool {
+    let s = ip.segments();
+    ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80
+        || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && inner_v4(Ipv4Addr::from(((s[6] as u32) << 16) | s[7] as u32)))
+        || ip.to_ipv4().is_some_and(inner_v4)
+}
+
+/// Eigener PC, Heimnetz und Firmennetz, soweit es schon die Adresse verrät.
 fn is_local(url: &Url) -> bool {
-    fn v4(ip: Ipv4Addr) -> bool {
-        let o = ip.octets();
-        ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast() || ip.is_multicast()
-            || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && o[1] & 0xc0 == 64) || (o[0] == 198 && o[1] & 0xfe == 18) || o[..3] == [192, 0, 0]
-    }
     match url.host() {
-        Some(Host::Ipv4(ip)) => v4(ip),
-        Some(Host::Ipv6(ip)) => {
-            let s = ip.segments();
-            ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80
-                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && v4(Ipv4Addr::from(((s[6] as u32) << 16) | s[7] as u32)))
-                || ip.to_ipv4().is_some_and(v4)
-        }
+        Some(Host::Ipv4(ip)) => inner_v4(ip) || benchmark(ip),
+        Some(Host::Ipv6(ip)) => inner_v6(ip),
         Some(Host::Domain(d)) => {
             let d = d.trim_end_matches('.');
             const INNER: [&str; 9] = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "fritz.box"];
@@ -163,7 +173,7 @@ akzeptieren überweisen ueberweisen absenden herunterladen delete remove buy pur
 }
 
 /// Nur ein Netz mit Maschen: Was eine Adresse auslöst, weiß allein der Server.
-fn weighty_url(url: &Url) -> bool {
+pub(crate) fn weighty_url(url: &Url) -> bool {
     // Auch zusammengeschrieben eindeutig, etwa `deleteaccount`.
     const CLEAR: &str = "delete remove destroy logout signout unsubscribe checkout loeschen löschen kuendig kündig";
     let hit = |s: &str| URL_WORDS.split_whitespace().any(|w| s.eq_ignore_ascii_case(w)) || CLEAR.split_whitespace().any(|w| s.to_lowercase().contains(w));
@@ -226,10 +236,10 @@ pub struct Ask {
     /// "site": darf die KI auf dieser Website arbeiten? "action": darf sie genau das tun?
     pub kind: &'static str,
     pub host: String,
-    /// "open" | "click" | "type" | "type_submit" | "select" | "download"
+    /// "open" | "click" | "type" | "type_submit" | "select" | "download" | "send"
     pub action: &'static str,
     pub element: String,
-    /// Eingegebener Text oder ganze Adresse im Wortlaut.
+    /// Eingegebener Text oder ganze Adresse im Wortlaut, bei "send" was abgeschickt wird, eine Leerzeile je Anfrage.
     pub text: String,
     /// Hinweis, worauf man hier achten sollte, sonst leer.
     pub note: String,
@@ -249,7 +259,9 @@ fn denied<T>() -> Result<T> { Err(Error::new("denied", "The user said no. Do not
 fn refused<T>(why: &str) -> Result<T> { Err(Error::new("refused", why)) }
 
 /// Woher eine Adresse stammt.
-enum Via<'a> { Model, Link(&'a Element, Site), Redirect }
+enum Via<'a> { Model, Link(&'a Element, Site), Redirect, Window }
+
+const LOCAL: &str = "Addresses in the local network are off limits.";
 
 /// So oft darf der Nutzer Nein sagen, dann ist der Auftrag zu Ende.
 const MAX_DENIALS: usize = 3;
@@ -288,6 +300,14 @@ pub struct Gate<'a> {
     /// Auf der aktuellen Seite eingetippt, steht in der Frage beim Absenden.
     typed: Vec<(String, String)>,
     denied: Vec<Ask>,
+    /// Reicht dieses Ja auch für das, was die nächste Handlung abschickt?
+    sure: bool,
+    /// Anfragen, über die der Nutzer für den ganzen Auftrag entschieden hat. Ein Nein gilt immer so lange.
+    sends: Vec<(String, bool)>,
+    /// Worauf die letzte Handlung zielte, für eine späte Frage.
+    aim: String,
+    /// Rechnernamen, die nachgesehen und nicht lokal sind.
+    outside: RefCell<HashSet<String>>,
 }
 
 impl<'a> Gate<'a> {
@@ -300,6 +320,7 @@ impl<'a> Gate<'a> {
             assigned: tabs.iter().map(|t| (t.id, t.url.clone())).collect(),
             tab: work.map(|t| t.id),
             visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashMap::new(), texts: vec![], mixed: vec![], agreed: false, typed: vec![], denied: vec![],
+            sure: false, sends: vec![], aim: String::new(), outside: RefCell::default(),
         }
     }
 
@@ -315,6 +336,7 @@ impl<'a> Gate<'a> {
     /// Haupttext eines Tabs, ohne Angabe der des Arbeits-Tabs.
     pub fn read(&mut self, tab: Option<u32>) -> Result<Snapshot> {
         let Some(tab) = tab.or(self.tab) else { return refused("No page is open. Use go_to first.") };
+        self.late(false)?;
         self.arrive(tab)?;
         let page = self.host.read(tab)?;
         self.learn(tab, page)
@@ -323,6 +345,7 @@ impl<'a> Gate<'a> {
     pub fn snapshot(&mut self) -> Result<Snapshot> {
         let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
         self.seen = None;
+        self.late(false)?;
         self.arrive(tab)?;
         let page = self.host.snapshot(tab)?;
         let page = self.learn(tab, page)?;
@@ -380,7 +403,9 @@ impl<'a> Gate<'a> {
 
     /// Führt eine Aktion aus, wenn sie frei ist oder der Nutzer zustimmt.
     pub fn perform(&mut self, action: &Action) -> Result<()> {
-        self.cancel.check()?;
+        // Ein Ja gilt nur der Handlung, für die es gegeben wurde, auch wenn sie dann gar nicht stattfand.
+        (self.sure, self.agreed) = (false, false);
+        self.late(false)?;
         match action {
             Action::Navigate { url } => self.go(url, Via::Model, false),
             Action::Back | Action::Scroll { .. } => {
@@ -393,7 +418,10 @@ impl<'a> Gate<'a> {
     }
 
     /// Öffnet eine Adresse in einem neuen Tab, der dann der Arbeits-Tab ist.
-    pub fn open(&mut self, url: &str) -> Result<()> { self.go(url, Via::Model, true) }
+    pub fn open(&mut self, url: &str) -> Result<()> {
+        (self.sure, self.agreed) = (false, false);
+        self.go(url, Via::Model, true)
+    }
 
     fn touch(&mut self, r: u32, action: &Action) -> Result<()> {
         let Some(tab) = self.tab else { return refused("No page is open. Use go_to first.") };
@@ -413,6 +441,11 @@ impl<'a> Gate<'a> {
         let script_link = now.href.is_empty() || now.href.to_ascii_lowercase().starts_with("javascript:");
         if matches!(action, Action::Click { .. }) && now.role == "link" && !script_link {
             return self.go(&now.href.clone(), Via::Link(&now, here), false);
+        }
+
+        let seen = self.seen.as_ref().map_or(&[][..], |s| &s.elements);
+        if !(matches!(action, Action::Click { .. }) && harmless(&now)) && let Some(kind) = touchy::of(&url, seen) && !kind.named(&self.user, &url) {
+            return refused(&format!("This is {}. Here you may only read, because the task does not mention it. Finish and tell the user: they can ask again and name this page or what to do on it.", kind.name(self.lang)));
         }
 
         let (clean, name, text, submits) = match action {
@@ -445,6 +478,8 @@ impl<'a> Gate<'a> {
                 if !here.covers(&site) {
                     self.enter(&site, &now.name, address.as_str(), self.lang.pick("Dorthin schickt das Formular seine Daten.", "The form sends its data there.").into())?;
                     note = format!("{} {site}. {note}", self.lang.pick("Das Formular schickt an", "The form sends to"));
+                } else if !site.secure && !is_local(&address) {
+                    note = format!("{} {note}", self.lang.pick("Die Verbindung ist nicht verschlüsselt, andere im Netz können mitlesen.", "The connection is not encrypted, others on the network can read along."));
                 }
             }
             if matches!(action, Action::Click { .. }) {
@@ -475,6 +510,8 @@ impl<'a> Gate<'a> {
             }
             // Reines Tippen und Auswählen ist kein Ja zu einem Download.
             self.agreed = submits || matches!(action, Action::Click { .. });
+            // Stand das Abschicken in der Frage? Ein Name, den keine Liste kennt, sagt dem Nutzer womöglich auch nichts.
+            self.sure = submits || matches!(action, Action::Click { .. }) && weighty(&now.name);
             // Während der Frage kann viel Zeit vergangen sein.
             let again = self.host.inspect(tab, r)?;
             if !same(&now, &again) || (submits && now.filled != again.filled) || self.host.url(tab)? != url { return refused(CHANGED) }
@@ -482,6 +519,7 @@ impl<'a> Gate<'a> {
         // Auch wenn die Eingabe scheitert, kann ein Teil im Feld stehen.
         if let Action::Type { text, .. } = &clean { self.typed.push((tidy(&now.name, 80), text.clone())) }
         if submits { self.form = None }
+        self.aim = tidy(&now.name, 300);
         self.act(&clean)?;
         // Suchseiten ändern oft nur den Teil hinter `?`, das Formular bleibt dabei stehen.
         let path = |u: &str| u.split(['?', '#']).next().unwrap_or_default().to_owned();
@@ -536,7 +574,7 @@ impl<'a> Gate<'a> {
             // Innerhalb der Website: Der Link stand dort wirklich.
             Via::Model => (link.as_ref().map_or(String::new(), |(name, _)| tidy(name, 300)), by_user || root || link.is_some()),
             Via::Link(e, from) => (tidy(&e.name, 300), from.covers(&site)),
-            Via::Redirect => (String::new(), true),
+            Via::Redirect | Via::Window => (String::new(), true),
         };
         let chosen = matches!(via, Via::Model) && !by_user && !known;
         // Lange, nirgends gesehene Zeichenketten in einer selbst gebauten Adresse sind ein Versteck für Daten.
@@ -547,7 +585,11 @@ impl<'a> Gate<'a> {
         let fresh = !self.sites.iter().any(|s| s.covers(&site));
         let mut agreed = by_user || fresh;
         if fresh {
-            let note = if matches!(via, Via::Redirect) { self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into() } else { note.clone() };
+            let note = match via {
+                Via::Redirect => self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into(),
+                Via::Window => self.lang.pick("Die Seite wollte das in einem neuen Fenster öffnen.", "The page wanted to open this in a new window.").into(),
+                _ => note.clone(),
+            };
             self.enter(&site, &element, address.as_str(), note)?;
         }
         let download = matches!(&via, Via::Link(e, _) if e.kind == "download") || link.as_ref().is_some_and(|(_, kind)| kind == "download");
@@ -558,12 +600,14 @@ impl<'a> Gate<'a> {
             let action = if download { "download" } else { "open" };
             self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false, form: false })?;
             agreed = true;
-        } else if !fresh && !by_user && !root && !matches!(via, Via::Redirect) && let Some(note) = self.mixes(&site) {
+        } else if !fresh && !by_user && !root && !matches!(via, Via::Redirect | Via::Window) && let Some(note) = self.mixes(&site) {
             let ask = Ask { kind: "site", host: site.to_string(), action: "open", element, text: address.to_string(), note, site: true, form: false };
             if self.consult(ask)? == Decision::Site { self.mix(&site) }
             agreed = true;
         }
         if new_tab || self.tab.is_none() {
+            // Den alten Tab bekommt der Nutzer zurück. Was dort noch kommt, braucht vorher seine Frage.
+            self.late(true)?;
             self.cancel.check()?;
             let id = self.host.open("about:blank")?;
             self.opened.push(id);
@@ -584,12 +628,56 @@ impl<'a> Gate<'a> {
         let allowed: Vec<Site> = self.sites.iter().chain(&self.visit).cloned().collect();
         self.host.fence(tab, Some(&allowed))?;
         self.events.agreed(std::mem::take(&mut self.agreed));
-        let result = self.host.act(tab, action);
+        let (sure, host) = (std::mem::take(&mut self.sure), self.host);
+        let mut no = None;
+        let result = host.act(tab, action, sure, &mut |sent| self.judge(sent, &mut no));
         self.host.fence(tab, None)?;
         match result {
             // Der Browser hat angehalten, bevor die Anfrage an die fremde Website hinausging.
             Err(e) if e.kind == "fenced" => self.go(&e.message, Via::Redirect, false),
-            other => other,
+            Err(e) if e.kind == "window" => self.go(&e.message, Via::Window, true),
+            Err(e) => Err(e),
+            Ok(()) => no.map_or(Ok(()), Err),
+        }
+    }
+
+    /// Fragt nach dem, was die letzte Handlung erst jetzt abschickt, etwa ein verzögertes Speichern.
+    pub fn late(&mut self, last: bool) -> Result<()> {
+        let (Some(tab), host) = (self.tab, self.host) else { return Ok(()) };
+        self.cancel.check()?;
+        host.late(tab, last, &mut |sent| self.judge(sent, &mut None))
+    }
+
+    /// Darf hinaus, was der Browser angehalten hat? Alle Anfragen einer Handlung stehen in einer Frage.
+    fn judge(&mut self, sent: &[Sent], no: &mut Option<Error>) -> bool {
+        let shapes: Option<Vec<String>> = sent.iter().map(Sent::shape).collect();
+        let known = |yes: bool| shapes.as_ref().is_some_and(|all| all.iter().all(|s| self.sends.contains(&(s.clone(), yes))));
+        const NO: &str = "The page wanted to send something after this action and the user said no. It was not sent. Do not try this again. Continue without it or finish.";
+        if known(true) { return true }
+        if known(false) {
+            *no = Some(Error::new("denied", NO));
+            return false;
+        }
+        let sites: Vec<Option<Site>> = sent.iter().map(Sent::site).collect();
+        let mut host: Vec<String> = sites.iter().map(|s| s.as_ref().map_or("?".into(), Site::to_string)).collect();
+        host.dedup();
+        let text = sent.iter().map(|s| s.describe(self.lang)).collect::<Vec<_>>().join("\n\n");
+        let erases = sent.iter().any(|s| s.method.eq_ignore_ascii_case("DELETE"));
+        let ask = Ask {
+            kind: "action", host: host.join(", "), action: "send", element: self.aim.clone(),
+            note: sites.iter().flatten().map(|to| self.leak_note(&text, to)).find(|n| !n.is_empty()).unwrap_or_default(), text,
+            site: shapes.is_some() && !erases, form: false,
+        };
+        match self.consult(ask) {
+            Ok(decision) => {
+                if decision == Decision::Site { self.sends.extend(shapes.into_iter().flatten().map(|s| (s, true))) }
+                true
+            }
+            Err(e) => {
+                if e.kind == "denied" { self.sends.extend(shapes.into_iter().flatten().map(|s| (s, false))) }
+                *no = Some(if e.kind == "denied" { Error::new("denied", NO) } else { e });
+                false
+            }
         }
     }
 
@@ -604,9 +692,20 @@ impl<'a> Gate<'a> {
         if !url.username().is_empty() || url.password().is_some() { return refused("Addresses with login data are not allowed.") }
         if url.as_str().len() > 4000 { return refused("The address is too long.") }
         if is_local(&url) && !self.sites.iter().any(|s| s.covers(&site)) && !self.user_named(&url) {
-            return refused("Addresses in the local network are off limits.");
+            return refused(LOCAL);
         }
+        self.outward(&url, &site)?;
         Ok((url, site))
+    }
+
+    /// Auch ein gewöhnlicher Name kann auf den Router oder den eigenen PC zeigen.
+    fn outward(&self, url: &Url, site: &Site) -> Result<()> {
+        let Some(Host::Domain(name)) = url.host() else { return Ok(()) };
+        if self.sites.iter().any(|s| s.covers(site)) || self.user_named(url) || self.outside.borrow().contains(name) { return Ok(()) }
+        let Some(ips) = self.host.resolve(name) else { return refused("It could not be checked where this address leads. Try another one or finish.") };
+        if ips.iter().any(|ip| match ip { IpAddr::V4(ip) => inner_v4(*ip), IpAddr::V6(ip) => inner_v6(*ip) }) { return refused(LOCAL) }
+        self.outside.borrow_mut().insert(name.into());
+        Ok(())
     }
 
     /// Hat der Nutzer diesen Host selbst in den Auftrag geschrieben?

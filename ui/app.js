@@ -50,7 +50,7 @@ function tint() {
 // ---- Aufteilung
 
 let sent = '';
-let guiding = false; // Setup steht an oder läuft
+let guiding = false; // Setup steht an oder läuft; eine Zahl ist die Höhe seiner Leiste, während eine Website davor steht
 let peek = false; // im Vollbild kurz eingeblendete Leisten
 export function layout() {
   const { fullscreen, page_fullscreen: page, maximized } = state.win;
@@ -61,7 +61,7 @@ export function layout() {
   body.classList.toggle('marked', !!state.settings.bookmark_bar);
   $('marks').hidden = !state.settings.bookmark_bar;
   // Das Setup braucht das ganze Fenster, auch wenn schon eine Website offen ist (erster Start über einen Link).
-  const top = guiding ? innerHeight : full && !peek ? 0 : state.settings.bookmark_bar ? 122 : 90;
+  const top = guiding === true ? innerHeight : guiding ? guiding : full && !peek ? 0 : state.settings.bookmark_bar ? 122 : 90;
   const right = full && !peek ? 0 : aside.hidden ? 0 : aside.offsetWidth;
   // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
   const grip = maximized ? 0 : 4;
@@ -389,6 +389,7 @@ on('shortcut', (name) => ({
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
 addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
+addEventListener('ask-wanted', () => { if (state.win.fullscreen && !peek) { peek = true; layout(); } });
 addEventListener('address-left', () => { if (peek) { peek = false; layout(); } nextAsk(); });
 
 let calm = 0;
@@ -425,7 +426,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (mod) {
       $('setup').hidden = false;
       call('app.focus', { to: 'bar' });
-      await mod.run($('setup'), ctx);
+      await mod.run($('setup'), { ...ctx, cover: (height) => { guiding = height || true; layout(); } });
       $('setup').hidden = true;
       $('setup').replaceChildren();
     }

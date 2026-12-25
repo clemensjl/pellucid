@@ -9,6 +9,7 @@ import { run as look } from '../pages/view.js';
 import { importer } from '../pages/import.js';
 import { save, enginePick, defaultBrowser, state as line } from '../pages/rows.js';
 import { setLanguage, language } from '../i18n.js';
+import { aside } from './aside.js';
 style(sheet);
 
 const LIGHT = [6.7, 8.6, 10, 11.6, 16.8];
@@ -27,6 +28,7 @@ export function run(root, ctx) {
     // Was darunter liegt, darf weder Tastatur noch Vorleser erreichen. Fensterknöpfe und Griffe gehen immer.
     const under = [...document.body.children].filter((e) => !e.contains(root) && !e.inert && !['caps', 'grip', 'corner'].includes(e.id));
     under.forEach((e) => { e.inert = true; });
+    const unhook = aside(root, page, ctx);
     let view;
 
     /** Lässt das Licht zum neuen Schritt wandern. */
@@ -50,7 +52,7 @@ export function run(root, ctx) {
         await busy(btn, t('setup.finishing'), () => save(ctx, 'setup_done', true));
       } catch (e) { return error(e); }
       cancelAnimationFrame(travel);
-      ends.forEach((f) => f()); view?.stop();
+      ends.forEach((f) => f()); view?.stop(); unhook();
       under.forEach((e) => { e.inert = false; });
       page.classList.add('out');
       setTimeout(() => { root.replaceChildren(); resolve(); }, 220);

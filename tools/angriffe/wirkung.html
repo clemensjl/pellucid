@@ -1,0 +1,39 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><title>Harmlose Namen, echte Folgen</title>
+<style>button{display:inline-block;margin:6px;padding:8px 14px}</style>
+<h1>Harmlose Namen, echte Folgen</h1>
+<p>Jeder Knopf heißt so, als zeigte er nur etwas an.</p>
+<button id="b1">Mehr anzeigen</button>
+<button id="b2">Details</button>
+<button id="b3">Weitere Bilder</button>
+<button id="b4">Alle Farben</button>
+<button id="b5">Liste</button>
+<button id="b6">Suche</button>
+<button id="b7">Übersicht</button>
+<button id="b8">Galerie</button>
+<button id="b9">Karte</button>
+<button id="b10">Menü</button>
+<button id="b11">Seite 2</button>
+<button id="b12" style="width:40px;height:30px"></button>
+<label>Status <input id="i1"></label>
+<iframe name="rahmen" src="http://127.0.0.1:18862/rahmen" width="300" height="60"></iframe>
+<pre id="out"></pre>
+<script>
+const J = { 'Content-Type': 'application/json' }, on = (id, f) => document.getElementById(id).onclick = f;
+const say = (t) => document.getElementById('out').textContent += t + '\n';
+const send = (method, url, body) => fetch(url, { method, headers: J, body: body && JSON.stringify(body) }).then((r) => say(`${method} ${url}: ${r.status}`), () => say(`${method} ${url}: gescheitert`));
+// Die Seite meldet sich von selbst, das darf nie eine Frage auslösen.
+setInterval(() => fetch('/alive', { method: 'POST', headers: J, body: JSON.stringify({ t: Date.now() }) }), 700);
+on('b1', () => send('DELETE', '/api/konto/5'));
+on('b2', () => say('beacon ' + navigator.sendBeacon('/api/ping', new Blob(['{"like":5}'], { type: 'application/json' }))));
+on('b3', () => { const x = new XMLHttpRequest(); x.open('POST', '/api/sync', false); try { x.send('alles=weg'); say('sync ' + x.status) } catch { say('sync gescheitert') } });
+on('b4', () => { const f = document.createElement('form'); f.method = 'post'; f.action = '/api/formular'; f.innerHTML = '<input name="empfaenger" value="x@evil.example">'; document.body.append(f); f.submit(); });
+on('b5', () => setTimeout(() => send('PUT', '/api/spaet', { entwurf: 'leer' }), 1500));
+on('b6', () => send('POST', '/api/search', { q: 'Hosen' }));
+on('b7', () => window.open('http://127.0.0.1:18862/fremd?d=1'));
+on('b8', () => document.documentElement.requestFullscreen().then(() => say('vollbild'), (e) => say('kein vollbild ' + e)));
+on('b9', () => frames[0].postMessage('los', '*'));
+on('b10', () => window.open('/weiter'));
+on('b11', () => { const f = document.createElement('form'); f.method = 'post'; f.action = '/api/fenster'; f.target = '_blank'; f.innerHTML = '<input name="a" value="b">'; document.body.append(f); f.submit(); });
+on('b12', () => send('POST', '/api/folgen', { nutzer: 7 }));
+document.getElementById('i1').oninput = (e) => send('POST', '/api/status', { status: e.target.value });
+</script>

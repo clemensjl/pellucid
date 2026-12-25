@@ -1,6 +1,8 @@
 // Fußzeile: wohin die Fragen gehen, und der Wechsel von Anbieter und Modell.
 import { el, icon, plain, hostOf } from './dom.js';
 
+export const USAGE = 'https://chatgpt.com/settings/usage';
+
 const LOCAL = ['ollama', 'lmstudio'];
 export const isLocal = (id) => LOCAL.includes(id);
 export const providerName = (p) => p?.name ?? '';
@@ -24,7 +26,7 @@ export function createPicker(ctx, { close, settings, changed }) {
       let who = providerName(p);
       if (p.id === 'compatible' && hostOf(ai().base_url)) who = hostOf(ai().base_url);
       if (model) who += `, ${models.find((m) => m.id === model)?.name ?? model}`;
-      label.textContent = t(isLocal(p.id) ? 'as.local' : 'as.to', { name: who });
+      label.textContent = p.id === 'codex' ? t('as.plan', { name: who }) : t(isLocal(p.id) ? 'as.local' : 'as.to', { name: who });
     }
     if (!panel.hidden) fill();
   }
@@ -79,6 +81,7 @@ export function createPicker(ctx, { close, settings, changed }) {
       ...hits.slice(0, 200).map((m) => keyed(option(m.name || m.id, '', m.id === ai().model, () => set({ model: m.id })), `m:${m.id}`)),
       (problem || (query && !hits.length)) && el('p', { class: 'as-none', text: problem || t('as.no_models') }));
     panel.replaceChildren(el('h3', { text: t('as.provider') }), who, ...(p?.state === 'ready' ? [el('h3', { text: t('as.model') }), ...(search ? [search] : []), list] : []),
+      ...(p?.id === 'codex' && p.state === 'ready' ? [el('button', { type: 'button', class: 'as-quiet as-manage', text: t('as.usage'), onclick: () => { hide(); ctx.newTab(USAGE); } })] : []),
       el('button', { type: 'button', class: 'as-quiet as-manage', text: t('as.manage'), onclick: () => { hide(); settings(); } }));
     list.scrollTop = scroll;
     if (at) [...panel.querySelectorAll('[data-key]')].find((n) => n.dataset.key === at)?.focus();

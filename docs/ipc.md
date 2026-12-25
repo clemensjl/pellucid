@@ -74,11 +74,12 @@ Fensterknöpfe zeichnet die Oberfläche. Über dem Maximieren-Knopf liegt ein un
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail, account}]`, `account`: in Pellucid selbst angemeldet |
-| `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab, antwortet erst nach Abschluss oder Fehler. Ein zweiter Aufruf, `ai.sign_in_cancel` (ohne `provider`), `ai.sign_out` und der Wechsel zu Lite brechen eine laufende Anmeldung ab, sie endet mit einem Fehler |
-| `ai.models` | `provider, base_url?, key?` | `[{id, name}]`. Mit `base_url` eine Probe: `key` und Adresse werden benutzt, aber nicht gespeichert, ohne `key` gilt der gespeicherte |
-| `ai.key` | `provider, key, base_url?` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück. Der von `compatible` gilt nur für `base_url`, ohne Angabe für die Adresse aus den Einstellungen |
-| `ai.test` | `provider, model, base_url?, key?` | `{ok}` nach einer echten Mini-Anfrage. Probe wie bei `ai.models` |
+| `ai.providers` | | `[{id, name, needs: "key"/"login"/"none", state: "ready"/"no_key"/"missing"/"signed_out"/"offline", detail}]` |
+| `ai.found` | | `[id]`: `claude_code`, wenn das Programm auf dem PC installiert und angemeldet ist, `codex`, wenn das für Codex gilt oder Pellucid schon mit ChatGPT angemeldet ist. Dauert bis zu 8 Sekunden |
+| `ai.sign_in` / `ai.sign_in_cancel` / `ai.sign_out` | `provider` | Anmeldung mit ChatGPT (nur `codex`), öffnet einen Tab und schließt ihn am Ende wieder, der vorige Tab ist dann vorn. `ai.sign_in` antwortet erst zum Schluss: `{signed_in: true}`, nach einem Abbruch `{signed_in: false, closed}`, sonst ein Fehler. Abgebrochen wird durch einen zweiten Aufruf, `ai.sign_in_cancel` (ohne `provider`), `ai.sign_out`, den Wechsel zu Lite und das Schließen des Tabs (`closed: true`) |
+| `ai.models` | `provider, base_url?, key?, plain?` | `[{id, name}]`. Mit `base_url` eine Probe: `key` und Adresse werden benutzt, aber nicht gespeichert, ohne `key` gilt der gespeicherte |
+| `ai.key` | `provider, key, base_url?, plain?` | leerer Schlüssel löscht. Der Schlüssel kommt nie zurück. Der von `compatible` gilt nur für `base_url`, ohne Angabe für die Adresse aus den Einstellungen |
+| `ai.test` | `provider, model, base_url?, key?, plain?` | `{ok}` nach einer echten Mini-Anfrage. Probe wie bei `ai.models` |
 | `ai.send` | `chat, text, tabs:[id], act: bool, selection?` | sofort `null`, Rest über Ereignisse. Eine laufende Anfrage desselben Gesprächs endet. `/name` wird durch den Kurzbefehl ersetzt. Mit `act` arbeitet die KI im aktiven der gewählten Tabs, die anderen darf sie nur lesen |
 | `ai.stop` | `chat` | |
 | `ai.answer` | `request, decision: "once"/"site"/"form"/"deny"` | |
@@ -86,10 +87,14 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.jump` | `tab, quote` | springt zur Textstelle und hebt sie hervor |
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
+`plain: true` heißt: Der Nutzer hat bestätigt, dass der Schlüssel unverschlüsselt an eine http-Adresse außerhalb dieses PCs gehen darf. Ohne das antworten `ai.models`, `ai.test` und `ai.key` dort mit einem Fehler. `ai.key` merkt sich die Bestätigung zusammen mit dem Schlüssel und seiner Adresse.
+`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit „Gestoppt“.
+
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site, form}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
-- `ai.ask`: `host` ist Host samt Port, bei unverschlüsselten Websites mit `http://` davor. `action` ist open, click, type, type_submit, select oder download. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI eingetragen hat und was sonst im Formular steht (geheime Felder nie). `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. `form: true` erlaubt den Knopf fürs ganze Formular ("form"): Tippen, Auswählen und Ankreuzen in genau diesem Formular, bis es abgeschickt ist oder die Seite wechselt. Folgenreiche Auswahl und das Absenden fragen weiter. Steht bei `kind: "site"` ein `note`, darf die KI dort schon arbeiten, kennt aber inzwischen auch Inhalte einer anderen Website. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
+- `ai.ask`: `host` ist Host samt Port, bei unverschlüsselten Websites mit `http://` davor. `action` ist open, click, type, type_submit, select, download oder send. Bei `send` hält Pellucid eine Anfrage der Seite schon an: `element` ist der Auslöser, `text` nennt je Anfrage Art, Adresse und Inhalt, und `site: true` heißt hier „Gleiches in dieser Aufgabe immer“ (gleiche Art, Adresse und Felder), nicht „die ganze Website“. `text` ist der getippte Text, die gewählte Option oder die ganze Adresse, beim Absenden alles, was die KI eingetragen hat und was sonst im Formular steht (geheime Felder nie). `element`, `text` und `note` immer vollständig zeigen, nie abschneiden. `note` ist ein Warnhinweis oder leer. Bei `site: false` keinen Knopf "Für diese Website" zeigen, er wirkte nur wie "Einmal". `kind: "site"` mit "once" erlaubt, die eine Seite zu öffnen und zu lesen, mit "site" auch Links dort. `form: true` erlaubt den Knopf fürs ganze Formular ("form"): Tippen, Auswählen und Ankreuzen in genau diesem Formular, bis es abgeschickt ist oder die Seite wechselt. Folgenreiche Auswahl und das Absenden fragen weiter. Steht bei `kind: "site"` ein `note`, darf die KI dort schon arbeiten, kennt aber inzwischen auch Inhalte einer anderen Website. Alles gilt nur für diesen Auftrag. Nach 10 Minuten ohne Antwort gilt Nein.
 - `ai.step`: Schweigt das Modell länger als 2,5 Sekunden, kommt der Schritt „Denkt nach“, beim ersten Zeichen `done`. Er kann mehrmals je Anfrage auftreten, jedes Mal mit eigener `id`.
+- `ai.sign_in {tab}`: In diesem Tab läuft eine Anmeldung bei einem Anbieter, `null` heißt vorbei. Im Setup tritt die Einrichtung dafür zu einer Leiste zur Seite (`ui/setup/aside.js`).
 - `ai.done` nach Stopp trägt `error.kind` "stopped".
 - `ai.selection` mit leerem `text`: Markierung ist weg. Mit `ai.selection_bar: false` kommt das Ereignis nie. `x, y` in Pixeln der Oberfläche, Unterkante der Markierung oder Mauszeiger.
 - `ai.acting`: In diesem Tab handelt die KI gerade, der Tab soll sichtbar markiert sein. Er darf dabei nicht schlafen gelegt werden.
@@ -99,7 +104,7 @@ Oberfläche des Assistenten:
 - `ai.selection_bar` (bool, Vorgabe an, auch wenn der Wert fehlt): Leiste an markiertem Text.
 - `ai.send.tabs`: genau die sichtbaren Marken, die offene Seite zuerst. Leer heißt: keine Seite lesen. `selection` ist fremder Text wie Seiteninhalt.
 - `chat` vergibt die Oberfläche, je Gespräch neu. Die Leiste an markiertem Text nutzt eigene kurze Gespräche mit `act: false` und `tabs: []`.
-- `ai.ask`: Unbekannte `action` wird als „Nicht näher benannt“ gezeigt. Steht bei `click` ein `text`, schickt der Klick ein Formular mit diesem Inhalt ab. „Für diese Website“ gibt es nur bei `kind: "site"` oder `action: "click"`, jeweils nur mit `site: true`.
+- `ai.ask`: Unbekannte `action` wird als „Nicht näher benannt“ gezeigt. Steht bei `click` ein `text`, schickt der Klick ein Formular mit diesem Inhalt ab. „Für diese Website“ gibt es nur bei `kind: "site"` oder `action: "click"`, jeweils nur mit `site: true`. `send` hat dafür seinen eigenen Knopftext.
 - `ai.done.error.kind`: `auth`, `limit`, `offline`, `missing`, `stopped`, sonst allgemeine Meldung mit `message`.
 - `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
 - `overlay.pick {from: "bookmark", url, on}` ohne `nr`: Die Lesezeichen-Fläche hat selbst gespeichert.

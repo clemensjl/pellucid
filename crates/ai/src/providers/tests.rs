@@ -249,25 +249,8 @@ fn text_protocol_separates_text_and_calls() {
 }
 
 #[test]
-fn codex_stays_isolated() {
-    let good = json!({"isolatedDynamicTools": true, "instructionSources": [], "thread": {"id": "t", "environments": []}});
-    assert!(codex::isolated(&good));
-    for (path, value) in [("/isolatedDynamicTools", json!(false)), ("/thread/environments", json!([{"id": "local"}])), ("/thread/environments", Value::Null), ("/instructionSources", json!(["AGENTS.md"]))] {
-        let mut bad = good.clone();
-        *bad.pointer_mut(path).unwrap() = value;
-        assert!(!codex::isolated(&bad), "{path}");
-    }
-    let (messages, tools) = (talk(), tools());
-    let request = Request { model: "", system: "", messages: &messages, tools: &tools, max_tokens: 100 };
-    for message in [
-        json!({"id": 0, "method": "item/commandExecution/requestApproval", "params": {}}),
-        json!({"method": "item/started", "params": {"item": {"type": "commandExecution"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "local_shell_call"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "function_call", "name": "shell", "call_id": "1", "arguments": "{}"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "additional_tools", "tools": [{"type": "function", "name": "shell"}]}}}),
-    ] {
-        assert!(codex::Turn::new(&request, protocol::Protocol::with_key("k").reader()).notice(&message, &mut |_| ()).is_err(), "{message}");
-    }
+fn claude_code_stays_empty_handed() {
+    assert!(claude_code::harmless(&json!({"tools": [], "mcp_servers": []})));
     assert!(!claude_code::harmless(&json!({"tools": ["Bash"], "mcp_servers": []})));
     assert!(!claude_code::harmless(&json!({})));
 }
@@ -296,7 +279,7 @@ fn keys_live_in_the_windows_vault() {
     assert_eq!(read.as_deref(), Some("abc"));
     assert!(keys::read(&id).unwrap().is_none());
     keys::write(&id, "").unwrap();
-    assert!(set_key("claude_code", "x", "").is_err() && set_key("openai", "a\r\nb: c", "").is_err());
+    assert!(set_key("claude_code", "x", "", false).is_err() && set_key("openai", "a\r\nb: c", "", false).is_err());
 }
 
 // Öffentlicher Schlüssel und Ausweis aus einem weggeworfenen Testschlüssel, nonce "n-1", für "oaiapp_1".
@@ -362,20 +345,33 @@ fn chatgpt_sign_in_refresh_and_sign_out() {
 fn compatible_key_stays_with_its_address() {
     let id = format!("test-{}", nonce());
     let key = |base: &str| for_address(keys::read(&id).unwrap(), base).unwrap().map(|key| key.expose().to_owned());
-    assert_eq!(bind("geheim-a", "a.example").unwrap(), bind("geheim-a", "https://a.example/v1/").unwrap());
-    keys::write(&id, &bind("geheim-a", "https://a.example").unwrap()).unwrap();
+    assert_eq!(bind("geheim-a", "a.example", false).unwrap(), bind("geheim-a", "https://a.example/v1/", false).unwrap());
+    keys::write(&id, &bind("geheim-a", "https://a.example", false).unwrap()).unwrap();
     let (same, other, broken) = (key("https://a.example/v1"), key("https://b.example/v1"), for_address(keys::read(&id).unwrap(), ""));
     // Aus der Zeit vor der Bindung: Niemand weiß, wohin er gehört.
     keys::write(&id, "geheim-alt").unwrap();
     let old = key("https://a.example/v1");
     keys::write(&id, "").unwrap();
     assert_eq!((same.as_deref(), other, old), (Some("geheim-a"), None, None));
-    assert!(broken.is_err() && bind("geheim-a", "").is_err());
+    assert!(broken.is_err() && bind("geheim-a", "", false).is_err());
 
     let (address, seen) = server(200, r#"{"data":[{"id":"m"}]}"#, false);
-    assert_eq!(open("compatible", &address, " geheim-b ").unwrap().models().unwrap()[0].id, "m");
+    assert_eq!(open("compatible", &address, " geheim-b ", false).unwrap().models().unwrap()[0].id, "m");
     assert!(seen.recv().unwrap().to_ascii_lowercase().contains("authorization: bearer geheim-b"));
-    assert!(open("openai", "", "a\r\nb: c").is_err());
+    assert!(open("openai", "", "a\r\nb: c", false).is_err());
+}
+
+/// Ein Schlüssel verlässt den PC nur dann unverschlüsselt, wenn jemand das ausdrücklich wollte.
+#[test]
+fn keys_go_over_plain_http_only_after_a_yes() {
+    let far = "http://ki.example/v1";
+    assert_eq!(open("compatible", far, "geheim", false).err().unwrap().kind, "auth");
+    assert!(open("compatible", far, "geheim", true).is_ok() && open("compatible", "http://localhost:1/v1", "geheim", false).is_ok());
+    assert!(bind("geheim", far, false).is_err());
+    let read = |stored: &str| for_address(Some(Key::new(stored)), far).map(|k| k.map(|k| k.expose().to_owned()));
+    assert_eq!(read(&bind("geheim", far, true).unwrap()).unwrap().as_deref(), Some("geheim"));
+    // Aus der Zeit vor dieser Frage.
+    assert_eq!(read(&format!("geheim\n{far}")).unwrap_err().kind, "auth");
 }
 
 /// Abmelden, während eine Erneuerung läuft: Danach darf nichts zurückkommen.

@@ -1,5 +1,5 @@
 //! „Sign in with ChatGPT“ für lokale quelloffene Programme: eigene Anmeldung im Browser, danach
-//! Anfragen an die Responses API über das ChatGPT-Abo, ohne das Programm Codex.
+//! Anfragen an die Responses API über das ChatGPT-Abo, ohne weiteres Programm auf dem Rechner.
 //! https://developers.openai.com/siwc/token-sharing-open-source
 //!
 //! Alles liegt in den Windows-Anmeldeinformationen, nichts in Dateien.
@@ -41,7 +41,12 @@ fn alone() -> MutexGuard<'static, ()> {
 }
 
 impl ChatGpt {
-    pub fn new() -> Self { Self { auth: AUTH.into(), api: openai::BASE.into(), store: "chatgpt" } }
+    pub fn new() -> Self {
+        // Zum Ausprobieren ohne echtes Konto: anderer Anmeldeserver, eigener Platz im Tresor.
+        #[cfg(debug_assertions)]
+        if let Ok(server) = std::env::var("PELLUCID_TEST_AUTH") { return Self { api: format!("{server}/v1"), auth: server, store: "chatgpt-probe" } }
+        Self { auth: AUTH.into(), api: openai::BASE.into(), store: "chatgpt" }
+    }
     #[cfg(test)]
     pub fn test(auth: &str, api: &str, store: &'static str) -> Self { Self { auth: auth.into(), api: api.into(), store } }
 
@@ -78,6 +83,8 @@ impl ChatGpt {
         ];
         if known.is_none() { query.push(("agent_name_hint", "Pellucid")); }
         if let Some(hint) = record["id_token"].as_str().filter(|_| known.is_some()) { query.push(("id_token_hint", hint)); }
+        // Wer die Nutzung des Abos beim letzten Mal abgelehnt hat, wird sonst nie wieder danach gefragt.
+        if known.is_some() && record["declined"] == true { query.push(("prompt", "consent")); }
         let query: Vec<String> = query.into_iter().map(|(name, value)| format!("{name}={}", escape(value))).collect();
         open(&format!("{}/api/accounts/authorize?{}", self.auth, query.join("&")));
 
@@ -115,8 +122,10 @@ impl ChatGpt {
         // Die Kennung bleibt auch ohne Erlaubnis, sonst legt jeder Versuch eine neue an.
         record["client_id"] = json!(client);
         record["subject"] = claims["sub"].clone();
+        let declined = !tokens["scope"].as_str().is_some_and(|scopes| scopes.split(' ').any(|scope| scope == PLAN));
+        record["declined"] = json!(declined);
         self.save(&record)?;
-        if !tokens["scope"].as_str().is_some_and(|scopes| scopes.split(' ').any(|scope| scope == PLAN)) {
+        if declined {
             return Err(error("auth", "Pellucid darf dein ChatGPT-Abo nicht nutzen. Erlaub es bei der Anmeldung oder nimm einen API-Schlüssel."));
         }
         self.keep(record, &tokens)
@@ -231,7 +240,7 @@ fn wait(listener: &TcpListener, state: &str, cancel: &Cancel) -> Result<Vec<(Str
         let back = callback(&stream).filter(|back| back.iter().any(|(name, value)| name == "state" && value == state));
         let (status, words) = match &back {
             Some(back) if back.iter().any(|(name, _)| name == "error") => ("200 OK", "Die Anmeldung wurde abgebrochen. Du kannst diese Seite schließen."),
-            Some(_) => ("200 OK", "Fertig. Du kannst diese Seite schließen und in Pellucid weitermachen."),
+            Some(_) => ("200 OK", "Fertig. Pellucid macht gleich von selbst weiter."),
             None => ("404 Not Found", "Hier gibt es nichts."),
         };
         let page = format!("<!doctype html><html lang=de><meta charset=utf-8><title>Pellucid</title><p>{words}</p></html>");

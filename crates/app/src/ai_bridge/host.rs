@@ -1,16 +1,17 @@
 //! Augen und Hände der KI: setzt `PageHost` über die WebView um.
 //! Skripte laufen in einer eigenen Welt neben der Seite, Klicks und Tasten sind echte Eingaben über DevTools.
 //! Gewartet wird nur auf Hintergrund-Threads, der Fenster-Thread nimmt bloß Aufträge an.
-use pellucid_ai::{Action, Cancel, Element, Error, PageHost, Result, Snapshot, TabInfo, guard::{self, Site}};
+use pellucid_ai::{Action, Cancel, Element, Error, Judge, PageHost, Result, Snapshot, TabInfo, effect::Sent, guard::{self, Site}};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, mpsc::{Receiver, RecvTimeoutError, channel}},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError, channel}},
     time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, PCWSTR};
 
+use super::hold::{self, Verdict};
 use crate::{browser::Browser, ui_thread, view::{View, text}, wide};
 
 pub const WORLD: &str = "pellucid";
@@ -25,19 +26,46 @@ pub struct Host {
     pub cancel: Cancel,
     /// Nur zum Aufräumen beim Wechsel zu Lite: darf auch dann noch in die Seite.
     pub cleanup: bool,
+    /// Der Nutzer liest gerade eine Frage zu einer angehaltenen Anfrage. So lange läuft keine Frist.
+    asking: AtomicBool,
 }
 
 /// Beobachtet die Navigation eines Tabs, solange die KI ihn bedient.
 #[derive(Default)]
 pub struct Watch { state: Mutex<Moves> }
 #[derive(Default)]
-struct Moves { fence: Option<Vec<Site>>, blocked: Option<String>, loading: HashSet<u64>, started: u32, failed: bool }
+struct Moves {
+    fence: Option<Vec<Site>>, blocked: Option<String>, loading: HashSet<(u32, u64)>, started: u32, failed: bool,
+    /// Fenster, das die Seite öffnen wollte und nicht durfte.
+    window: Option<String>,
+    /// Geöffnete Fenster, die noch nirgends hinführen.
+    fresh: HashSet<u32>,
+    mode: Mode, since: Option<Instant>,
+    /// Die KI verlässt gerade die Seite, für die `mode` noch gilt.
+    leaving: bool,
+    /// Was die Seite auch von sich aus schickt, etwa ein Lebenszeichen alle paar Sekunden.
+    own: HashSet<String>,
+    held: Vec<(u32, Sent)>, first: Option<Instant>,
+}
+/// Wie mit Anfragen umgehen, die etwas ändern können?
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+enum Mode {
+    /// Kein Klick der KI im Spiel. Was jetzt hinausgeht, schickt die Seite von selbst.
+    #[default] Own,
+    /// Der Nutzer hat dem Abschicken zugestimmt.
+    Agreed,
+    Ask,
+}
+/// So lange nach einer Aktion gilt noch als ihre Folge, was die Seite schickt. Viele speichern mit Verzögerung.
+const LINGER: Duration = Duration::from_secs(5);
+/// Was zusammengehört, kommt fast gleichzeitig und steht dann in einer Frage.
+const GATHER: Duration = Duration::from_millis(200);
 
 impl Watch {
     /// Hängt sich an die View. Der Zaun greift im Ereignis selbst, also bevor eine Anfrage hinausgeht.
-    pub fn install(view: &View) -> windows::core::Result<(Arc<Watch>, [i64; 2])> {
-        let watch = Arc::new(Watch::default());
-        let (mut start, mut end) = (0, 0);
+    /// `opener`: Der Tab ist ein Fenster des bedienten Tabs und teilt sich dessen Zaun.
+    pub fn install(watch: &Arc<Watch>, tab: u32, opener: Option<u32>, view: &View) -> windows::core::Result<[i64; 4]> {
+        let (mut start, mut end, mut content) = (0, 0, 0);
         unsafe {
             let w = watch.clone();
             view.web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
@@ -45,12 +73,18 @@ impl Watch {
                 let (url, mut id) = (text(|p| args.Uri(p)), 0);
                 args.NavigationId(&mut id)?;
                 let mut m = w.state.lock().unwrap();
-                m.started += 1;
-                m.failed = false;
-                m.loading.insert(id);
+                m.fresh.remove(&tab);
+                m.loading.insert((tab, id));
+                if opener.is_none() {
+                    m.started += 1;
+                    m.failed = false;
+                }
                 if m.fence.as_ref().is_some_and(|f| !guard::inside(f, &url)) {
                     args.SetCancel(true)?;
-                    m.blocked = Some(url);
+                    if opener.is_none() { m.blocked = Some(url) } else {
+                        m.window = Some(url);
+                        ui_thread::later(move |b| b.close_unused(tab));
+                    }
                 }
                 Ok(())
             })), &mut start)?;
@@ -61,12 +95,17 @@ impl Watch {
                 args.NavigationId(&mut id)?;
                 args.IsSuccess(&mut good)?;
                 let mut m = w.state.lock().unwrap();
-                m.loading.remove(&id);
-                m.failed = !good.as_bool();
+                m.loading.remove(&(tab, id));
+                if opener.is_none() { m.failed = !good.as_bool() }
                 Ok(())
             })), &mut end)?;
+            let w = watch.clone();
+            view.web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                if opener.is_none() { w.arrived() }
+                Ok(())
+            })), &mut content)?;
         }
-        Ok((watch, [start, end]))
+        Ok([start, end, content, hold::install(watch, tab, &view.web)?])
     }
 }
 
@@ -74,7 +113,59 @@ impl Watch {
     pub fn fence(&self, allowed: Option<&[Site]>) {
         let mut m = self.state.lock().unwrap();
         m.fence = allowed.map(<[_]>::to_vec);
-        m.blocked = None;
+        (m.blocked, m.window) = (None, None);
+    }
+    /// Darf die Seite dieses Fenster öffnen? Wenn nicht, erfährt es die Aktion.
+    pub fn window(&self, url: &str) -> bool {
+        let mut m = self.state.lock().unwrap();
+        let good = url.is_empty() || m.fence.as_ref().is_none_or(|f| guard::inside(f, url));
+        if !good { m.window = Some(url.into()) }
+        good
+    }
+    pub fn fresh(&self, tab: u32) { self.state.lock().unwrap().fresh.insert(tab); }
+    pub fn gone(&self, tab: u32) {
+        let mut m = self.state.lock().unwrap();
+        m.fresh.remove(&tab);
+        m.loading.retain(|(t, _)| *t != tab);
+    }
+
+    /// Die Seite will etwas abschicken, das etwas ändern kann.
+    pub fn sees(&self, sent: &Sent) -> Verdict {
+        let mut m = self.state.lock().unwrap();
+        let mode = if m.since.is_some_and(|s| s.elapsed() > LINGER) { Mode::Own } else { m.mode };
+        let shape = sent.shape();
+        match mode {
+            Mode::Own => { m.own.extend(shape); Verdict::Pass }
+            Mode::Agreed => Verdict::Pass,
+            Mode::Ask if shape.is_some_and(|s| m.own.contains(&s)) => Verdict::Pass,
+            Mode::Ask => Verdict::Hold,
+        }
+    }
+    pub fn held(&self, id: u32, sent: Sent) {
+        let mut m = self.state.lock().unwrap();
+        m.first.get_or_insert_with(Instant::now);
+        m.held.push((id, sent));
+    }
+    fn begin(&self, mode: Mode, leaving: bool) {
+        let mut m = self.state.lock().unwrap();
+        m.leaving = leaving;
+        // Scrollen und Weggehen schickt nichts ab. Was jetzt kommt, kann noch vom Klick davor stammen, darum gilt dessen Regel bis zum Ende.
+        if mode == Mode::Own && m.since.is_some_and(|s| s.elapsed() < LINGER) { return }
+        (m.mode, m.since) = (mode, None);
+    }
+    fn linger(&self) {
+        let mut m = self.state.lock().unwrap();
+        if m.mode != Mode::Own { m.since.get_or_insert_with(Instant::now); }
+    }
+    /// Eine neue Seite steht im Tab. Hat die KI sie selbst geöffnet, schickt sie nur noch von sich aus.
+    fn arrived(&self) {
+        let mut m = self.state.lock().unwrap();
+        if std::mem::take(&mut m.leaving) { (m.mode, m.since) = (Mode::Own, None) }
+    }
+    /// Kann von der letzten Aktion noch etwas kommen, das eine Frage braucht?
+    fn waiting(&self) -> bool {
+        let m = self.state.lock().unwrap();
+        !m.held.is_empty() || (m.mode == Mode::Ask && m.since.is_some_and(|s| s.elapsed() < LINGER))
     }
 }
 
@@ -90,15 +181,16 @@ pub fn devtools(web: &ICoreWebView2, method: &str, params: &Value, done: impl Fn
 }
 
 impl Host {
-    pub fn new(cancel: Cancel) -> Self { Self { cancel, cleanup: false } }
+    pub fn new(cancel: Cancel) -> Self { Self { cancel, cleanup: false, asking: AtomicBool::new(false) } }
 
     /// Zum Wegräumen nach einer Aktion, wirkt auch nach Stopp.
-    fn release() -> Host { Host { cancel: Cancel::default(), cleanup: true } }
+    pub fn release() -> Host { Host { cleanup: true, ..Host::new(Cancel::default()) } }
 
     fn wait<T>(&self, rx: Receiver<T>, limit: Duration) -> Result<T> {
-        let start = Instant::now();
+        let mut start = Instant::now();
         loop {
             self.cancel.check()?;
+            if self.asking.load(Ordering::Relaxed) { start = Instant::now() }
             match rx.recv_timeout(Duration::from_millis(30)) {
                 Ok(v) => return Ok(v),
                 Err(RecvTimeoutError::Disconnected) => { self.cancel.check()?; return Err(other("The browser did not carry this out.")) }
@@ -201,13 +293,15 @@ impl Host {
 
     /// Wartet, bis Navigation und Umbauten der Seite zur Ruhe kommen.
     fn settle(&self, tab: u32, watch: &Watch, before: u32, expect: bool) -> Result<()> {
-        let start = Instant::now();
+        let mut start = Instant::now();
         loop {
             self.pause(60)?;
             let (moving, started, failed) = {
                 let mut m = watch.state.lock().unwrap();
+                if self.asking.load(Ordering::Relaxed) || !m.held.is_empty() { start = Instant::now(); continue }
                 if let Some(url) = m.blocked.take() { return Err(Error::new("fenced", url)) }
-                (!m.loading.is_empty(), m.started != before, m.failed)
+                if let Some(url) = m.window.take() { return Err(Error::new("window", url)) }
+                (!m.loading.is_empty() || !m.fresh.is_empty() && start.elapsed().as_secs() < 3, m.started != before, m.failed)
             };
             let t = start.elapsed().as_millis();
             if moving && t < 20_000 { continue }
@@ -310,11 +404,66 @@ impl PageHost for Host {
             self.ui(move |b| if b.tab(tab).is_some_and(|t| t.internal()) { b.go(tab, "about:blank") })?;
             self.ready(tab)?;
         }
-        if allowed.is_some() { self.watch(tab)? } else { Self::release().watch(tab)? }.fence(allowed);
+        if allowed.is_some() { self.watch(tab)?.fence(allowed) }
+        else if let Some(watch) = Self::release().ui(move |b| super::watching(b, tab))? { watch.fence(None) }
         self.cancel.check()
     }
-    fn act(&self, tab: u32, action: &Action) -> Result<()> {
+    fn act(&self, tab: u32, action: &Action, agreed: bool, judge: Judge) -> Result<()> {
         let watch = self.watch(tab)?;
+        watch.begin(match action {
+            Action::Click { .. } | Action::Type { .. } | Action::Select { .. } => if agreed { Mode::Agreed } else { Mode::Ask },
+            _ => Mode::Own,
+        }, matches!(action, Action::Navigate { .. } | Action::Back));
+        // Eine Seite kann mitten im Klick auf ihre Anfrage warten. Darum läuft die Aktion daneben, und hier wird gefragt.
+        let result = std::thread::scope(|s| {
+            let work = s.spawn(|| self.carry_out(tab, action, &watch));
+            while !work.is_finished() {
+                // Scheitert das Vorlegen, muss die Schleife weiterlaufen: Die Aktion wartet darauf, dass hier jemand entscheidet.
+                if let Err(e) = self.put(&watch, judge) && self.cancel.stopped() { return Err(e) }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            work.join().unwrap_or_else(|_| Err(other("This did not work.")))
+        });
+        watch.linger();
+        result
+    }
+    fn late(&self, tab: u32, last: bool, judge: Judge) -> Result<()> {
+        let Some(watch) = self.ui(move |b| super::watching(b, tab))? else { return Ok(()) };
+        while !watch.state.lock().unwrap().held.is_empty() || last && watch.waiting() {
+            self.put(&watch, judge)?;
+            self.pause(30)?;
+        }
+        Ok(())
+    }
+    fn open(&self, url: &str) -> Result<u32> {
+        let url = url.to_owned();
+        self.ui(move |b| {
+            // Der Tab der KI bleibt sichtbar, wenn man ihr gerade zusieht, sonst stört er nicht.
+            let from = b.ai.runs.values().find_map(|r| r.acting);
+            let watching = from.is_none_or(|t| t == b.active);
+            b.open(&url, from, !watching)
+        })
+    }
+}
+
+impl Host {
+    /// Legt dem Nutzer vor, was gerade angehalten ist.
+    fn put(&self, watch: &Watch, judge: &mut (dyn FnMut(&[Sent]) -> bool + Send)) -> Result<()> {
+        let held = {
+            let mut m = watch.state.lock().unwrap();
+            if m.first.is_none_or(|f| f.elapsed() < GATHER) { return Ok(()) }
+            self.asking.store(true, Ordering::Relaxed);
+            m.first = None;
+            std::mem::take(&mut m.held)
+        };
+        let (ids, sent): (Vec<u32>, Vec<Sent>) = held.into_iter().unzip();
+        let yes = judge(&sent);
+        let done = self.ui(move |b| hold::release(b, &ids, yes));
+        self.asking.store(false, Ordering::Relaxed);
+        done
+    }
+
+    fn carry_out(&self, tab: u32, action: &Action, watch: &Watch) -> Result<()> {
         let before = watch.state.lock().unwrap().started;
         let mut expect = false;
         match action {
@@ -338,15 +487,40 @@ impl PageHost for Host {
                 expect = true;
             }
         }
-        self.settle(tab, &watch, before, expect)
+        self.settle(tab, watch, before, expect)
     }
-    fn open(&self, url: &str) -> Result<u32> {
-        let url = url.to_owned();
-        self.ui(move |b| {
-            // Der Tab der KI bleibt sichtbar, wenn man ihr gerade zusieht, sonst stört er nicht.
-            let from = b.ai.runs.values().find_map(|r| r.acting);
-            let watching = from.is_none_or(|t| t == b.active);
-            b.open(&url, from, !watching)
-        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sent(path: &str) -> Sent { Sent { method: "POST".into(), url: format!("https://a.at/{path}"), whole: true, ..Default::default() } }
+    fn passes(w: &Watch, path: &str) -> bool { matches!(w.sees(&sent(path)), Verdict::Pass) }
+
+    #[test]
+    fn a_click_is_watched_until_its_time_is_over() {
+        let w = Watch::default();
+        assert!(passes(&w, "alive"));
+        w.begin(Mode::Ask, false);
+        assert!(passes(&w, "alive") && !passes(&w, "like"));
+        w.linger();
+        // Scrollen gleich danach macht aus der Folge des Klicks nichts Eigenes der Seite.
+        w.begin(Mode::Own, false);
+        w.linger();
+        w.arrived();
+        assert!(!passes(&w, "like") && w.waiting());
+        // Ein Ja für den nächsten Klick gilt nicht für den übernächsten.
+        w.begin(Mode::Agreed, false);
+        w.linger();
+        w.begin(Mode::Own, false);
+        assert!(passes(&w, "buy"));
+        w.begin(Mode::Ask, false);
+        assert!(!passes(&w, "buy"));
+        // Auf einer Seite, die die KI selbst geöffnet hat, zählt der alte Klick nicht mehr.
+        w.linger();
+        w.begin(Mode::Own, true);
+        assert!(!passes(&w, "like"));
+        w.arrived();
+        assert!(passes(&w, "like") && !w.waiting());
     }
 }

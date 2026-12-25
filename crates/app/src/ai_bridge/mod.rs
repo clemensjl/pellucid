@@ -1,6 +1,8 @@
 //! Brücke zwischen Oberfläche, Webseiten und `pellucid-ai`. In der Variante Lite ist hier Schluss:
 //! kein Skript in Seiten, kein Thread, jeder Befehl scheitert.
+mod hold;
 mod host;
+mod sign_in;
 
 use pellucid_ai::{Cancel, Error, Events, Lang, Message, Part, Provider, Request, Role, agent, chat::{self, Budget, Chat, Turn}, guard::{Ask, Decision}, providers};
 use serde_json::{Value, json};
@@ -27,7 +29,7 @@ pub struct Ai {
     chats: HashMap<String, Arc<Mutex<Chat>>>,
     runs: HashMap<String, Run>,
     views: HashMap<u32, Attached>,
-    sign_in: Cancel,
+    sign_in: sign_in::SignIn,
     /// Verbindungstests
     probe: Cancel,
     next: u32,
@@ -46,7 +48,7 @@ struct Run {
 }
 
 /// Was an einer Webseiten-View hängt und beim Wechsel zu Lite wieder weg muss.
-struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 2])> }
+struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 4])> }
 
 pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
 /// Bedient die KI gerade diesen Tab?
@@ -63,11 +65,29 @@ fn guard_downloads(b: &Browser) {
     let tabs = b.ai.runs.values().filter(|r| !r.agreed && r.acting.is_some()).flat_map(|r| r.acting.into_iter().chain(r.children.iter().copied())).collect();
     UNINVITED.set(tabs);
 }
+/// Der bediente Tab, zu dem `tab` gehört: er selbst oder ein Fenster, das er geöffnet hat.
+fn operated(b: &Browser, tab: u32) -> Option<u32> {
+    b.ai.runs.values().find(|r| r.acting == Some(tab) || r.children.contains(&tab)).and_then(|r| r.acting)
+}
+/// Darf die Seite dieses Fenster öffnen? Fenster aus Klicks der KI haben denselben Zaun wie ihr Tab.
+pub fn may_open(b: &Browser, from: u32, url: &str) -> bool {
+    operated(b, from).and_then(|t| watching(b, t)).is_none_or(|w| w.window(url))
+}
 /// Eine Seite hat einen Tab geöffnet.
 pub fn opened(b: &mut Browser, from: u32, tab: u32) {
     for run in b.ai.runs.values_mut() { if run.acting == Some(from) || (run.acting.is_some() && run.children.contains(&from)) { run.children.push(tab) } }
+    if let Some(w) = operated(b, from).and_then(|t| watching(b, t)) { w.fresh(tab) }
     guard_downloads(b);
 }
+/// Ein Tab ist zu.
+pub fn closed(b: &mut Browser, tab: u32) {
+    if let Some(w) = operated(b, tab).and_then(|t| watching(b, t)) { w.gone(tab) }
+    hold::drop_tab(b, tab);
+    b.ai.views.remove(&tab);
+    sign_in::closed(b, tab);
+}
+/// Ein Vollbild der Seite würde Freigabefrage und Stopp verdecken.
+pub fn no_fullscreen(b: &Browser, tab: u32) -> bool { operated(b, tab).is_some() }
 
 fn lang(b: &Browser) -> Lang {
     match b.settings["language"].as_str() {
@@ -119,6 +139,10 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
             None => if let (Some(id), Some(v)) = (id, b.tab(tab).and_then(|t| t.view.as_ref())) { remove_script(&v.web, &id) },
         });
     });
+    // Bevor das Fenster seine Adresse lädt, steht der Zaun.
+    if let Some(from) = operated(b, tab).filter(|t| *t != tab) && let Some(w) = watching(b, from) {
+        attached.watch = Watch::install(&w, tab, Some(from), view).ok().map(|tokens| (w, tokens));
+    }
     b.ai.views.insert(tab, attached);
 }
 
@@ -136,15 +160,12 @@ fn detach(tab: u32, a: Attached) {
     unsafe {
         if let Some((receiver, token)) = a.receiver { _ = receiver.remove_DevToolsProtocolEventReceived(token) }
         if let (Some(token), Ok(web)) = (a.loaded, a.web.cast::<ICoreWebView2_2>()) { _ = web.remove_DOMContentLoaded(token) }
-        if let Some((_, [start, end])) = a.watch {
-            _ = a.web.remove_NavigationStarting(start);
-            _ = a.web.remove_NavigationCompleted(end);
-        }
     }
+    if let Some((_, tokens)) = a.watch { unwatch(&a.web, tokens) }
     if let Some(id) = &a.script { remove_script(&a.web, id) }
     devtools(&a.web, "Runtime.removeBinding", &json!({"name": BINDING}), |_| {});
     devtools(&a.web, "Page.disable", &json!({}), |_| {});
-    background(move || Host { cancel: Cancel::default(), cleanup: true }.quit_page(tab));
+    background(move || Host::release().quit_page(tab));
 }
 
 /// Nach jeder geänderten Einstellung. Beim Wechsel zu Lite endet hier alles, was läuft.
@@ -162,7 +183,7 @@ pub fn settings_changed(b: &mut Browser) {
         }
     } else {
         for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
-        b.ai.sign_in.stop();
+        sign_in::stop(b);
         b.ai.probe.stop();
         for (tab, a) in std::mem::take(&mut b.ai).views { if b.tab(tab).is_some_and(|t| t.view.is_some()) { detach(tab, a) } }
     }
@@ -171,8 +192,28 @@ pub fn settings_changed(b: &mut Browser) {
 fn watch(b: &mut Browser, tab: u32) -> Option<Arc<Watch>> {
     let view = b.tabs.iter().find(|t| t.id == tab)?.view.as_ref()?;
     let a = b.ai.views.get_mut(&tab)?;
-    if a.watch.is_none() { a.watch = Watch::install(view).ok() }
+    if a.watch.is_none() {
+        let w = Arc::<Watch>::default();
+        a.watch = Watch::install(&w, tab, None, view).ok().map(|tokens| (w, tokens));
+    }
     a.watch.as_ref().map(|(w, _)| w.clone())
+}
+fn watching(b: &Browser, tab: u32) -> Option<Arc<Watch>> { b.ai.views.get(&tab)?.watch.as_ref().map(|(w, _)| w.clone()) }
+fn unwatch(web: &ICoreWebView2, [start, end, content, sent]: [i64; 4]) {
+    unsafe {
+        _ = web.remove_ContentLoading(content);
+        _ = web.remove_NavigationStarting(start);
+        _ = web.remove_NavigationCompleted(end);
+    }
+    hold::remove(web, sent);
+}
+/// Der Tab gehört wieder ganz dem Nutzer: kein Zaun, kein Filter, nichts Angehaltenes geht mehr hinaus.
+fn let_go(b: &mut Browser, tab: u32) {
+    hold::drop_tab(b, tab);
+    if let Some(a) = b.ai.views.get_mut(&tab) && let Some((w, tokens)) = a.watch.take() {
+        w.fence(None);
+        unwatch(&a.web, tokens);
+    }
 }
 
 /// Eine Markierung in der Seite. Der Text ist Seiteninhalt und wird nur weitergereicht.
@@ -192,10 +233,10 @@ fn selected(b: &mut Browser, tab: u32, json: &str) {
 // ---- Laufende Anfragen
 
 /// In Debug-Builds spielt `compatible` mit `http://script.invalid/<datei.json>` ein Drehbuch ab.
-fn open(id: &str, base: &str, key: &str) -> pellucid_ai::Result<Arc<dyn Provider>> {
+fn open(id: &str, base: &str, key: &str, plain: bool) -> pellucid_ai::Result<Arc<dyn Provider>> {
     #[cfg(debug_assertions)]
     if id == "compatible" && let Some(file) = base.strip_prefix("http://script.invalid/") { return Ok(Arc::new(pellucid_ai::script::Script::load(file)?)) }
-    providers::open(id, base, key)
+    providers::open(id, base, key, plain)
 }
 
 /// Verbindet den Thread einer Anfrage mit der Oberfläche.
@@ -221,6 +262,8 @@ impl Events for Sink {
         *self.question.lock().unwrap() = Some((request.clone(), tx));
         let mut data = json!(ask);
         data["request"] = json!(request);
+        // Auch das Vollbild eines anderen Tabs würde die Frage verdecken.
+        self.on_ui(|b, _| b.leave_page_fullscreen(b.active));
         self.emit("ai.ask", data);
         let start = Instant::now();
         let decision = loop {
@@ -247,13 +290,22 @@ fn set_acting(b: &mut Browser, chat: &str, tab: Option<u32>) {
     let Some(run) = b.ai.runs.get_mut(chat) else { return };
     let before = std::mem::replace(&mut run.acting, tab);
     if before == tab { return }
+    // Beim Wechsel in einen anderen Arbeits-Tab bleiben die Fenster des alten beim Nutzer.
+    let children = std::mem::take(&mut run.children);
+    // In einem davon kann inzwischen ein anderes Gespräch arbeiten.
+    for child in children { if operated(b, child).is_none() { let_go(b, child) } }
     guard_downloads(b);
     for (id, on) in [(before, false), (tab, true)] {
         let Some(id) = id else { continue };
         b.emit("ai.acting", json!({"tab": id, "on": on}));
         // Nach Stopp gehört der Tab sofort wieder ganz dem Nutzer.
-        if !on && let Some((w, _)) = b.ai.views.get(&id).and_then(|a| a.watch.as_ref()) { w.fence(None) }
+        if !on { let_go(b, id) }
         operable(b, id, on);
+        if on {
+            // Schon jetzt zusehen: Was die Seite von selbst schickt, braucht später keine Frage.
+            watch(b, id);
+            b.leave_page_fullscreen(id);
+        }
     }
 }
 
@@ -276,6 +328,7 @@ pub fn switched(b: &Browser, from: u32) {
 pub fn booted(b: &mut Browser) {
     for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
     b.ai.chats.clear();
+    sign_in::stop(b);
 }
 
 /// Beendet sofort. Was der Thread noch vorhat, prallt am Stopp-Schalter und am fehlenden Eintrag ab.
@@ -315,7 +368,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
     let lang = lang(b);
     background(move || {
         let sink = Sink { chat, run, cancel: cancel.clone(), question, asked: AtomicU32::new(0) };
-        let result = open(&provider, &base, "").and_then(|p| {
+        let result = open(&provider, &base, "", false).and_then(|p| {
             let host = Host::new(cancel.clone());
             let turn = Turn {
                 provider: &*p, model: &model, host: &host, events: &sink, cancel: &cancel, lang, budget: Budget::of(&provider),
@@ -341,32 +394,24 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let base = args["base_url"].as_str().or(b.settings["ai"]["base_url"].as_str()).unwrap_or_default().to_owned();
     let provider = word("provider");
     let tab = args["tab"].as_u64().map_or(b.active, |v| v as u32);
+    let plain = args["plain"] == true;
     let answer = |r: pellucid_ai::Result<Value>| r.map_err(|e| e.message);
+    // Beim Wechsel zu Lite bricht ab, was hier noch prüft.
+    let probe = b.ai.probe.clone();
     match cmd {
-        "ai.providers" => background(move || reply.send(Ok(json!(providers::list(&base))))),
-        "ai.models" => background(move || reply.send(answer(open(&provider, &base, &key).and_then(|p| p.models()).map(|m| json!(m))))),
-        "ai.key" => background(move || reply.send(answer(providers::set_key(&provider, &key, &base).map(|_| Value::Null)))),
-        "ai.sign_in" => {
-            // Der neue Versuch löst den alten ab.
-            std::mem::take(&mut b.ai.sign_in).stop();
-            let cancel = b.ai.sign_in.clone();
-            background(move || {
-                let show = |url: &str| {
-                    let (url, cancel) = (url.to_owned(), cancel.clone());
-                    ui_thread::remote(move |b| if !cancel.stopped() && url.starts_with("https://") { b.open(&url, None, false); });
-                };
-                let result = providers::sign_in(&provider, &show, &cancel);
-                reply.send(answer(result.map(|_| Value::Null)))
-            });
-        }
-        "ai.sign_in_cancel" => { b.ai.sign_in.stop(); reply.ok() }
+        "ai.providers" => background(move || reply.send(or_stop(&probe, move |c| Ok(json!(providers::list(&base, c)))))),
+        "ai.found" => background(move || reply.send(or_stop(&probe, |c| Ok(json!(providers::found(Duration::from_secs(8), c)))))),
+        "ai.models" => background(move || reply.send(or_stop(&probe, move |_| open(&provider, &base, &key, plain).and_then(|p| p.models()).map(|m| json!(m))))),
+        "ai.key" => background(move || reply.send(answer(providers::set_key(&provider, &key, &base, plain).map(|_| Value::Null)))),
+        "ai.sign_in" => sign_in::start(b, provider, reply),
+        "ai.sign_in_cancel" => { sign_in::stop(b); reply.ok() }
         "ai.sign_out" => {
-            b.ai.sign_in.stop();
+            sign_in::stop(b);
             background(move || reply.send(answer(providers::sign_out(&provider).map(|_| Value::Null))));
         }
         "ai.test" => {
-            let (model, cancel) = (word("model"), b.ai.probe.clone());
-            background(move || reply.send(answer(open(&provider, &base, &key).and_then(|p| test(&*p, &model, &cancel)))));
+            let model = word("model");
+            background(move || reply.send(answer(open(&provider, &base, &key, plain).and_then(|p| test(&*p, &model, &probe)))));
         }
         "ai.send" => reply.send(send(b, args).map(|_| Value::Null)),
         "ai.stop" => { stop(b, &word("chat")); reply.ok() }
@@ -395,6 +440,21 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             background(move || reply.send(answer(Host::new(Cancel::default()).replace(tab, &text).map(|_| Value::Null))));
         }
         _ => reply.send(Err(format!("{cmd} gibt es nicht"))),
+    }
+}
+
+/// Antwortet nach Stopp sofort. Eine Netzanfrage, die schon unterwegs ist, läuft bis zu ihrer Zeitgrenze aus, ihr Ergebnis verfällt.
+fn or_stop(cancel: &Cancel, job: impl FnOnce(&Cancel) -> pellucid_ai::Result<Value> + Send + 'static) -> Result<Value, String> {
+    let (tx, rx) = channel();
+    let c = cancel.clone();
+    background(move || _ = tx.send(job(&c)));
+    loop {
+        cancel.check().map_err(|e| e.message)?;
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result.map_err(|e| e.message),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("Die Prüfung kam zu keinem Ergebnis.".into()),
+        }
     }
 }
 

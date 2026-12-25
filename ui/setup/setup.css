@@ -58,3 +58,15 @@
 }
 @media (prefers-reduced-motion: reduce) { .pg-setup-in { animation: none } .pg-setup { transition: none } }
 @media (forced-colors: active) { .pg-way { border: 1px solid } }
+
+/* Die Leiste, solange eine Website vor dem Setup steht. Oben rechts bleiben die Fensterknöpfe frei. */
+.pg-aside { position: fixed; z-index: 50; inset: 0 0 auto; height: calc(var(--tabs-h) + var(--bar-h)); padding: 0 12px; background: var(--pane-solid); display: grid; grid-template-rows: var(--tabs-h) var(--bar-h) }
+.pg-aside p { margin: 0; align-self: center; padding: 0 var(--caps-w) 0 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pg-aside-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0 }
+.pg-aside-url { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--r-m); background: var(--field); color: var(--ink-2); white-space: nowrap; overflow: hidden }
+.pg-aside-url svg { flex: none; width: 16px; height: 16px; margin-right: 8px }
+.pg-aside-url strong { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; font-weight: 550; color: var(--ink) }
+.pg-aside-url strong span { flex: none }
+.pg-aside-url > span { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.pg-aside-url .pg-aside-open { flex: none; margin-right: 8px; color: var(--danger) }
+.pg-aside .pg-btn { flex: none }
