@@ -400,7 +400,9 @@ scriptlets.json.gz: Scriptlets und Ersatzdateien aus uBlock Origin, Version in s
   Urheber: Raymond Hill und Mitwirkende (https://github.com/gorhill/uBlock)
   Lizenz: GPL-3.0, siehe LICENSE-GPL-3.0.txt. Ohne Gewähr.
   Änderung: nur umgepackt in das JSON-Format von Braves `adblock` (tools/filterlisten.mjs), der Code selbst
-  ist gleich. Quelltext: https://github.com/gorhill/uBlock/tree/<Version>
+  ist gleich. Quelltext, Fassung 1.78.2:
+  https://github.com/gorhill/uBlock/tree/1.78.2/src/js/resources (Scriptlets)
+  https://github.com/gorhill/uBlock/tree/1.78.2/src/web_accessible_resources (Ersatzdateien)
 
 Quellen des Startbestands. Fassung in den Kopfzeilen der Liste, Zeitpunkt in stand.txt:
   easylist: https://easylist.to/easylist/easylist.txt

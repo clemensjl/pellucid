@@ -13,7 +13,7 @@ try {
 New-Item -ItemType Directory -Force $ziel | Out-Null
 Copy-Item (Join-Path $bau 'release\pellucid.exe') $exe -Force
 Copy-Item (Join-Path $repo 'LICENSE') $ziel -Force
-Copy-Item (Join-Path $repo 'assets\lists\NOTICE') $ziel -Force
+foreach ($text in 'NOTICE', 'LICENSE-GPL-3.0.txt', 'LICENSE-CC-BY-SA-3.0.txt') { Copy-Item (Join-Path $repo "assets\lists\$text") $ziel -Force }
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Pellucid.lnk'))
 $link.TargetPath = $exe
 $link.WorkingDirectory = $ziel
