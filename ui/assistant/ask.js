@@ -5,13 +5,14 @@ import { t } from '../i18n.js';
 
 /** So lange nimmt die Frage nichts an, damit kein Klick und kein Enter von vorher trifft. */
 const LOCK = 900;
-const KNOWN = ['open', 'click', 'type', 'type_submit', 'select', 'download'];
+const KNOWN = ['open', 'click', 'type', 'type_submit', 'select', 'download', 'send'];
 /** Steht bei einem Klick Text dabei, schickt er ein Formular ab, und das ist sein Inhalt. */
 const nameOf = (ask) => (ask.kind === 'site' ? 'site' : ask.action === 'click' && ask.text ? 'submit' : KNOWN.includes(ask.action) ? ask.action : 'other');
 
 export const actionName = (ask, decision) => {
   const name = nameOf(ask);
   if (decision === 'form') return t('ask.did.form');
+  if (name === 'send') return t(decision === 'site' ? 'ask.did.send' : 'ask.did.sent');
   if (name === 'site') return t(decision === 'site' ? 'ask.did.site' : 'ask.did.page');
   return t(`ask.do.${name}`, name === 'other' ? { name: '…' } : undefined);
 };
@@ -47,8 +48,8 @@ export function showAsk(root, ask, { brand, answer }) {
   const known = nameOf(ask);
   const host = String(ask.host ?? '');
   const boxes = [];
-  if (ask.element) boxes.push(box(t('ask.element'), ask.element, 'element', true));
-  if (ask.text) boxes.push(box(t({ type: 'ask.text_type', type_submit: 'ask.text_both', submit: 'ask.text_submit', open: 'ask.address', download: 'ask.address', site: 'ask.address' }[known] ?? 'ask.text'), ask.text, 'text', false));
+  if (ask.element) boxes.push(box(t(known === 'send' ? 'ask.element_send' : 'ask.element'), ask.element, 'element', true));
+  if (ask.text) boxes.push(box(t({ type: 'ask.text_type', type_submit: 'ask.text_both', submit: 'ask.text_submit', open: 'ask.address', download: 'ask.address', site: 'ask.address', send: 'ask.text_send' }[known] ?? 'ask.text'), ask.text, 'text', false));
 
   let open = false, sent = false;
   const decide = async (decision) => {
@@ -64,7 +65,7 @@ export function showAsk(root, ask, { brand, answer }) {
   const button = (key, decision, cls) => el('button', { type: 'button', class: cls, text: t(key), onclick: () => decide(decision) });
   const deny = button('ask.deny', 'deny', 'as-solid');
   // `site` setzt die App nur bei harmlosen Klicks und beim Betreten einer Website. Fehlt es, gibt es den Knopf nicht.
-  const wide = (site || known === 'click') && ask.site === true;
+  const wide = (site || known === 'click' || known === 'send') && ask.site === true;
   // Nur zum Ausfüllen. Das Absenden fragt die App immer.
   const form = !site && ask.form === true;
   const problem = el('p', { class: 'ask-problem', role: 'alert', text: t('ask.failed'), hidden: true });
@@ -87,7 +88,7 @@ export function showAsk(root, ask, { brand, answer }) {
       deny,
       button('ask.once', 'once', 'as-line'),
       form && button('ask.for_form', 'form', 'as-line ask-wide'),
-      wide && button('ask.for_site', 'site', 'as-line ask-wide')));
+      wide && button(known === 'send' ? 'ask.for_send' : 'ask.for_site', 'site', 'as-line ask-wide')));
 
   // Gehaltene Tasten lösen nichts aus, während der Sperre gar keine.
   panel.addEventListener('keydown', (e) => {

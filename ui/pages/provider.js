@@ -11,6 +11,7 @@ add({
   'ai.local': 'Lokales Modell', 'ai.local_text': 'Läuft auf deinem PC, kostenlos und ohne Internet. Braucht eine starke Grafikkarte oder Geduld.',
   'ai.service': 'Dienst', 'ai.key_label': 'API-Schlüssel', 'ai.key_where': 'Er liegt danach in der Windows-Anmeldeinformationsverwaltung.', 'ai.key_make': 'Schlüssel bei {name} erstellen', 'ai.key_stored': 'Ein Schlüssel ist gespeichert. Er wird nicht wieder angezeigt.',
   'ai.key_new': 'Neuer Schlüssel', 'ai.key_missing': 'Füge zuerst deinen Schlüssel ein.', 'ai.key_remove': 'Schlüssel löschen', 'ai.key_removed': 'Schlüssel gelöscht.', 'ai.base': 'Adresse des Servers', 'ai.base_hint': 'Jeder Dienst, der die OpenAI-Schnittstelle spricht, zum Beispiel https://server.example/v1', 'ai.base_missing': 'Gib eine Adresse ein, die mit http:// oder https:// beginnt.',
+  'ai.plain': 'Diese Adresse ist nicht verschlüsselt. Dein Schlüssel und alles, was du fragst, lässt sich unterwegs mitlesen, etwa im selben WLAN. Sicher ist eine Adresse mit https://.', 'ai.plain_go': 'Trotzdem unverschlüsselt senden',
   'ai.key_optional': 'API-Schlüssel, falls nötig', 'ai.connect': 'Speichern und testen', 'ai.use': 'Verbinden und testen', 'ai.testing': 'Wird getestet …', 'ai.ok': '{name} antwortet. Du kannst loslegen.', 'ai.fail': '{name} antwortet nicht: {why}', 'ai.no_models': 'Es wurde kein Modell gefunden.', 'ai.no_answer': 'Die Testanfrage blieb ohne Antwort.',
   'ai.recheck': 'Neu prüfen', 'ai.loading': 'Anbieter werden geprüft …', 'ai.model': 'Modell', 'ai.connected': 'Verbunden',
   'ai.login_ready': 'Installiert und angemeldet', 'ai.login_missing': 'Auf diesem PC nicht gefunden. Installiere es zuerst.', 'ai.login_out': 'Installiert, aber nicht angemeldet. Öffne ein Terminal, tippe „{cmd}“ und melde dich an.', 'ai.offline': 'Läuft gerade nicht. Starte das Programm, dann neu prüfen.', 'ai.running': 'Läuft auf diesem PC', 'ai.local_missing': 'Auf diesem PC nicht gefunden. Installiere es zuerst.',
@@ -26,6 +27,7 @@ add({
   'ai.local': 'Local model', 'ai.local_text': 'Runs on your PC, free and offline. Needs a strong graphics card or some patience.',
   'ai.service': 'Service', 'ai.key_label': 'API key', 'ai.key_where': 'It is then kept in Windows Credential Manager.', 'ai.key_make': 'Create a key at {name}', 'ai.key_stored': 'A key is saved. It is never shown again.',
   'ai.key_new': 'New key', 'ai.key_missing': 'Paste your key first.', 'ai.key_remove': 'Delete key', 'ai.key_removed': 'Key deleted.', 'ai.base': 'Server address', 'ai.base_hint': 'Any service that speaks the OpenAI interface, for example https://server.example/v1', 'ai.base_missing': 'Enter an address that starts with http:// or https://.',
+  'ai.plain': 'This address is not encrypted. Your key and everything you ask can be read along the way, for example on the same Wi-Fi. An address with https:// is safe.', 'ai.plain_go': 'Send unencrypted anyway',
   'ai.key_optional': 'API key, if needed', 'ai.connect': 'Save and test', 'ai.use': 'Connect and test', 'ai.testing': 'Testing …', 'ai.ok': '{name} is answering. You are ready to go.', 'ai.fail': '{name} is not answering: {why}', 'ai.no_models': 'No model was found.', 'ai.no_answer': 'The test request got no answer.',
   'ai.recheck': 'Check again', 'ai.loading': 'Checking providers …', 'ai.model': 'Model', 'ai.connected': 'Connected',
   'ai.login_ready': 'Installed and signed in', 'ai.login_missing': 'Not found on this PC. Install it first.', 'ai.login_out': 'Installed, but not signed in. Open a terminal, type “{cmd}” and sign in.', 'ai.offline': 'Not running. Start the program, then check again.', 'ai.running': 'Running on this PC', 'ai.local_missing': 'Not found on this PC. Install it first.',
@@ -40,6 +42,8 @@ add({
 const WHERE = { anthropic: 'platform.claude.com/settings/keys', openai: 'platform.openai.com/api-keys', openrouter: 'openrouter.ai/settings/keys' };
 const GROUPS = { key: ['anthropic', 'openai', 'openrouter', 'compatible'], sub: ['claude_code', 'codex'], local: ['ollama', 'lmstudio'] };
 const groupOf = (id) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(id));
+/** Unverschlüsselt und nicht auf diesem PC. Die Sperre selbst sitzt in der App. */
+const readable = (base) => { try { const u = new URL(base); return u.protocol === 'http:' && !/^(localhost|127(\.\d+){3}|\[::1\])$/i.test(u.hostname); } catch { return false; } };
 const USAGE = 'https://chatgpt.com/settings/usage';
 
 /** Die Anmeldung mit ChatGPT überlebt den Wechsel in ihren Tab: Die Einstellungen werden dabei abgebaut und danach neu gezeichnet. */
@@ -91,7 +95,7 @@ export function provider(ctx, { onready = () => {} } = {}) {
   }
 
   /** Holt Modelle und stellt eine echte Mini-Anfrage. Gespeichert wird erst, wenn beides klappt, bis dahin gilt der alte Anbieter samt Schlüssel. */
-  async function connect(id, { key, base } = {}) {
+  async function connect(id, { key, base, plain } = {}) {
     if (running) return;
     running = id;
     // Das Formular bleibt stehen, dort meldet sich der Knopf selbst.
@@ -99,15 +103,15 @@ export function provider(ctx, { onready = () => {} } = {}) {
     const before = ai(), name = info(id)?.name ?? id;
     const base_url = base ?? (id === 'compatible' ? before.base_url : '');
     try {
-      const list = await call('ai.models', { provider: id, key, base_url }) ?? [];
+      const list = await call('ai.models', { provider: id, key, base_url, plain }) ?? [];
       if (!list.length) throw new Error(t('ai.no_models'));
       const model = before.provider === id && list.some((m) => m.id === before.model) ? before.model : list[0].id;
-      const r = await call('ai.test', { provider: id, model, key, base_url });
+      const r = await call('ai.test', { provider: id, model, key, base_url, plain });
       if (!r?.ok) throw new Error(r?.message ?? t('ai.no_answer'));
       await save(ctx, 'ai', { ...ai(), provider: id, base_url, model });
       try {
         // Der alte Schlüssel eines eigenen Servers gilt ohnehin nur für dessen Adresse.
-        if (key) await call('ai.key', { provider: id, key, base_url });
+        if (key) await call('ai.key', { provider: id, key, base_url, plain });
       } catch (e) {
         // Nur den Anbieter zurücksetzen: Kurzbefehle können sich inzwischen geändert haben.
         await save(ctx, 'ai', { ...ai(), provider: before.provider, model: before.model, base_url: before.base_url }).catch(() => {});
@@ -161,13 +165,19 @@ export function provider(ctx, { onready = () => {} } = {}) {
     const key = h('input.pg-input', { id: 'pg-key', type: 'password', autocomplete: 'off', spellcheck: false, 'aria-describedby': 'pg-key-hint' });
     const err = h('div', { role: 'alert' });
     const btn = h('button.pg-btn.main', { type: 'submit' }, t('ai.connect'));
+    let plain = ''; // Adresse, für die jemand das Mitlesen in Kauf nimmt
     return h('form.pg-prov-form', { onsubmit: (e) => {
       e.preventDefault();
       const k = key.value.trim(), b = base.value.trim();
       if (own && !/^https?:\/\/\S+/.test(b)) { err.replaceChildren(line('bad', t('ai.base_missing'))); return base.focus(); }
       if (!own && !k && !has) { err.replaceChildren(line('bad', t('ai.key_missing'))); return key.focus(); }
+      if (own && k && plain !== b && readable(b)) {
+        const go = h('button.pg-btn', { type: 'button', onclick: () => { plain = b; e.target.requestSubmit(btn); } }, t('ai.plain_go'));
+        err.replaceChildren(line('bad', t('ai.plain')), go);
+        return go.focus();
+      }
       err.replaceChildren();
-      busy(btn, t('ai.testing'), () => { key.value = ''; return connect(service, { key: k, base: own ? b : undefined }); });
+      busy(btn, t('ai.testing'), () => { key.value = ''; return connect(service, { key: k, base: own ? b : undefined, plain: own && plain === b }); });
     } },
     h('div.pg-prov-field', {}, h('span', { 'aria-hidden': 'true' }, t('ai.service')), select(t('ai.service'), GROUPS.key.map((id) => [id, info(id)?.name ?? id]), service, (v) => { service = v; result = null; draw(); el.querySelector('.pg-select select')?.focus(); })),
     own && h('div.pg-prov-field', {}, h('label', { for: 'pg-base' }, t('ai.base')), base, h('small', {}, t('ai.base_hint'))),

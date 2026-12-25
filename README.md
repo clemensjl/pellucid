@@ -25,7 +25,9 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 
 **Den Anbieter wählst du:** API-Schlüssel (Anthropic, OpenAI, OpenRouter oder eigener Server), dein ChatGPT-Abo, das auf dem PC installierte Claude Code, lokale Modelle über Ollama oder LM Studio. Welche Wege mit echtem Zugang geprüft sind und was die Anbieter erlauben, steht in [docs/anbieter.md](docs/anbieter.md).
 
-**Schutz:** Text auf Webseiten ist für den Assistenten Inhalt und kein Befehl. Die Grenzen setzt Rust-Code, nicht das Modell: Neue Websites und folgenreiche Schritte wie Absenden brauchen dein Ja, Passwort- und Zahlungsfelder füllt er nie aus. Kein solcher Schutz ist vollkommen, darum lies die Rückfragen.
+**Schutz:** Text auf Webseiten ist für den Assistenten Inhalt und kein Befehl. Die Grenzen setzt Rust-Code, nicht das Modell: Neue Websites und folgenreiche Schritte brauchen dein Ja. Will eine Seite nach einem Klick des Assistenten etwas abschicken, das du nicht bestätigt hast, hält Pellucid es an und zeigt dir Ziel und Inhalt. In Postfach, Bank, Kasse und Kontoeinstellungen liest er nur, außer dein Auftrag nennt sie. Passwort- und Zahlungsfelder füllt er nie aus.
+
+Vollkommen ist das nicht: Manche Websites ändern etwas schon beim Öffnen einer Adresse, und Verbindungen über WebSocket sieht der Schutz nicht. Lies darum die Rückfragen, und lass den Assistenten nichts erledigen, was du nicht rückgängig machen kannst. Die ganze Liste steht in [docs/entwurf.md](docs/entwurf.md).
 
 ## Was er nicht kann
 

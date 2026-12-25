@@ -51,8 +51,26 @@ Anbieter: Anthropic, OpenAI, jeder OpenAI-kompatible Dienst, Ollama und LM Studi
 1. Seiteninhalt kommt nur als gekennzeichnete Daten ins Gespräch, mit zufälliger Grenze je Aufruf.
 2. Der Agent arbeitet nur im zugewiesenen Tab und nur auf freigegebenen Websites. Jede neue Website fragt nach.
 3. Frei sind nur Lesen, Scrollen und Links innerhalb der freigegebenen Website. Jeder andere Klick, jedes Absenden und jede Eingabe, die ein Formular abschickt, braucht eine Freigabe, die Element, Website und Text wörtlich zeigt.
-4. Passwort- und Zahlungsfelder füllt der Agent nie aus.
-5. Stopp wirkt sofort.
+4. **Was der Nutzer nicht bestätigt hat, schickt nichts ab.** Löst eine Handlung der KI etwas anderes aus, als die Frage zeigte, hält Pellucid die Anfrage an, bevor sie den PC verlässt, und fragt mit Ziel, Art und Inhalt. Der Name des Knopfs spielt dafür keine Rolle.
+5. In Postfach, Bank, Kasse und Kontoeinstellungen liest der Agent nur, außer der Auftrag nennt die Website oder die Sache.
+6. Passwort- und Zahlungsfelder füllt der Agent nie aus. Lokale Adressen sind gesperrt, auch hinter einem Namen, der dorthin zeigt, außer der Nutzer nennt sie selbst.
+7. Fenster, die eine Handlung öffnet, stehen unter denselben Regeln. Vollbild der Seite endet, solange der Agent arbeitet, damit Frage und Stopp sichtbar bleiben.
+8. Stopp wirkt sofort und verwirft, was gerade angehalten ist.
+
+*Wie das Anhalten geht:* `WebResourceRequested` mit Deferral (`ai_bridge/hold.rs`), nur während die KI in einem Tab arbeitet, nur für Dokumente, fetch, XHR, Beacons und Sonstiges, auch aus fremden Rahmen. Was etwas ändern kann, entscheidet `crates/ai/src/effect.rs`: GET, HEAD und OPTIONS sind frei, dazu POST für Suche, Statistik und GraphQL-Abfragen, erkannt an Adresse und Inhalt. Was eine Seite vor der Handlung schon von selbst schickt, etwa ein Lebenszeichen, fragt nicht. Zugesehen wird bis 5 Sekunden nach der Handlung, auch wenn die KI inzwischen scrollt oder die Seite verlässt. Bevor sie in einen anderen Tab wechselt, wartet sie diese Zeit ab. Beacons lassen sich nicht nachträglich erlauben und werden ohne Frage verworfen. Bei einem Formular bleibt es bei zwei Fragen: ausfüllen und absenden. Gemessen mit 400 kurzen Anfragen an einen Server auf demselben PC: 4,3 bis 9,3 ms je Anfrage mit und ohne Anhalten, der Unterschied liegt in der Streuung.
+
+*Was bleibt:*
+- Eine Website, die beim bloßen Aufruf einer Adresse (GET) etwas ändert. Davor schützen nur die Freigabe des Klicks und die Wortlisten.
+- WebSocket, und Anfragen aus einem fremden Rahmen in einem fremden Rahmen. Beides zeigt WebView2 nicht.
+- Was die Seite später als 5 Sekunden nach der Handlung oder erst nach dem Ende des Auftrags abschickt. Nach Stopp gilt das sofort: Der Tab gehört wieder dem Nutzer, ein verzögertes Speichern geht dann ohne Frage hinaus.
+- Hat der Nutzer das Absenden oder einen Knopf mit eindeutigem Namen wie „Jetzt kaufen“ bestätigt, gilt das für alles, was dieser Klick auslöst.
+- Eine Website, die ihre Adressen als Suche oder Statistik tarnt. Der Schutz gilt ehrlichen Websites, auf denen fremder Text steht. Eine bösartige kann ohnehin selbst senden, was sie weiß.
+- Ein Name, der zwischen Prüfung und Aufruf auf eine lokale Adresse umgestellt wird (DNS-Rebinding).
+- Heikle Seiten erkennt eine Liste von Namen und Pfaden. Unbekannte Banken und Postfächer unter anderem Namen fallen durch, dort gelten die übrigen Regeln.
+- Inhalte in Rahmen sieht und bedient der Agent nicht.
+- Klickt er auf etwas ohne sprechenden Namen und schickt das dann etwas ab, fragt Pellucid zweimal.
+
+*Nachprüfen:* `python tools/angriffe/server.py` stellt zwei kleine Websites mit Fallen bereit, `/protokoll` zeigt, was wirklich ankam.
 
 ## Aussehen: Farbe der Seite
 Farbloses Glas, das einen Hauch der Farbe der offenen Website annimmt. Hell und dunkel nach Windows. Ein mutiges Element: die Startseite. Alles andere bleibt ruhig.

@@ -485,6 +485,8 @@ export function mount(root, outer) {
     const d = asks.shift();
     if (!d) return;
     if (!open) api.open(undefined, true);
+    // Im Vollbild ist die Spalte sonst verdeckt.
+    dispatchEvent(new Event('ask-wanted'));
     picker.hide();
     closeMenu();
     composer.hidden = true;

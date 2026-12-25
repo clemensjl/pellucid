@@ -85,15 +85,16 @@ impl Program {
 }
 
 /// Führt einen kurzen Statusbefehl aus. `None`: nicht startbar oder zu langsam.
-pub fn ask(mut command: Command, limit: Duration) -> Option<(bool, String)> {
+pub fn ask(mut command: Command, limit: Duration, cancel: &Cancel) -> Option<(bool, String)> {
     let start = Instant::now();
     let mut running = Running::start(command.stdout(Stdio::piped())).ok()?;
     let mut out = String::new();
     loop {
-        match running.lines.recv_timeout(limit.checked_sub(start.elapsed())?) {
+        if cancel.stopped() { return None }
+        match running.lines.recv_timeout(limit.checked_sub(start.elapsed())?.min(Duration::from_millis(50))) {
             Ok(line) => out.push_str(&line),
             Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
     loop {

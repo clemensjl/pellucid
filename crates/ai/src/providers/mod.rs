@@ -48,11 +48,12 @@ const PROBE: Duration = Duration::from_millis(700);
 
 /// Zustand aller Anbieter. Fragt parallel, stellt keine Anfrage an ein Modell.
 /// Bei Schlüssel-Anbietern heißt "ready": ein Schlüssel ist hinterlegt. Ob er gilt, prüft `check`.
-pub fn list(base_url: &str) -> Vec<Info> {
+/// `cancel` beendet auch gestartete Programme.
+pub fn list(base_url: &str, cancel: &Cancel) -> Vec<Info> {
     std::thread::scope(|scope| {
         let probes: Vec<_> = ALL.iter().map(|&(id, name, needs)| {
             scope.spawn(move || {
-                let (state, detail) = probe(id, base_url);
+                let (state, detail) = probe(id, base_url, cancel);
                 Info { id, name, needs, state, detail }
             })
         }).collect();
@@ -63,23 +64,23 @@ pub fn list(base_url: &str) -> Vec<Info> {
 /// Abos, die auf diesem PC schon eingerichtet sind, zum Anbieten: Claude Code und Codex, installiert und
 /// angemeldet. Anders als `list` nur, was sicher ist, dafür dauert es bis zu `limit`.
 /// Codex zeigt bloß, dass es ein ChatGPT-Abo gibt. Benutzt wird es nie, dafür ist `sign_in` da.
-pub fn found(limit: Duration) -> Vec<&'static str> {
+pub fn found(limit: Duration, cancel: &Cancel) -> Vec<&'static str> {
     let codex = || process::find("codex").is_some_and(|program| {
         let mut command = program.command("CODEX_", &["CODEX_HOME"]);
         command.args(["login", "status"]).current_dir(std::env::temp_dir());
         // Mit einem API-Schlüssel angemeldet hilft hier nicht weiter.
-        process::ask(command, limit).is_some_and(|(signed_in, out)| signed_in && !out.contains("API key"))
+        process::ask(command, limit, cancel).is_some_and(|(signed_in, out)| signed_in && !out.contains("API key"))
     });
     std::thread::scope(|scope| {
-        let claude = scope.spawn(|| claude_code::found(limit));
+        let claude = scope.spawn(|| claude_code::found(limit, cancel));
         let chatgpt = chatgpt::ChatGpt::new().signed_in() || codex();
         [(claude.join().unwrap_or(false), "claude_code"), (chatgpt, "codex")].into_iter().filter(|(yes, _)| *yes).map(|(_, id)| id).collect()
     })
 }
 
-fn probe(id: &str, base_url: &str) -> (&'static str, String) {
+fn probe(id: &str, base_url: &str, cancel: &Cancel) -> (&'static str, String) {
     match id {
-        "claude_code" => match claude_code::state(PROBE) {
+        "claude_code" => match claude_code::state(PROBE, cancel) {
             // Sonst zahlt der Nutzer ahnungslos doppelt.
             ("ready", _) if std::env::var_os("ANTHROPIC_API_KEY").is_some() => ("ready", "Achtung: In Windows ist ANTHROPIC_API_KEY gesetzt. Claude Code rechnet darüber ab statt über dein Abo.".into()),
             state => state,
@@ -88,7 +89,10 @@ fn probe(id: &str, base_url: &str) -> (&'static str, String) {
         "codex" => ("signed_out", "Melde dich mit deinem ChatGPT-Konto an.".into()),
         "ollama" => ollama::state(PROBE),
         "lmstudio" => chat::state_lmstudio(PROBE),
-        "compatible" => chat::state_compatible(base_url, stored(id, base_url).ok().flatten(), PROBE),
+        "compatible" => match stored(id, base_url) {
+            Err(error) if error.kind == "auth" => ("no_key", error.message),
+            key => chat::state_compatible(base_url, key.ok().flatten(), PROBE),
+        },
         _ => match keys::read(id) {
             Ok(Some(_)) => ("ready", String::new()),
             Ok(None) => ("no_key", "Trag einen API-Schlüssel ein.".into()),
@@ -105,16 +109,33 @@ fn stored(id: &str, base_url: &str) -> Result<Option<Key>> {
     let key = keys::read(id)?;
     if id == "compatible" { for_address(key, base_url) } else { Ok(key) }
 }
-fn bind(key: &str, base_url: &str) -> Result<String> { Ok(format!("{key}{BOUND}{}", chat::normalize(base_url)?)) }
+/// `plain`: Der Nutzer weiß, dass der Schlüssel dorthin unverschlüsselt geht. Steht deshalb beim Schlüssel, nicht in den Einstellungen.
+fn bind(key: &str, base_url: &str, plain: bool) -> Result<String> {
+    let base = chat::normalize(base_url)?;
+    if exposed(&base) && !plain { return Err(readable()) }
+    Ok(format!("{key}{BOUND}{base}{}", if exposed(&base) { PLAIN } else { "" }))
+}
+const PLAIN: &str = "\nplain";
+/// Könnte unterwegs jemand mitlesen?
+fn exposed(base: &str) -> bool { base.starts_with("http://") && !http::is_local(base) }
+fn readable() -> Error {
+    error("auth", "Der Schlüssel ginge unverschlüsselt durchs Netz, jeder unterwegs könnte ihn mitlesen. Nimm eine https-Adresse, oder gib den Schlüssel in den Einstellungen unter KI neu ein und bestätige es dort.")
+}
 fn for_address(key: Option<Key>, base_url: &str) -> Result<Option<Key>> {
     let base = chat::normalize(base_url)?;
-    Ok(key.and_then(|key| key.expose().split_once(BOUND).filter(|(_, bound)| *bound == base).map(|(key, _)| Key::new(key))))
+    let Some(key) = key else { return Ok(None) };
+    let Some((secret, bound)) = key.expose().split_once(BOUND) else { return Ok(None) };
+    if bound.strip_suffix(PLAIN).unwrap_or(bound) != base { return Ok(None) }
+    if exposed(&base) && !bound.ends_with(PLAIN) { return Err(readable()) }
+    Ok(Some(Key::new(secret)))
 }
 
 /// `base_url` gilt nur für `compatible`. Ollama folgt der Umgebungsvariable `OLLAMA_HOST`.
 /// `candidate`: neuer Schlüssel zum Ausprobieren, noch nicht gespeichert. Leer heißt: der gespeicherte.
-pub fn open(id: &str, base_url: &str, candidate: &str) -> Result<Arc<dyn Provider>> {
+/// `plain`: Der neue Schlüssel darf unverschlüsselt an `compatible` gehen. Beim gespeicherten steht das dabei.
+pub fn open(id: &str, base_url: &str, candidate: &str, plain: bool) -> Result<Arc<dyn Provider>> {
     let candidate = clean(candidate)?;
+    if id == "compatible" && !candidate.is_empty() && !plain && exposed(&chat::normalize(base_url)?) { return Err(readable()) }
     let find = || if candidate.is_empty() { stored(id, base_url) } else { Ok(Some(Key::new(candidate))) };
     let key = |name: &str| find()?
         .ok_or_else(|| error("auth", format!("Für {name} ist kein Schlüssel hinterlegt. Trag ihn in den Einstellungen unter KI ein.")));
@@ -143,13 +164,13 @@ fn clean(key: &str) -> Result<&str> {
 
 /// Speichert den Schlüssel in den Windows-Anmeldeinformationen, ein leerer löscht ihn.
 /// Der von `compatible` gilt danach nur für `base_url`.
-pub fn set_key(id: &str, key: &str, base_url: &str) -> Result<()> {
+pub fn set_key(id: &str, key: &str, base_url: &str, plain: bool) -> Result<()> {
     if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
         return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
     }
     let key = clean(key)?;
     if id != "compatible" || key.is_empty() { return keys::write(id, key) }
-    keys::write(id, &bind(key, base_url)?)
+    keys::write(id, &bind(key, base_url, plain)?)
 }
 
 /// „Sign in with ChatGPT“ für `codex`. `open` öffnet die übergebene Adresse in einem Tab; die Funktion

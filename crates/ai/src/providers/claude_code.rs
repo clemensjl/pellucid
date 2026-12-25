@@ -56,19 +56,20 @@ fn signed_out() -> Error {
 }
 
 /// Die Anmeldung nach eigener Auskunft des Programms. `None`: keine Antwort.
-fn signed_in(program: &Program, limit: Duration) -> Option<bool> {
+fn signed_in(program: &Program, limit: Duration, cancel: &Cancel) -> Option<bool> {
     let mut command = program.command("CLAUDE", &KEEP);
     command.args(["auth", "status"]).current_dir(std::env::temp_dir());
-    let (_, out) = process::ask(command, limit)?;
+    let (_, out) = process::ask(command, limit, cancel)?;
     serde_json::from_str::<Value>(&out).ok()?["loggedIn"].as_bool()
 }
 
 /// Sicher installiert und angemeldet?
-pub fn found(limit: Duration) -> bool { process::find("claude").is_some_and(|program| signed_in(&program, limit) == Some(true)) }
+pub fn found(limit: Duration, cancel: &Cancel) -> bool { process::find("claude").is_some_and(|program| signed_in(&program, limit, cancel) == Some(true)) }
 
-pub fn state(limit: Duration) -> (&'static str, String) {
+pub fn state(limit: Duration, cancel: &Cancel) -> (&'static str, String) {
     let Some(program) = process::find("claude") else { return ("missing", missing().message) };
-    match process::signed_in_within("claude", limit, move || signed_in(&program, STATUS)) {
+    let cancel = cancel.clone();
+    match process::signed_in_within("claude", limit, move || signed_in(&program, STATUS, &cancel)) {
         Some(true) => ("ready", String::new()),
         Some(false) => ("signed_out", signed_out().message),
         None => ("ready", "Die Anmeldung wird noch geprüft.".into()),
@@ -187,7 +188,7 @@ impl Provider for ClaudeCode {
     }
 
     fn check(&self) -> Result<()> {
-        match signed_in(&self.0, STATUS) {
+        match signed_in(&self.0, STATUS, &Cancel::default()) {
             Some(true) => Ok(()),
             Some(false) => Err(signed_out()),
             None => Err(error("other", "Claude Code antwortet nicht. Öffne ein Terminal und prüf mit „claude --version“, ob es läuft.")),

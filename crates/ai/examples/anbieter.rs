@@ -16,15 +16,15 @@ fn main() {
     let base = std::env::var("PELLUCID_BASE_URL").unwrap_or_default();
     let start = Instant::now();
     if arg(0) == "list" {
-        let first = providers::list(&base);
+        let first = providers::list(&base, &Cancel::default());
         println!("erster Aufruf {:?}", start.elapsed());
         std::thread::sleep(Duration::from_secs(3));
         let start = Instant::now();
-        for (info, first) in providers::list(&base).iter().zip(first) { println!("{:12} {:10} (zuerst {:10}) {}", info.id, info.state, first.state, info.detail); }
+        for (info, first) in providers::list(&base, &Cancel::default()).iter().zip(first) { println!("{:12} {:10} (zuerst {:10}) {}", info.id, info.state, first.state, info.detail); }
         println!("zweiter Aufruf {:?}", start.elapsed());
         return;
     }
-    let provider = match providers::open(arg(1), &base, "") {
+    let provider = match providers::open(arg(1), &base, "", false) {
         Ok(provider) => provider,
         Err(error) => return println!("[{}] {}", error.kind, error.message),
     };

@@ -14,6 +14,7 @@ Code: `crates/ai/src/providers/`. Ausprobieren: `cargo run -p pellucid-ai --exam
 | `codex` | Responses API über das ChatGPT-Abo | „Sign in with ChatGPT“ in Pellucid (`providers::sign_in`) |
 
 - Schlüssel liegen nur in den Windows-Anmeldeinformationen unter `Pellucid/<kennung>`. Fehlermeldungen enthalten nie einen Schlüssel.
+- Der Schlüssel für `compatible` gilt nur für seine Adresse. Unverschlüsselt (http) geht er nur an diesen PC, sonst erst nach einer Warnung und einem eigenen Klick. Ein früher gespeicherter Schlüssel für eine http-Adresse muss deshalb einmal neu eingegeben werden.
 - `max_tokens` hat eine Untergrenze (Anthropic 8192, OpenAI 16384, sonst 4096), weil Nachdenken mitzählt. Claude Code und das ChatGPT-Abo kennen keine solche Grenze, dort wird der Wert ignoriert.
 - Denkblöcke früherer Runden schickt Pellucid nicht zurück, der Vertrag hat keinen Platz dafür. Erlaubt ist das, das Modell denkt nach einem Werkzeugergebnis aber neu nach.
 - Ollama über `compatible` geht, dort schneidet Ollama aber je nach Grafikkarte ab 4096 Token ab. `ollama` setzt den Kontext selbst passend.

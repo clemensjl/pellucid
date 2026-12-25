@@ -503,7 +503,10 @@ impl Browser {
             web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(move |web, _| {
                 let mut on = BOOL(0);
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
-                ui_thread::later(move |b| if b.active == id { b.page_fullscreen(on.as_bool()) });
+                ui_thread::later(move |b| {
+                    if on.as_bool() && ai_bridge::no_fullscreen(b, id) { b.leave_page_fullscreen(id) }
+                    else if b.active == id { b.page_fullscreen(on.as_bool()) }
+                });
                 Ok(())
             })), &mut token)?;
             web.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
@@ -545,6 +548,7 @@ impl Browser {
             unsafe { _ = deferral.Complete() };
             return;
         }
+        if !ai_bridge::may_open(self, opener, &url) { unsafe { _ = deferral.Complete() }; return }
         let id = self.add_tab(&url, Some(opener));
         ai_bridge::opened(self, opener, id);
         if let Some(t) = self.tab_mut(id) { t.loading = true }
@@ -679,6 +683,11 @@ impl Browser {
         } else {
             self.fullscreen(on);
         }
+    }
+    /// Holt die Oberfläche zurück, wenn eine Seite alles verdeckt.
+    pub fn leave_page_fullscreen(&mut self, id: u32) {
+        if let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) { v.eval("document.fullscreenElement && document.exitFullscreen()", |_, _| {}) }
+        if self.active == id { self.page_fullscreen(false) }
     }
     /// F11. Was der Nutzer selbst wählt, macht das Ende eines Videos nicht rückgängig.
     fn toggle_fullscreen(&mut self) {

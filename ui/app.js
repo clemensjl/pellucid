@@ -362,6 +362,7 @@ on('shortcut', (name) => ({
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
 addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
+addEventListener('ask-wanted', () => { if (state.win.fullscreen && !peek) { peek = true; layout(); } });
 addEventListener('address-left', () => { if (peek) { peek = false; layout(); } nextAsk(); });
 
 let calm = 0;
