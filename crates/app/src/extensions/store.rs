@@ -63,7 +63,7 @@ fn offered(xml: &str, id: &str) -> Option<String> {
     let app = xml.split("<app ").skip(1).find(|a| attribute(&format!(" {a}"), "appid").as_deref() == Some(id))?;
     attribute(app.split("<updatecheck").nth(1)?.split('>').next()?, "version")
 }
-fn later(new: &str, old: &str) -> bool {
+pub fn later(new: &str, old: &str) -> bool {
     let parts = |v: &str| { let mut p: Vec<u64> = v.split('.').map(|n| n.parse().unwrap_or(0)).collect(); p.resize(4, 0); p };
     parts(new) > parts(old)
 }

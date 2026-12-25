@@ -7,6 +7,8 @@ use windows::Win32::{Foundation::{HLOCAL, LocalFree}, Security::Cryptography::*}
 /// Kennung eines Fehlers, den Text dazu hat die Oberfläche (`ext.err.*`).
 pub type Res<T> = Result<T, &'static str>;
 
+/// Ordner ineinander.
+const MAX_DEPTH: usize = 24;
 const MAX_FILES: usize = 20_000;
 const MAX_FILE: u64 = 128 << 20;
 const MAX_TOTAL: u64 = 512 << 20;
@@ -130,6 +132,8 @@ fn plain(der: &[u8]) -> Option<[u8; 64]> {
 
 /// Wohin eine Datei des Pakets gehört. `None` bei allem, was aus dem Ordner hinauszeigt oder unter Windows etwas anderes meint.
 fn target(name: &str) -> Option<PathBuf> {
+    // Länger kann Chromium unter Windows nicht öffnen.
+    if name.len() > 220 || name.matches('/').count() >= MAX_DEPTH { return None }
     let mut path = PathBuf::new();
     for part in name.split('/') {
         let bad = part.is_empty() || part.len() > 200 || part.ends_with(['.', ' '])
@@ -187,13 +191,13 @@ pub fn unpack(zip: &[u8], to: &Path) -> Res<()> {
 
 /// Kopiert einen Entwicklerordner, ohne Versteckte, `node_modules` und Verknüpfungen.
 pub fn copy(from: &Path, to: &Path) -> Res<()> {
-    fn walk(from: &Path, to: &Path, top: bool, left: &mut (usize, u64)) -> Res<()> {
+    fn walk(from: &Path, to: &Path, depth: usize, left: &mut (usize, u64)) -> Res<()> {
         fs::create_dir_all(to).map_err(|_| "disk")?;
         for item in fs::read_dir(from).map_err(|_| "disk")?.flatten() {
             let (name, kind) = (item.file_name(), item.file_type().map_err(|_| "disk")?);
             let text = name.to_string_lossy();
-            if text.starts_with('.') || text == "node_modules" || kind.is_symlink() || (top && reserved(&text)) { continue }
-            if kind.is_dir() { walk(&item.path(), &to.join(&name), false, left)?; continue }
+            if text.starts_with('.') || text == "node_modules" || kind.is_symlink() || (depth == 0 && reserved(&text)) { continue }
+            if kind.is_dir() { if depth >= MAX_DEPTH { return Err("size") } walk(&item.path(), &to.join(&name), depth + 1, left)?; continue }
             let size = item.metadata().map_err(|_| "disk")?.len();
             left.0 = left.0.checked_sub(1).ok_or("size")?;
             left.1 = left.1.checked_sub(size).ok_or("size")?;
@@ -201,7 +205,7 @@ pub fn copy(from: &Path, to: &Path) -> Res<()> {
         }
         Ok(())
     }
-    walk(from, to, true, &mut (MAX_FILES, MAX_TOTAL))
+    walk(from, to, 0, &mut (MAX_FILES, MAX_TOTAL))
 }
 
 #[cfg(test)]
@@ -244,6 +248,7 @@ mod tests {
         for name in ["../a", "a/../../b", "/a", "C:/a", "a\\b", "a:b", "nul.txt", "x/COM1", "a.", "a//b"] {
             assert_eq!(unpack(&zip(&[(name, b"x")]), &folder("boese")), Err("path"), "{name}");
         }
+        for name in ["a/".repeat(30) + "x", ["x".repeat(150), "y".repeat(150)].join("/")] { assert_eq!(unpack(&zip(&[(&name, b"x")]), &folder("tief")), Err("path"), "{name}") }
         assert_eq!(unpack(&zip(&[("a.js", b"1"), ("A.js", b"2")]), &folder("doppelt")), Err("path"));
         _ = fs::remove_dir_all(folder("doppelt"));
     }

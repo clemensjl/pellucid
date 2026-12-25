@@ -555,6 +555,7 @@ dependencies = [
  "pellucid-ai",
  "pellucid-shield",
  "pellucid-store",
+ "psl",
  "serde",
  "serde_json",
  "ureq",

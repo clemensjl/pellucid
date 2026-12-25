@@ -13,5 +13,8 @@
 .pg-ext-more { padding: 6px 0 4px }
 .pg-ext-rights { margin: 6px 0 4px; padding-left: 18px; font-size: var(--t-s); line-height: 1.5; max-width: 66ch }
 .pg-ext-rights li { padding: 2px 0; overflow-wrap: anywhere }
+.pg-ext-rights summary { width: fit-content; padding: 4px 0; color: var(--ink-2); cursor: default }
+.pg-ext-rights details ul { margin: 0; padding-left: 16px }
+@media (hover: hover) { .pg-ext-rights summary:hover { color: var(--ink) } }
 .pg-ext-rights li::marker { color: var(--ink-3) }
 .pg-dialog .pg-ext-rights { max-height: 40vh; overflow: auto }
