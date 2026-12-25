@@ -14,7 +14,7 @@ add({
   'set.commands': 'Your own shortcuts', 'set.commands_text': 'Type / and the name in the assistant instead of writing the same thing again.', 'set.cmd_name': 'Name', 'set.cmd_name_rule': 'One word, no spaces.', 'set.cmd_name_fixed': 'Spaces do not work here, so a hyphen was put in.', 'set.cmd_prompt': 'Instruction', 'set.cmd_name_hint': 'short', 'set.cmd_prompt_hint': 'Summarise this page in three sentences.', 'set.cmd_add': 'Add shortcut', 'set.cmd_edit': 'Edit /{name}', 'set.cmd_save': 'Save', 'set.cmd_cancel': 'Cancel',
   'set.cmd_delete': 'Delete /{name}', 'set.cmd_deleted': '/{name} deleted', 'set.cmd_bad_name': 'Use a name without spaces and without /.', 'set.cmd_taken': '/{name} already exists.', 'set.cmd_bad_prompt': 'Add what the AI should do.',
 });
-const NAMES = { anthropic: 'Anthropic', openai: 'OpenAI', openrouter: 'OpenRouter', compatible: 'Server', ollama: 'Ollama', lmstudio: 'LM Studio', claude_code: 'Claude Code', codex: 'Codex' };
+const NAMES = { anthropic: 'Anthropic', openai: 'OpenAI', openrouter: 'OpenRouter', compatible: 'Server', ollama: 'Ollama', lmstudio: 'LM Studio', claude_code: 'Claude Code', codex: 'ChatGPT' };
 
 export function rows(ctx) {
   const { state, t } = ctx;

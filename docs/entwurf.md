@@ -43,9 +43,9 @@ Zwei Varianten im Setup, jederzeit in den Einstellungen umschaltbar. In **Lite**
 
 Funktionen: Fragen zur Seite, Fragen über mehrere Tabs (`@Tab`), Zusammenfassung mit Sprung zur Textstelle, Schreibhilfe und Erklärung für markierten Text, eigene Kurzbefehle (`/name`), Agent, der sichtbar im Tab arbeitet.
 
-Anbieter: Anthropic, OpenAI, jeder OpenAI-kompatible Dienst, Ollama und LM Studio, Claude Code und Codex. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung.
+Anbieter: Anthropic, OpenAI, jeder OpenAI-kompatible Dienst, Ollama und LM Studio, Claude Code, ChatGPT-Abo. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung.
 - Claude Code: das unveränderte, vom Nutzer selbst angemeldete Programm. Keine eigene Anmeldung, keine Tokens lesen, kein Claude-Logo. Hinweis im Setup, dass der API-Schlüssel der eindeutig freigegebene Weg ist.
-- Codex: Weg laut aktueller OpenAI-Doku.
+- ChatGPT und Codex: „Sign in with ChatGPT“ in einem Tab. Das ist der einzige Weg, den OpenAI für neue quelloffene Programme vorsieht.
 
 **Schutz vor versteckten Befehlen.** Die Regeln stehen in Rust, nicht im Prompt:
 1. Seiteninhalt kommt nur als gekennzeichnete Daten ins Gespräch, mit zufälliger Grenze je Aufruf.

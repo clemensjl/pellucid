@@ -77,7 +77,9 @@ pub fn drain() {
         let Ok(mut guard) = cell.try_borrow_mut() else { return };
         let Some(browser) = guard.as_mut() else { return };
         loop {
-            for job in std::mem::take(&mut *REMOTE.lock().unwrap()) {
+            // Eigene Zeile, damit die Sperre vor den Aufträgen fällt: Einer davon kann selbst `remote` rufen.
+            let jobs = std::mem::take(&mut *REMOTE.lock().unwrap());
+            for job in jobs {
                 job(browser);
             }
             let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else { break };

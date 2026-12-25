@@ -249,25 +249,8 @@ fn text_protocol_separates_text_and_calls() {
 }
 
 #[test]
-fn codex_stays_isolated() {
-    let good = json!({"isolatedDynamicTools": true, "instructionSources": [], "thread": {"id": "t", "environments": []}});
-    assert!(codex::isolated(&good));
-    for (path, value) in [("/isolatedDynamicTools", json!(false)), ("/thread/environments", json!([{"id": "local"}])), ("/thread/environments", Value::Null), ("/instructionSources", json!(["AGENTS.md"]))] {
-        let mut bad = good.clone();
-        *bad.pointer_mut(path).unwrap() = value;
-        assert!(!codex::isolated(&bad), "{path}");
-    }
-    let (messages, tools) = (talk(), tools());
-    let request = Request { model: "", system: "", messages: &messages, tools: &tools, max_tokens: 100 };
-    for message in [
-        json!({"id": 0, "method": "item/commandExecution/requestApproval", "params": {}}),
-        json!({"method": "item/started", "params": {"item": {"type": "commandExecution"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "local_shell_call"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "function_call", "name": "shell", "call_id": "1", "arguments": "{}"}}}),
-        json!({"method": "rawResponseItem/completed", "params": {"item": {"type": "additional_tools", "tools": [{"type": "function", "name": "shell"}]}}}),
-    ] {
-        assert!(codex::Turn::new(&request, protocol::Protocol::with_key("k").reader()).notice(&message, &mut |_| ()).is_err(), "{message}");
-    }
+fn claude_code_stays_empty_handed() {
+    assert!(claude_code::harmless(&json!({"tools": [], "mcp_servers": []})));
     assert!(!claude_code::harmless(&json!({"tools": ["Bash"], "mcp_servers": []})));
     assert!(!claude_code::harmless(&json!({})));
 }

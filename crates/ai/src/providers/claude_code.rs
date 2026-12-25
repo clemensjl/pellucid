@@ -6,7 +6,7 @@
 //! steht dort irgendein Werkzeug, bricht Pellucid ab, bevor das Modell geantwortet hat.
 //! Pellucid meldet niemanden an und liest keine Anmeldedaten.
 //! Schalter und Prüfung nach Zephium (`claude_cli.rs`, MPL-2.0).
-use super::{anthropic::Events, clip, error, process::{self, Next, Program, Running, Scratch}, protocol::{Calls, Protocol}, refused, stopped};
+use super::{anthropic::Events, clip, error, process::{self, Next, Program, Running, Scratch}, protocol::Protocol, refused, stopped};
 use crate::{Cancel, Error, Model, Part, Provider, Request, Result};
 use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};
@@ -63,6 +63,9 @@ fn signed_in(program: &Program, limit: Duration) -> Option<bool> {
     serde_json::from_str::<Value>(&out).ok()?["loggedIn"].as_bool()
 }
 
+/// Sicher installiert und angemeldet?
+pub fn found(limit: Duration) -> bool { process::find("claude").is_some_and(|program| signed_in(&program, limit) == Some(true)) }
+
 pub fn state(limit: Duration) -> (&'static str, String) {
     let Some(program) = process::find("claude") else { return ("missing", missing().message) };
     match process::signed_in_within("claude", limit, move || signed_in(&program, STATUS)) {
@@ -82,7 +85,7 @@ impl ClaudeCode {
         }
         let failed = |_| error("other", "Claude Code ließ sich nicht starten. Öffne ein Terminal und prüf mit „claude --version“, ob es läuft.");
         let scratch = Scratch::new().map_err(failed)?;
-        let system = scratch.file("system.txt", &protocol.system(request, Calls::AsText)).map_err(failed)?;
+        let system = scratch.file("system.txt", &protocol.system(request)).map_err(failed)?;
         let mut command = self.0.command("CLAUDE", &KEEP);
         command.args(SWITCHES).arg("--system-prompt-file").arg(system).args(["--model", model]).envs(ENVIRONMENT)
             .current_dir(scratch.work()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

@@ -1,10 +1,9 @@
-//! KI-Anbieter: HTTP-Dienste, lokale Server und die vom Nutzer selbst installierten
-//! Programme Claude Code und Codex. Rechtslage und Schutzmaßnahmen: `docs/anbieter.md`.
+//! KI-Anbieter: HTTP-Dienste, die Anmeldung mit ChatGPT, lokale Server und das vom Nutzer selbst
+//! installierte Programm Claude Code. Rechtslage und Schutzmaßnahmen: `docs/anbieter.md`.
 mod anthropic;
 mod chat;
 mod chatgpt;
 mod claude_code;
-mod codex;
 mod crypto;
 mod http;
 mod keys;
@@ -31,13 +30,11 @@ pub struct Info {
     pub state: &'static str,
     /// Ein Satz für den Menschen, leer wenn alles bereit ist.
     pub detail: String,
-    /// In Pellucid selbst angemeldet (nur `codex`), nicht bloß im Programm auf dem Rechner.
-    pub account: bool,
 }
 
 const ALL: [(&str, &str, &str); 8] = [
     ("claude_code", "Claude Code", "login"),
-    ("codex", "Codex", "login"),
+    ("codex", "ChatGPT", "login"),
     ("anthropic", "Anthropic", "key"),
     ("openai", "OpenAI", "key"),
     ("openrouter", "OpenRouter", "key"),
@@ -56,10 +53,27 @@ pub fn list(base_url: &str) -> Vec<Info> {
         let probes: Vec<_> = ALL.iter().map(|&(id, name, needs)| {
             scope.spawn(move || {
                 let (state, detail) = probe(id, base_url);
-                Info { id, name, needs, state, detail, account: id == "codex" && chatgpt::ChatGpt::new().signed_in() }
+                Info { id, name, needs, state, detail }
             })
         }).collect();
         probes.into_iter().filter_map(|probe| probe.join().ok()).collect()
+    })
+}
+
+/// Abos, die auf diesem PC schon eingerichtet sind, zum Anbieten: Claude Code und Codex, installiert und
+/// angemeldet. Anders als `list` nur, was sicher ist, dafür dauert es bis zu `limit`.
+/// Codex zeigt bloß, dass es ein ChatGPT-Abo gibt. Benutzt wird es nie, dafür ist `sign_in` da.
+pub fn found(limit: Duration) -> Vec<&'static str> {
+    let codex = || process::find("codex").is_some_and(|program| {
+        let mut command = program.command("CODEX_", &["CODEX_HOME"]);
+        command.args(["login", "status"]).current_dir(std::env::temp_dir());
+        // Mit einem API-Schlüssel angemeldet hilft hier nicht weiter.
+        process::ask(command, limit).is_some_and(|(signed_in, out)| signed_in && !out.contains("API key"))
+    });
+    std::thread::scope(|scope| {
+        let claude = scope.spawn(|| claude_code::found(limit));
+        let chatgpt = chatgpt::ChatGpt::new().signed_in() || codex();
+        [(claude.join().unwrap_or(false), "claude_code"), (chatgpt, "codex")].into_iter().filter(|(yes, _)| *yes).map(|(_, id)| id).collect()
     })
 }
 
@@ -71,7 +85,7 @@ fn probe(id: &str, base_url: &str) -> (&'static str, String) {
             state => state,
         },
         "codex" if chatgpt::ChatGpt::new().signed_in() => ("ready", String::new()),
-        "codex" => codex::state(PROBE),
+        "codex" => ("signed_out", "Melde dich mit deinem ChatGPT-Konto an.".into()),
         "ollama" => ollama::state(PROBE),
         "lmstudio" => chat::state_lmstudio(PROBE),
         "compatible" => chat::state_compatible(base_url, stored(id, base_url).ok().flatten(), PROBE),
@@ -112,9 +126,8 @@ pub fn open(id: &str, base_url: &str, candidate: &str) -> Result<Arc<dyn Provide
         "lmstudio" => Arc::new(chat::Chat::lmstudio(find()?)),
         "ollama" => Arc::new(ollama::Ollama::new(&ollama::address())),
         "claude_code" => Arc::new(claude_code::ClaudeCode::find()?),
-        // Der von OpenAI vorgesehene Weg zuerst; sonst das Programm, an dem der Nutzer schon angemeldet ist.
-        "codex" if chatgpt::ChatGpt::new().signed_in() => Arc::new(chatgpt::ChatGpt::new()),
-        "codex" => Arc::new(codex::Codex::find()?),
+        // Ohne Anmeldung sagt die erste Anfrage, wo man sich anmeldet.
+        "codex" => Arc::new(chatgpt::ChatGpt::new()),
         _ => return Err(error("other", "Diesen KI-Anbieter kennt Pellucid nicht. Wähl in den Einstellungen einen anderen.")),
     })
 }
@@ -140,13 +153,13 @@ pub fn set_key(id: &str, key: &str, base_url: &str) -> Result<()> {
 }
 
 /// „Sign in with ChatGPT“ für `codex`. `open` öffnet die übergebene Adresse in einem Tab; die Funktion
-/// blockiert, bis der Nutzer dort fertig ist oder `cancel` greift. Danach braucht `codex` kein Programm mehr.
+/// blockiert, bis der Nutzer dort fertig ist oder `cancel` greift.
 pub fn sign_in(id: &str, open: &dyn Fn(&str), cancel: &Cancel) -> Result<()> {
     if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
     chatgpt::ChatGpt::new().sign_in(None, open, cancel)
 }
 
-/// Widerruft die Anmeldung aus `sign_in`. Das Programm Codex bleibt angemeldet.
+/// Widerruft die Anmeldung aus `sign_in`.
 pub fn sign_out(id: &str) -> Result<()> {
     if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
     chatgpt::ChatGpt::new().sign_out()

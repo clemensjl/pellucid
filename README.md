@@ -23,7 +23,7 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 - Führt Aufgaben im Browser aus, Schritt für Schritt sichtbar und jederzeit zu stoppen.
 - Eigene Kurzbefehle mit `/`.
 
-**Den Anbieter wählst du:** API-Schlüssel (Anthropic, OpenAI, OpenRouter oder eigener Server), das auf dem PC installierte Claude Code oder Codex, lokale Modelle über Ollama oder LM Studio. Welche Wege mit echtem Zugang geprüft sind und was die Anbieter erlauben, steht in [docs/anbieter.md](docs/anbieter.md).
+**Den Anbieter wählst du:** API-Schlüssel (Anthropic, OpenAI, OpenRouter oder eigener Server), dein ChatGPT-Abo, das auf dem PC installierte Claude Code, lokale Modelle über Ollama oder LM Studio. Welche Wege mit echtem Zugang geprüft sind und was die Anbieter erlauben, steht in [docs/anbieter.md](docs/anbieter.md).
 
 **Schutz:** Text auf Webseiten ist für den Assistenten Inhalt und kein Befehl. Die Grenzen setzt Rust-Code, nicht das Modell: Neue Websites und folgenreiche Schritte wie Absenden brauchen dein Ja, Passwort- und Zahlungsfelder füllt er nie aus. Kein solcher Schutz ist vollkommen, darum lies die Rückfragen.
 
@@ -61,7 +61,7 @@ Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgeliefert
 
 ## English
 
-Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, the Claude Code or Codex program installed on your PC, or a local model.
+Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, your ChatGPT plan, the Claude Code program installed on your PC, or a local model.
 
 This is version 0.1. There are no browser extensions, no sync and no automatic app updates yet, and ad blocking inside YouTube videos is not guaranteed.
 

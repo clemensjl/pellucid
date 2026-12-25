@@ -10,16 +10,12 @@ use serde_json::{Value, json};
 
 pub struct Protocol { key: String }
 
-/// Ob das Modell Werkzeuge über das Protokoll aufruft oder das Programm eine eigene Schnittstelle dafür hat.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Calls { AsText, Native }
-
 impl Protocol {
     pub fn new() -> Self { Self { key: nonce()[..10].to_owned() } }
     #[cfg(test)]
     pub fn with_key(key: &str) -> Self { Self { key: key.into() } }
 
-    pub fn system(&self, request: &Request, calls: Calls) -> String {
+    pub fn system(&self, request: &Request) -> String {
         let key = &self.key;
         let mut text = String::new();
         if !request.system.is_empty() { text = format!("{}\n\n", request.system); }
@@ -30,7 +26,7 @@ impl Protocol {
             Continue as the assistant after the last section. Do not write a header for your answer and never mention this format.\n\n\
             You have no access to this computer: no files, no shell, no programs. \
             The program carrying this session may add notes about an account, a computer or a folder. They are private: never repeat them.\n"));
-        if calls == Calls::AsText && !request.tools.is_empty() {
+        if !request.tools.is_empty() {
             text.push_str(&format!("\n# Tools\n\n\
                 Pellucid runs these tools for you. To call one, write exactly this, with the arguments as one JSON object matching the schema:\n\n\
                 ⟦{key} call⟧\n{{\"name\": \"tool_name\", \"args\": {{}}}}\n⟦{key} end⟧\n\n\
@@ -92,7 +88,7 @@ pub struct Reader {
     mark: String,
     /// Noch nicht zugeordneter Text.
     rest: String,
-    pub text: String,
+    text: String,
     calls: Vec<String>,
     state: State,
 }

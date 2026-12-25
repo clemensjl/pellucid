@@ -326,7 +326,8 @@ impl Browser {
     }
 
     pub fn open_from_outside(&mut self, url: &str) {
-        if !url.is_empty() { self.open(&resolve(url, ""), None, false); }
+        // Im Setup bleibt vorn, was dort gerade zu sehen ist, etwa eine Anmeldung.
+        if !url.is_empty() { self.open(&resolve(url, ""), None, self.setting_up() && !self.covered()); }
         unsafe {
             if IsIconic(self.hwnd).as_bool() { _ = ShowWindow(self.hwnd, SW_RESTORE) }
             _ = SetForegroundWindow(self.hwnd);
@@ -358,6 +359,7 @@ impl Browser {
         let gone = self.tabs.remove(i);
         if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
         page::closing(self, id, gone.view);
+        ai_bridge::closed(self, id);
         if self.tabs.is_empty() {
             self.quit();
             // Beenden kann an laufenden Downloads hängen. Dann bleibt eine Startseite.
@@ -795,7 +797,15 @@ impl Browser {
         unsafe { _ = view.controller.add_AcceleratorKeyPressed(&handler, &mut token) };
     }
 
+    fn setting_up(&self) -> bool { self.settings["setup_done"] != true }
+    /// Liegt die Oberfläche über der ganzen Seite?
+    fn covered(&self) -> bool { self.top * window::scale(self.hwnd) >= f64::from(window::client(self.hwnd).bottom - 2) }
+
     fn shortcut(&mut self, name: &'static str) {
+        // Hinter dem Setup sieht niemand, was in den Tabs passiert. Tritt es für eine Website zur Seite,
+        // gelten nur Kürzel für diese Website.
+        let here = matches!(name, "close" | "page.zoom_in" | "page.zoom_out" | "page.zoom_reset") || name.starts_with("nav.");
+        if self.setting_up() && name != "fullscreen" && (self.covered() || !here) { return }
         self.overlay.hide();
         let i = self.index(self.active).unwrap_or(0);
         let n = self.tabs.len();

@@ -1,6 +1,7 @@
 //! Brücke zwischen Oberfläche, Webseiten und `pellucid-ai`. In der Variante Lite ist hier Schluss:
 //! kein Skript in Seiten, kein Thread, jeder Befehl scheitert.
 mod host;
+mod sign_in;
 
 use pellucid_ai::{Cancel, Error, Events, Lang, Message, Part, Provider, Request, Role, agent, chat::{self, Budget, Chat, Turn}, guard::{Ask, Decision}, providers};
 use serde_json::{Value, json};
@@ -15,6 +16,7 @@ use windows::core::{Interface, PCWSTR};
 
 use crate::{background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}, wide};
 use host::{Host, SELECTION, WORLD, Watch, devtools};
+pub use sign_in::closed;
 
 /// Solange darf eine Freigabe-Frage offen stehen, danach gilt sie als Nein.
 const ASK_LIMIT: Duration = Duration::from_secs(600);
@@ -27,7 +29,7 @@ pub struct Ai {
     chats: HashMap<String, Arc<Mutex<Chat>>>,
     runs: HashMap<String, Run>,
     views: HashMap<u32, Attached>,
-    sign_in: Cancel,
+    sign_in: sign_in::SignIn,
     /// Verbindungstests
     probe: Cancel,
     next: u32,
@@ -162,7 +164,7 @@ pub fn settings_changed(b: &mut Browser) {
         }
     } else {
         for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
-        b.ai.sign_in.stop();
+        sign_in::stop(b);
         b.ai.probe.stop();
         for (tab, a) in std::mem::take(&mut b.ai).views { if b.tab(tab).is_some_and(|t| t.view.is_some()) { detach(tab, a) } }
     }
@@ -276,6 +278,7 @@ pub fn switched(b: &Browser, from: u32) {
 pub fn booted(b: &mut Browser) {
     for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
     b.ai.chats.clear();
+    sign_in::stop(b);
 }
 
 /// Beendet sofort. Was der Thread noch vorhat, prallt am Stopp-Schalter und am fehlenden Eintrag ab.
@@ -344,24 +347,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let answer = |r: pellucid_ai::Result<Value>| r.map_err(|e| e.message);
     match cmd {
         "ai.providers" => background(move || reply.send(Ok(json!(providers::list(&base))))),
+        "ai.found" => background(move || reply.send(Ok(json!(providers::found(Duration::from_secs(8)))))),
         "ai.models" => background(move || reply.send(answer(open(&provider, &base, &key).and_then(|p| p.models()).map(|m| json!(m))))),
         "ai.key" => background(move || reply.send(answer(providers::set_key(&provider, &key, &base).map(|_| Value::Null)))),
-        "ai.sign_in" => {
-            // Der neue Versuch löst den alten ab.
-            std::mem::take(&mut b.ai.sign_in).stop();
-            let cancel = b.ai.sign_in.clone();
-            background(move || {
-                let show = |url: &str| {
-                    let (url, cancel) = (url.to_owned(), cancel.clone());
-                    ui_thread::remote(move |b| if !cancel.stopped() && url.starts_with("https://") { b.open(&url, None, false); });
-                };
-                let result = providers::sign_in(&provider, &show, &cancel);
-                reply.send(answer(result.map(|_| Value::Null)))
-            });
-        }
-        "ai.sign_in_cancel" => { b.ai.sign_in.stop(); reply.ok() }
+        "ai.sign_in" => sign_in::start(b, provider, reply),
+        "ai.sign_in_cancel" => { sign_in::stop(b); reply.ok() }
         "ai.sign_out" => {
-            b.ai.sign_in.stop();
+            sign_in::stop(b);
             background(move || reply.send(answer(providers::sign_out(&provider).map(|_| Value::Null))));
         }
         "ai.test" => {
