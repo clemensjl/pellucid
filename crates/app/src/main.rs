@@ -8,6 +8,7 @@ mod data;
 mod ipc;
 mod overlay;
 mod page;
+mod shield_bridge;
 mod ui_thread;
 mod view;
 mod window;
