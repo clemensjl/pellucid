@@ -15,7 +15,7 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 - **Werbung und Tracker:** Braves Filter-Engine mit EasyList, EasyPrivacy und den uBlock-Listen. Je Website abschaltbar.
 - **Erweiterungen:** aus dem Chrome Web Store oder aus einem Ordner. Nicht jede läuft vollständig, siehe unten.
 - **Mini-Player:** Verlässt du einen Tab mit laufendem Video, läuft es in einem kleinen Fenster weiter. Abschaltbar.
-- **Umziehen:** Lesezeichen und Verlauf aus Chrome, Edge, Brave und Comet übernehmen.
+- **Umziehen:** Lesezeichen und Verlauf aus Browsern der Chrome- und der Firefox-Familie übernehmen, Lesezeichen auch aus einer Datei.
 - **Zwei Varianten:** *Lite* enthält in der Oberfläche keinerlei KI und stellt keine KI-Anfragen. *KI* ergänzt den Assistenten. Wechseln geht jederzeit in den Einstellungen.
 
 ### Der Assistent (Variante KI)
@@ -33,8 +33,9 @@ Vollkommen ist das nicht: Manche Websites ändern etwas schon beim Öffnen einer
 
 ## Was er nicht kann
 
-- Erweiterungen laufen mit Lücken: keine Seitenleisten, keine eigenen Tastenkürzel, keine Zahlen am Knopf, kein Manifest V2. Rechte, die eine Erweiterung erst im Betrieb verlangt, bekommt sie nicht. Ob deine läuft, zeigt nur der Versuch. Einzelheiten in [docs/erweiterungen.md](docs/erweiterungen.md).
+- Erweiterungen laufen mit Lücken: keine Seitenleisten, keine eigenen Tastenkürzel, keine Zahlen am Knopf, keine Bildschirmfotos, kein Manifest V2. Rechte, die eine Erweiterung erst im Betrieb verlangt, bekommt sie nicht. Ob deine läuft, zeigt nur der Versuch. Die Bedingungen des Chrome Web Store sehen andere Browser nicht ausdrücklich vor. Einzelheiten in [docs/erweiterungen.md](docs/erweiterungen.md).
 - Eine Erweiterung mit Zugriff auf alle Websites liest dort mit, wie in jedem Browser, auch auf Anmeldeseiten. Die Oberfläche von Pellucid und den Assistenten erreicht sie nicht.
+- Der Mini-Player findet nicht jedes Video. Während der Assistent in einem Tab arbeitet, bleibt er dort zu.
 - Beim Umziehen kommen keine Passwörter, Cookies und Erweiterungen mit.
 - Keine Synchronisierung, kein Sprachmodus, nur Windows 10 und 11.
 - Bei Werbung in YouTube-Videos gibt es keine Zusage.
@@ -46,7 +47,7 @@ Vollkommen ist das nicht: Manche Websites ändern etwas schon beim Öffnen einer
 2. Windows zeigt wahrscheinlich „Der Computer wurde durch Windows geschützt“, weil die Datei nicht mit einem gekauften Zertifikat signiert ist. Wenn du sie von der Release-Seite oben hast: **Weitere Informationen**, dann **Trotzdem ausführen**. Auf manchen Firmen- und Schul-PCs ist das gesperrt.
 3. Pellucid bietet an, sich einzurichten: nur für dich, ohne Administratorkennwort. Entfernen geht unter „Installierte Apps“, auf Wunsch samt Daten.
 
-**Updates** sucht Pellucid selbst und lädt sie im Hintergrund, eingesetzt werden sie erst auf deinen Klick. Abschalten geht in den Einstellungen unter „Über“. Jedes Update ist mit einem eigenen Schlüssel unterschrieben, startet die neue Version nicht, kommt die alte zurück. Wie das geht: [docs/update.md](docs/update.md).
+**Updates** sucht Pellucid selbst und lädt sie im Hintergrund, eingesetzt werden sie erst auf deinen Klick. Abschalten geht in den Einstellungen unter „Über“. Jedes Update ist mit einem eigenen Schlüssel unterschrieben, startet die neue Version nicht, kommt die alte zurück. Wie das geht: [docs/update.md](docs/update.md). Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 
 ## Bauen
 
@@ -65,7 +66,7 @@ Aufbau und Entscheidungen: [docs/entwurf.md](docs/entwurf.md). Mitbauen: [docs/a
 
 ## Daten
 
-Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der Windows-Anmeldeinformationsverwaltung. Pellucid selbst sendet nichts an uns. Netzverkehr entsteht durch deine Websites, Suchvorschläge (abschaltbar), die Suche nach Updates bei GitHub (abschaltbar), die Filterlisten, deine Erweiterungen und die tägliche Suche nach neuen Fassungen von ihnen beim Chrome Web Store, Microsofts WebView2 und, wenn du fragst, deinen KI-Anbieter.
+Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der Windows-Anmeldeinformationsverwaltung. Pellucid selbst sendet nichts an uns. Netzverkehr entsteht durch deine Websites, Suchvorschläge (abschaltbar), die Suche nach Updates bei GitHub (abschaltbar), die Filterlisten, deine Erweiterungen und die tägliche Suche nach neuen Fassungen von ihnen in ihrem Store, Microsofts WebView2 und, wenn du fragst, deinen KI-Anbieter.
 
 ## Lizenz
 
@@ -77,8 +78,10 @@ Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgeliefert
 
 Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, your ChatGPT plan, the Claude Code program installed on your PC, or a local model.
 
-This is version 0.2. Chrome extensions can be installed, but not all of them work fully: there are no side panels, no extension shortcuts and no Manifest V2. There is no sync yet, and ad blocking inside YouTube videos is not guaranteed. When you leave a tab with a playing video, it continues in a small window, which you can turn off.
+This is version 0.2. Chrome extensions can be installed, but not all of them work fully: there are no side panels, no extension shortcuts, no screenshots and no Manifest V2. An extension with access to all websites can read everything there, as in any browser. Bookmarks and history can be imported from Chrome- and Firefox-based browsers, passwords and cookies cannot. There is no sync yet, and ad blocking inside YouTube videos is not guaranteed. When you leave a tab with a playing video, it continues in a small window, which you can turn off.
 
 **Install:** download `pellucid.exe` from the [release page](https://github.com/clemensjl/pellucid/releases/latest) and start it. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. If you got the file from that page, choose **More info**, then **Run anyway**. Pellucid then offers to set itself up, no administrator password needed. It looks for updates on GitHub, which you can turn off, and installs them only when you click.
+
+**Data:** everything stays in `%LOCALAPPDATA%\Pellucid`, keys and sign-ins in the Windows Credential Manager. Pellucid sends nothing to us. Network traffic comes from the websites you open, search suggestions and update checks on GitHub (both can be turned off), the filter lists, your extensions and a daily check for new versions of them in their store, Microsoft's WebView2 and, when you ask, your AI provider.
 
 Build with `cargo build --release`. The interface is available in German and English; the documentation is in German. Code: MPL-2.0. Bundled filter lists: GPL-3.0 and CC BY-SA 3.0, see [NOTICE](assets/lists/NOTICE). The built `pellucid.exe` contains both and is therefore distributed under the GPL-3.0.
