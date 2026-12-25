@@ -1,0 +1,59 @@
+/* Einstellungen und Listen: links der Name der Gruppe, rechts ihr Inhalt. */
+.pg-doc { container: doc / inline-size; scrollbar-gutter: stable }
+.pg-doc-in { max-width: 960px; margin: 0 auto; padding: 44px 28px 96px }
+.pg-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 24px; margin-bottom: 36px }
+.pg-head h1 + .pg-note { margin-top: 6px }
+.pg-head-act { display: flex; flex-wrap: wrap; gap: 10px; flex: 1 1 320px; justify-content: flex-end }
+.pg-group { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 28px; padding: 22px 0; border-top: 1px solid var(--line) }
+.pg-group > h2 { font: 600 var(--t-l)/1.35 var(--font-display); letter-spacing: -.005em; padding-top: 10px; align-self: start; position: sticky; top: 0; overflow-wrap: anywhere }
+.pg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 28px; padding: 12px 0; min-height: 60px }
+.pg-row.wide { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px }
+.pg-row-text h3 { margin: 0; font: 550 var(--t-m)/1.4 var(--font) }
+.pg-row-text .pg-note { max-width: 66ch }
+.pg-stack { display: grid; gap: 12px }
+.pg-now { font-weight: 550; overflow-wrap: anywhere }
+.pg-about { padding: 10px 0; display: grid; gap: 6px }
+.pg-about .pg-note { max-width: 62ch }
+
+.pg-cmds { display: grid; gap: 4px; justify-items: start }
+.pg-cmd { display: flex; align-items: center; gap: 6px; width: 100%; border-bottom: 1px solid var(--line) }
+.pg-cmd-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); gap: 14px; text-align: left; padding: 11px 8px; border-radius: var(--r-s) }
+.pg-cmd-main strong { font-weight: 600 }
+.pg-cmd-main span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pg-cmd-main:active { background: var(--press) }
+.pg-cmd :disabled { opacity: .5 }
+.pg-cmd-add { margin-top: 8px }
+.pg-cmd-form { display: grid; gap: 12px; width: 100%; padding: 14px; border-radius: var(--r-m); background: var(--field); box-shadow: var(--edge) }
+.pg-cmd-form label { display: block; font-size: var(--t-s); font-weight: 550; margin-bottom: 5px }
+.pg-cmd-form p:empty { display: none }
+.pg-cmd-name small { display: block; margin-top: 5px }
+.pg-cmd-name span { display: flex; align-items: center; gap: 6px; max-width: 240px }
+
+/* Listen */
+.pg-doc .pg-state + .pg-btn { margin-top: 14px }
+.pg-day { padding: 14px 0 }
+.pg-item { display: flex; align-items: center; gap: 4px; border-radius: var(--r-m); min-height: 44px; padding-right: 6px; content-visibility: auto; contain-intrinsic-size: auto 44px }
+.pg-item-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 44px; padding: 4px 8px; border-radius: var(--r-m) }
+.pg-item-main:active { background: var(--press) }
+.pg-item-main time { width: 44px; flex: none; color: var(--ink-2); font-size: var(--t-s); font-variant-numeric: tabular-nums }
+.pg-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto }
+.pg-item-host { color: var(--ink-2); font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 72px }
+.pg-item > .pg-round { color: var(--ink-3) }
+.pg-item > .pg-round:focus-visible { color: var(--ink) }
+.pg-file { min-height: 60px }
+.pg-file .pg-item-main > div { min-width: 0; flex: 1; display: grid; gap: 3px }
+.pg-file .pg-item-host.bad { color: var(--danger) }
+.pg-bar { height: 4px; border-radius: 2px; background: var(--press); overflow: hidden; margin: 2px 0 }
+.pg-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: scale var(--slow) linear }
+.pg-bar.paused i { opacity: .45 }
+.pg-range { display: grid; gap: 14px; margin-top: 16px; justify-items: start }
+
+@media (hover: hover) { .pg-item:hover, .pg-cmd-main:hover { background: var(--hover) } .pg-item:hover > .pg-round { color: var(--ink-2) } }
+@container doc (width < 760px) {
+  .pg-doc-in { padding: 28px 18px 80px }
+  .pg-head { margin-bottom: 24px }
+  .pg-group { grid-template-columns: minmax(0, 1fr); padding: 14px 0 }
+  .pg-group > h2 { position: static; padding: 6px 0 2px }
+  .pg-find { max-width: none }
+}
+@container doc (width < 520px) { .pg-row:has(.pg-seg, .pg-select, .pg-default) { grid-template-columns: minmax(0, 1fr); justify-items: start } }

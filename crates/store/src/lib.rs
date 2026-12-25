@@ -51,6 +51,34 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }
+/// Je Website ein Eintrag mit der Startadresse, gezählt über alle ihre Seiten.
+fn top_sites(rows: Vec<(String, String, i64)>, limit: usize) -> Value {
+    let mut sites: Vec<(String, String, i64)> = Vec::new();
+    for (url, title, visits) in rows {
+        let Some((scheme, rest)) = url.split_once("://") else {
+            continue;
+        };
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let home = format!("{scheme}://{host}/");
+        let name = if url == home { title } else { String::new() };
+        match sites.iter_mut().find(|s| s.0 == home) {
+            Some(s) => {
+                s.2 += visits;
+                if s.1.is_empty() {
+                    s.1 = name;
+                }
+            }
+            None => sites.push((home, name, visits)),
+        }
+    }
+    sites.sort_by_key(|s| std::cmp::Reverse(s.2));
+    sites
+        .into_iter()
+        .filter(|s| s.2 > 1)
+        .take(limit)
+        .map(|(url, title, _)| json!({"url": url, "title": title}))
+        .collect()
+}
 fn err(e: rusqlite::Error) -> String {
     format!("Datenbankfehler: {e}")
 }
@@ -288,6 +316,18 @@ impl Store {
                     .read()
                     .unwrap_or_else(PoisonError::into_inner);
                 Ok(index.history(text("query"), offset, limit))
+            }
+            "history.top" => {
+                let limit = args["limit"].as_u64().unwrap_or(8).min(20) as usize;
+                let db = self.db();
+                let mut q = db
+                    .prepare("SELECT url,title,visits FROM history ORDER BY visits DESC, last DESC LIMIT 500")
+                    .map_err(err)?;
+                let rows = q
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, String, i64)>>>())
+                    .map_err(err)?;
+                Ok(top_sites(rows, limit))
             }
             "history.delete" => {
                 let id = args["id"].as_i64().ok_or("id fehlt")?;

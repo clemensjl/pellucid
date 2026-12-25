@@ -1,0 +1,108 @@
+// Einstellungen: eine Seite, durchsuchbar, jede Änderung gilt sofort.
+import sheet from './settings.css' with { type: 'css' };
+import './settings-texts.js';
+import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, locale } from './kit.js';
+import { save, importer, enginePick, defaultBrowser, state as line } from './rows.js';
+import { setLanguage } from '../i18n.js';
+style(sheet);
+
+export function render(root, ctx) {
+  const { state, call, t } = ctx;
+  let query = '';
+  root.classList.add('pg-doc');
+
+  /** Speichert und sagt Bescheid, wenn es nicht ging; das Bedienelement springt dann zurück. */
+  const set = (key, value, undo) => save(ctx, key, value).catch((e) => { undo?.(); toast(ctx, t('pg.error', { why: e.message })); });
+  const row = (id, control, { wide, words = '' } = {}) => h(`div.pg-row${wide ? '.wide' : ''}`, { 'data-find': `${t(`set.${id}`)} ${t(`set.${id}_text`)} ${words}`.toLowerCase() },
+    h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`))), control);
+  const flip = (id, key, fallback = true) => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })));
+
+  function groups() {
+    const s = state.settings;
+    return [
+      ['general', [
+        flip('restore', 'restore'),
+        row('search', enginePick(ctx), { wide: true, words: 'google duckduckgo bing brave ecosia startpage' }),
+        flip('suggest', 'search_suggest'),
+        row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
+        row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet lesezeichen bookmarks verlauf history import' }),
+        row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
+          await set('language', v); setLanguage(v, navigator.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
+        }), { words: 'sprache language deutsch english' }),
+      ]],
+      ['look', [
+        row('theme', choice(t('set.theme'), [['auto', t('set.theme_auto')], ['light', t('set.theme_light')], ['dark', t('set.theme_dark')]], s.theme, (v) => set('theme', v, draw)), { words: 'dark mode dunkel hell light nacht' }),
+        flip('tint', 'tint'),
+        flip('bar', 'bookmark_bar', false),
+      ]],
+      ['guard', [
+        flip('shield', 'shield'),
+        lists(),
+        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
+      ]],
+      ['tabs', [
+        row('sleep', select(t('set.sleep'), [[0, t('set.sleep_never')], [15, t('set.minutes', { n: 15 })], [30, t('set.minutes', { n: 30 })], [60, t('set.hour')]], s.sleep_minutes ?? 30, (v) => set('sleep_minutes', Number(v), draw)), { words: 'ram speicher memory' }),
+      ]],
+      ['ai', [
+        row('variant', choice(t('set.variant'), [['lite', 'Lite'], ['ai', t('setup.ai')]], s.variant, (v) => set('variant', v).then(draw)), { words: 'ki ai lite claude openai ollama assistent assistant' }),
+        s.variant === 'ai' && more(),
+      ]],
+      ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
+        h('p', {}, h('strong', {}, state.brand), ` ${state.version}`), h('p.pg-note.pg-text', {}, t('set.about_text')))]],
+    ];
+  }
+
+  /** Der KI-Teil liegt in einer eigenen Datei und wird in Lite nicht geladen. */
+  function more() {
+    const el = h('div', { 'data-find': 'ki ai anbieter provider modell model schlüssel key kurzbefehle commands claude openai codex ollama lm studio' });
+    import('./settings-ai.js').then((m) => el.isConnected && el.append(...m.rows(ctx)), (e) => el.append(line('bad', t('pg.error', { why: e.message }))));
+    return el;
+  }
+
+  function lists() {
+    const text = h('p.pg-note', {}, ' ');
+    const btn = h('button.pg-btn', { onclick: () => busy(btn, t('set.lists_running'), () => call('shield.update')).then((r) => { toast(ctx, t(r?.changed ? 'set.lists_new' : 'set.lists_same')); look(); }, (e) => toast(ctx, t('pg.error', { why: e.message }))) }, t('set.lists_go'));
+    const look = () => call('shield.info').then((i) => {
+      text.textContent = i?.updated ? t('set.lists_when', { when: new Date(i.updated).toLocaleString(locale(), { dateStyle: 'long', timeStyle: 'short' }), n: num(i.total) }) : t('set.lists_text');
+    }).catch(() => { text.textContent = t('set.lists_text'); });
+    look();
+    return h('div.pg-row', { 'data-find': `${t('set.lists')} filter easylist update`.toLowerCase() }, h('div.pg-row-text', {}, h('h3', {}, t('set.lists')), text), btn);
+  }
+
+  async function clear() {
+    const kinds = ['history', 'cookies', 'cache'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
+    const ok = await ask({
+      title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('set.clear_no'),
+      body: h('div', {}, kinds.map((k, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${k}`)), h('small', {}, t(`set.clear_${k}_text`))))),
+    });
+    const what = kinds.filter((_, i) => boxes[i].checked);
+    if (!ok) return;
+    if (!what.length) return toast(ctx, t('set.clear_nothing'));
+    call('data.clear', { what }).then(() => toast(ctx, t('set.clear_done')), (e) => toast(ctx, t('pg.error', { why: e.message })));
+  }
+
+  const body = h('div.pg-doc-in');
+  function draw() {
+    const at = root.scrollTop;
+    const find = h('input.pg-input', { type: 'search', value: query, placeholder: t('set.find'), 'aria-label': t('set.find'), oninput: (e) => { query = e.target.value; filter(); } });
+    body.replaceChildren(
+      h('header.pg-head', {}, h('div', {}, h('h1', {}, t('set.title')), h('p.pg-note', {}, t('set.title_text'))), h('div.pg-find', {}, icon('search'), find)),
+      ...groups().map(([id, rows]) => h('section.pg-group', { 'aria-labelledby': `pg-g-${id}` }, h('h2', { id: `pg-g-${id}` }, t(`set.${id}`)), h('div.pg-rows', {}, rows))),
+      h('div.pg-nothing', { role: 'status' }));
+    filter();
+    root.scrollTop = at;
+  }
+  function filter() {
+    const q = query.trim().toLowerCase();
+    let any = false;
+    for (const g of body.querySelectorAll('.pg-group')) {
+      const whole = g.querySelector('h2').textContent.toLowerCase().includes(q);
+      let some = false;
+      for (const r of g.querySelectorAll('[data-find]')) { const hit = whole || r.dataset.find.includes(q); r.hidden = !hit; some ||= hit; }
+      g.hidden = !some; any ||= some;
+    }
+    body.querySelector('.pg-nothing').replaceChildren(...(any ? [] : [empty('search', t('pg.none'), t('pg.none_text', { q: query.trim() }))]));
+  }
+  root.append(body);
+  draw();
+}

@@ -359,3 +359,18 @@ fn timing() {
     opens.sort();
     println!("open: Median {:?}, Maximum {:?}", opens[10], opens[19]);
 }
+
+#[test]
+fn top_sites_counts_per_host() {
+    let row = |u: &str, t: &str, n| (u.to_string(), t.to_string(), n);
+    let top = crate::top_sites(
+        vec![
+            row("https://b.at/x", "X", 3),
+            row("https://a.at/1", "1", 2),
+            row("https://a.at/", "Start", 2),
+            row("https://c.at/", "C", 1),
+        ],
+        8,
+    );
+    assert_eq!(top, json!([{"url": "https://a.at/", "title": "Start"}, {"url": "https://b.at/", "title": ""}]));
+}

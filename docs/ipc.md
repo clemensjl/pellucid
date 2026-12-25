@@ -30,6 +30,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
+| `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |
 | `history.delete` / `history.clear` | `id` / `since` (ms, 0 = alles) | |
 | `bookmark.list` | | `[{id, url, title, folder}]` |
 | `bookmark.set` | `url, title, folder?, on` | `{on}` |
@@ -43,7 +44,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet |
 | `page.zoom` | `delta: 1/-1/0` | `{percent}` |
 | `page.print`, `page.devtools`, `page.view_source` | | |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state, time?}]`, `state`: running, paused, done, failed; `time`: Beginn in ms, für die Gruppen nach Tagen |
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
