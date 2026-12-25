@@ -1,14 +1,16 @@
 // KI-Teil der Einstellungen. Wird nur geladen, wenn die Variante KI gewählt ist.
-import { h, icon, toast, flush } from './kit.js';
+import { h, icon, toast, flush, toggle } from './kit.js';
 import { provider } from './provider.js';
 import { save } from './rows.js';
 import { add } from '../i18n.js';
 add({
   'set.provider': 'Anbieter und Modell', 'set.provider_text': 'Beim Verbinden stellt {brand} eine kurze echte Testanfrage.', 'set.now': 'Gerade verbunden: {name}, Modell {model}', 'set.now_none': 'Noch nichts verbunden. Bis dahin kann der Assistent nicht antworten.',
+  'set.selection': 'Hilfe an markiertem Text', 'set.selection_text': 'Markierst du Text, erscheint eine kleine Leiste zum Erklären, Übersetzen und Umschreiben. Gesendet wird erst beim Klick.',
   'set.commands': 'Eigene Kurzbefehle', 'set.commands_text': 'Tippe im Assistenten / und den Namen, statt immer dasselbe zu schreiben.', 'set.cmd_name': 'Name', 'set.cmd_name_rule': 'Ein Wort, ohne Leerzeichen.', 'set.cmd_name_fixed': 'Leerzeichen gehen hier nicht, darum steht jetzt ein Bindestrich.', 'set.cmd_prompt': 'Anweisung', 'set.cmd_name_hint': 'kurz', 'set.cmd_prompt_hint': 'Fass diese Seite in drei Sätzen zusammen.', 'set.cmd_add': 'Kurzbefehl anlegen', 'set.cmd_edit': '/{name} ändern', 'set.cmd_save': 'Speichern', 'set.cmd_cancel': 'Abbrechen',
   'set.cmd_delete': '/{name} löschen', 'set.cmd_deleted': '/{name} gelöscht', 'set.cmd_bad_name': 'Nimm einen Namen ohne Leerzeichen und ohne /.', 'set.cmd_taken': '/{name} gibt es schon.', 'set.cmd_bad_prompt': 'Schreib dazu, was die KI tun soll.',
 }, {
   'set.provider': 'Provider and model', 'set.provider_text': 'Connecting sends one short, real test request.', 'set.now': 'Connected now: {name}, model {model}', 'set.now_none': 'Nothing connected yet. Until then the assistant cannot answer.',
+  'set.selection': 'Help with selected text', 'set.selection_text': 'Select text to get a small bar for explaining, translating and rewriting. Nothing is sent until you click.',
   'set.commands': 'Your own shortcuts', 'set.commands_text': 'Type / and the name in the assistant instead of writing the same thing again.', 'set.cmd_name': 'Name', 'set.cmd_name_rule': 'One word, no spaces.', 'set.cmd_name_fixed': 'Spaces do not work here, so a hyphen was put in.', 'set.cmd_prompt': 'Instruction', 'set.cmd_name_hint': 'short', 'set.cmd_prompt_hint': 'Summarise this page in three sentences.', 'set.cmd_add': 'Add shortcut', 'set.cmd_edit': 'Edit /{name}', 'set.cmd_save': 'Save', 'set.cmd_cancel': 'Cancel',
   'set.cmd_delete': 'Delete /{name}', 'set.cmd_deleted': '/{name} deleted', 'set.cmd_bad_name': 'Use a name without spaces and without /.', 'set.cmd_taken': '/{name} already exists.', 'set.cmd_bad_prompt': 'Add what the AI should do.',
 });
@@ -17,11 +19,12 @@ const NAMES = { anthropic: 'Anthropic', openai: 'OpenAI', openrouter: 'OpenRoute
 export function rows(ctx) {
   const { state, t } = ctx;
   const wide = (id, ...kids) => h('div.pg-row.wide', {}, h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`, { brand: state.brand }))), h('div.pg-stack', {}, ...kids));
+  const selection = toggle(t('set.selection'), state.settings.ai?.selection_bar ?? true, (on, el) => save(ctx, 'ai', { ...state.settings.ai, selection_bar: on }).catch((e) => { el.checked = !on; toast(ctx, t('pg.error', { why: e.message })); }));
   const now = h('p.pg-now', { role: 'status' });
   const tell = () => { const a = state.settings.ai ?? {}; now.textContent = a.provider && a.model ? t('set.now', { name: NAMES[a.provider] ?? a.provider, model: a.model }) : t('set.now_none'); };
   tell();
   ctx.on('settings', (s) => { state.settings = s; tell(); });
-  return [wide('provider', now, provider(ctx, { onready: tell })), wide('commands', commands(ctx))];
+  return [wide('provider', now, provider(ctx, { onready: tell })), h('div.pg-row', {}, h('div.pg-row-text', {}, h('h3', {}, t('set.selection')), h('p.pg-note', {}, t('set.selection_text'))), selection), wide('commands', commands(ctx))];
 }
 
 function commands(ctx) {
