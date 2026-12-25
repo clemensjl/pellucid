@@ -17,7 +17,6 @@ add({
   'set.sleep': 'Unbenutzte Tabs schlafen legen', 'set.sleep_text': 'Gibt Arbeitsspeicher frei. Ein Klick auf den Tab weckt ihn wieder.', 'set.sleep_never': 'Nie', 'set.minutes': 'Nach {n} Minuten', 'set.hour': 'Nach einer Stunde',
   'set.variant': 'Lite oder KI', 'set.variant_text': 'KI zeigt einen Assistenten rechts neben der Seite. In Lite wird davon nichts geladen und nichts gesendet.',
   'set.about_text': 'Der Quelltext ist offen (Mozilla Public License 2.0). Weil die Filterlisten von EasyList und uBlock Origin mit im Programm stecken, gilt für die fertige Datei die GPL 3.0. Webseiten zeigt Microsoft Edge WebView2 an, Windows hält es aktuell.',
-  'licenses.title': 'Lizenzen', 'licenses.note': 'Diese Programme und Listen stecken in Pellucid. Danke an alle, die sie schreiben.',
   'import.looking': 'Andere Browser werden gesucht …', 'import.none': 'Auf diesem PC wurde kein anderer Browser gefunden.', 'import.from': 'Aus {name} übernehmen', 'import.go': 'Übernehmen', 'import.running': 'Wird übernommen …', 'import.done': '{b} Lesezeichen und {h} Verlaufseinträge übernommen', 'import.failed': 'Aus {name} ließ sich nichts übernehmen: {why}',
   'setup.ai': 'KI',
 }, {
@@ -38,7 +37,6 @@ add({
   'set.sleep': 'Put unused tabs to sleep', 'set.sleep_text': 'Frees up memory. Clicking the tab wakes it up.', 'set.sleep_never': 'Never', 'set.minutes': 'After {n} minutes', 'set.hour': 'After one hour',
   'set.variant': 'Lite or AI', 'set.variant_text': 'AI shows an assistant to the right of the page. In Lite none of it is loaded and nothing is sent.',
   'set.about_text': 'The source code is open (Mozilla Public License 2.0). Because the filter lists from EasyList and uBlock Origin are part of the program, the finished file is covered by the GPL 3.0. Web pages are shown by Microsoft Edge WebView2, which Windows keeps up to date.',
-  'licenses.title': 'Licenses', 'licenses.note': 'These programs and lists are part of Pellucid. Thanks to everyone who writes them.',
   'import.looking': 'Looking for other browsers …', 'import.none': 'No other browser was found on this PC.', 'import.from': 'Import from {name}', 'import.go': 'Import', 'import.running': 'Importing …', 'import.done': '{b} bookmarks and {h} history entries imported', 'import.failed': 'Nothing could be imported from {name}: {why}',
   'setup.ai': 'AI',
 });
