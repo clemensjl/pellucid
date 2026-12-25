@@ -296,7 +296,7 @@ fn keys_live_in_the_windows_vault() {
     assert_eq!(read.as_deref(), Some("abc"));
     assert!(keys::read(&id).unwrap().is_none());
     keys::write(&id, "").unwrap();
-    assert!(set_key("claude_code", "x").is_err() && set_key("openai", "a\r\nb: c").is_err());
+    assert!(set_key("claude_code", "x", "").is_err() && set_key("openai", "a\r\nb: c", "").is_err());
 }
 
 // Öffentlicher Schlüssel und Ausweis aus einem weggeworfenen Testschlüssel, nonce "n-1", für "oaiapp_1".
@@ -373,9 +373,9 @@ fn compatible_key_stays_with_its_address() {
     assert!(broken.is_err() && bind("geheim-a", "").is_err());
 
     let (address, seen) = server(200, r#"{"data":[{"id":"m"}]}"#, false);
-    assert_eq!(open_with("compatible", &address, " geheim-b ").unwrap().models().unwrap()[0].id, "m");
+    assert_eq!(open("compatible", &address, " geheim-b ").unwrap().models().unwrap()[0].id, "m");
     assert!(seen.recv().unwrap().to_ascii_lowercase().contains("authorization: bearer geheim-b"));
-    assert!(open_with("openai", "", "a\r\nb: c").is_err());
+    assert!(open("openai", "", "a\r\nb: c").is_err());
 }
 
 /// Abmelden, während eine Erneuerung läuft: Danach darf nichts zurückkommen.

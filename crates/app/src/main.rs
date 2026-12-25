@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 mod ai_bridge;
-mod ai_setup;
 mod assets;
 mod brand;
 mod browser;

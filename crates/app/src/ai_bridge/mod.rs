@@ -192,10 +192,10 @@ fn selected(b: &mut Browser, tab: u32, json: &str) {
 // ---- Laufende Anfragen
 
 /// In Debug-Builds spielt `compatible` mit `http://script.invalid/<datei.json>` ein Drehbuch ab.
-fn open(id: &str, base: &str) -> pellucid_ai::Result<Arc<dyn Provider>> {
+fn open(id: &str, base: &str, key: &str) -> pellucid_ai::Result<Arc<dyn Provider>> {
     #[cfg(debug_assertions)]
     if id == "compatible" && let Some(file) = base.strip_prefix("http://script.invalid/") { return Ok(Arc::new(pellucid_ai::script::Script::load(file)?)) }
-    providers::open(id, base)
+    providers::open(id, base, key)
 }
 
 /// Verbindet den Thread einer Anfrage mit der Oberfläche.
@@ -315,7 +315,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
     let lang = lang(b);
     background(move || {
         let sink = Sink { chat, run, cancel: cancel.clone(), question, asked: AtomicU32::new(0) };
-        let result = open(&provider, &base).and_then(|p| {
+        let result = open(&provider, &base, "").and_then(|p| {
             let host = Host::new(cancel.clone());
             let turn = Turn {
                 provider: &*p, model: &model, host: &host, events: &sink, cancel: &cancel, lang, budget: Budget::of(&provider),
@@ -336,17 +336,16 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         return reply.send(Err("KI ist ausgeschaltet".into()));
     }
     let word = |k: &str| args[k].as_str().unwrap_or_default().to_owned();
-    let base = b.settings["ai"]["base_url"].as_str().unwrap_or_default().to_owned();
+    // Beim Einrichten kommen Adresse und Schlüssel mit: erst prüfen, dann speichern.
+    let key = word("key");
+    let base = args["base_url"].as_str().or(b.settings["ai"]["base_url"].as_str()).unwrap_or_default().to_owned();
     let provider = word("provider");
     let tab = args["tab"].as_u64().map_or(b.active, |v| v as u32);
     let answer = |r: pellucid_ai::Result<Value>| r.map_err(|e| e.message);
     match cmd {
         "ai.providers" => background(move || reply.send(Ok(json!(providers::list(&base))))),
-        "ai.models" => background(move || reply.send(answer(open(&provider, &base).and_then(|p| p.models()).map(|m| json!(m))))),
-        "ai.key" => {
-            let key = word("key");
-            background(move || reply.send(answer(providers::set_key(&provider, &key).map(|_| Value::Null))));
-        }
+        "ai.models" => background(move || reply.send(answer(open(&provider, &base, &key).and_then(|p| p.models()).map(|m| json!(m))))),
+        "ai.key" => background(move || reply.send(answer(providers::set_key(&provider, &key, &base).map(|_| Value::Null)))),
         "ai.sign_in" => {
             // Der neue Versuch löst den alten ab.
             std::mem::take(&mut b.ai.sign_in).stop();
@@ -367,7 +366,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "ai.test" => {
             let (model, cancel) = (word("model"), b.ai.probe.clone());
-            background(move || reply.send(answer(test(&provider, &base, &model, &cancel))));
+            background(move || reply.send(answer(open(&provider, &base, &key).and_then(|p| test(&*p, &model, &cancel)))));
         }
         "ai.send" => reply.send(send(b, args).map(|_| Value::Null)),
         "ai.stop" => { stop(b, &word("chat")); reply.ok() }
@@ -400,8 +399,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 }
 
 /// Eine echte Mini-Anfrage.
-fn test(provider: &str, base: &str, model: &str, cancel: &Cancel) -> pellucid_ai::Result<Value> {
-    let p = open(provider, base)?;
+fn test(p: &dyn Provider, model: &str, cancel: &Cancel) -> pellucid_ai::Result<Value> {
     let messages = [Message { role: Role::User, parts: vec![Part::Text("Reply with the single word: ok".into())] }];
     let request = Request { model, system: "You are a connection test.", messages: &messages, tools: &[], max_tokens: 256 };
     p.stream(&request, cancel, &mut |_| {}).map(|_| json!({"ok": true}))

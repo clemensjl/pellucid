@@ -24,7 +24,7 @@ fn main() {
         println!("zweiter Aufruf {:?}", start.elapsed());
         return;
     }
-    let provider = match providers::open(arg(1), &base) {
+    let provider = match providers::open(arg(1), &base, "") {
         Ok(provider) => provider,
         Err(error) => return println!("[{}] {}", error.kind, error.message),
     };

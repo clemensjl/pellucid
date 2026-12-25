@@ -98,10 +98,8 @@ fn for_address(key: Option<Key>, base_url: &str) -> Result<Option<Key>> {
 }
 
 /// `base_url` gilt nur für `compatible`. Ollama folgt der Umgebungsvariable `OLLAMA_HOST`.
-pub fn open(id: &str, base_url: &str) -> Result<Arc<dyn Provider>> { open_with(id, base_url, "") }
-
 /// `candidate`: neuer Schlüssel zum Ausprobieren, noch nicht gespeichert. Leer heißt: der gespeicherte.
-pub fn open_with(id: &str, base_url: &str, candidate: &str) -> Result<Arc<dyn Provider>> {
+pub fn open(id: &str, base_url: &str, candidate: &str) -> Result<Arc<dyn Provider>> {
     let candidate = clean(candidate)?;
     let find = || if candidate.is_empty() { stored(id, base_url) } else { Ok(Some(Key::new(candidate))) };
     let key = |name: &str| find()?
@@ -131,11 +129,8 @@ fn clean(key: &str) -> Result<&str> {
 }
 
 /// Speichert den Schlüssel in den Windows-Anmeldeinformationen, ein leerer löscht ihn.
-/// Der von `compatible` braucht eine Adresse, siehe `set_key_for`.
-pub fn set_key(id: &str, key: &str) -> Result<()> { set_key_for(id, key, "") }
-
-/// Der Schlüssel von `compatible` gilt danach nur für `base_url`.
-pub fn set_key_for(id: &str, key: &str, base_url: &str) -> Result<()> {
+/// Der von `compatible` gilt danach nur für `base_url`.
+pub fn set_key(id: &str, key: &str, base_url: &str) -> Result<()> {
     if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
         return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
     }
