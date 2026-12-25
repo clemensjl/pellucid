@@ -178,6 +178,17 @@ pub fn client(hwnd: HWND) -> RECT {
     r
 }
 
+/// Lässt Windows eine Nachricht erledigen, ohne dass es dabei die alte Titelleiste malt: Solange das Fenster als unsichtbar gilt, malt es nicht.
+fn unpainted(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_VISIBLE.0 as isize));
+        let result = DefWindowProcW(hwnd, msg, wp, lp);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        result
+    }
+}
+
 unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -198,10 +209,11 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 result
             }
-            // Windows würde sonst die alte Titelleiste in unsere Fläche malen, sichtbar durchs Glas.
+            // Windows würde sonst die alte Titelleiste in unsere Fläche malen, sichtbar durchs Glas. Die -1 allein
+            // verhindert das nicht immer, etwa wenn ein Menü den Fokus nimmt.
             WM_NCACTIVATE => {
                 let on = wp.0 != 0 || POPUP_ACTIVE.load(Ordering::Relaxed);
-                DefWindowProcW(hwnd, msg, WPARAM(on as usize), LPARAM(-1))
+                unpainted(hwnd, msg, WPARAM(on as usize), LPARAM(-1))
             }
             // WM_NCUAHDRAWCAPTION und WM_NCUAHDRAWFRAME: undokumentiert, malen dieselbe alte Titelleiste.
             0x00AE | 0x00AF => LRESULT(0),
@@ -222,14 +234,7 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             // Ein neuer Titel lässt Windows die alte Titelleiste malen, bei uns mitten in die Tabs.
-            // Solange das Fenster als unsichtbar gilt, malt es nicht.
-            WM_SETTEXT | WM_SETICON => {
-                let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-                SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_VISIBLE.0 as isize));
-                let result = DefWindowProcW(hwnd, msg, wp, lp);
-                SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-                result
-            }
+            WM_SETTEXT | WM_SETICON => unpainted(hwnd, msg, wp, lp),
             WM_SIZE => {
                 ui_thread::later(|b| b.window_changed());
                 LRESULT(0)
