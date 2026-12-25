@@ -15,6 +15,8 @@
 .pg-about { padding: 10px 0; display: grid; gap: 6px }
 .pg-about .pg-note { max-width: 62ch }
 .pg-legal { margin: 20px 0 40px; font: 12px/1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.pg-news { margin: 10px 0 2px; font: 550 var(--t-s)/1.5 var(--font) }
+.pg-news-text { white-space: pre-line; overflow-wrap: anywhere }
 
 .pg-cmds { display: grid; gap: 4px; justify-items: start }
 .pg-cmd { display: flex; align-items: center; gap: 6px; width: 100%; border-bottom: 1px solid var(--line) }

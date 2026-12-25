@@ -58,9 +58,13 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
+| `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
+| `update.check` | | prüft und lädt sofort, Rest über das Ereignis `update` |
+| `update.install` | | setzt eine geladene Version ein und startet neu, nur bei `ready`. Fragt vorher bei laufender KI, Übernahme aus einem anderen Browser und Downloads |
+| `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
 An das Overlay: `overlay.show {kind, data, …}`, `overlay.warm`, `overlay.hidden`, `overlay.post`.
@@ -68,7 +72,7 @@ An das Overlay: `overlay.show {kind, data, …}`, `overlay.warm`, `overlay.hidde
 Fensterknöpfe zeichnet die Oberfläche. Über dem Maximieren-Knopf liegt ein unsichtbares Fenster (`caption.rs`), damit Windows dort seine Andock-Vorschau zeigt. `win.max_button` sagt, ob die Maus darüber steht und drückt, den Klick erledigt die App.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `auto_update` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

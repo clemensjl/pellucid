@@ -69,6 +69,17 @@ pub fn find_running() -> Option<HWND> {
     unsafe { FindWindowW(MAIN, None).ok() }
 }
 
+/// Alle Hauptfenster, auch die anderer Profile.
+pub fn all() -> Vec<HWND> {
+    let mut found = vec![];
+    let mut last = None;
+    while let Ok(hwnd) = unsafe { FindWindowExW(None, last, MAIN, None) } {
+        found.push(hwnd);
+        last = Some(hwnd);
+    }
+    found
+}
+
 /// Glas hinter der ganzen Fläche. Die WebViews darüber sind durchsichtig.
 pub fn apply_glass(hwnd: HWND, dark: bool, popup: bool) {
     unsafe {

@@ -13,6 +13,7 @@ mod overlay;
 mod page;
 mod shield_bridge;
 mod ui_thread;
+mod update;
 mod view;
 mod window;
 
@@ -36,6 +37,7 @@ fn main() -> windows::core::Result<()> {
     let started = std::time::Instant::now();
     let mut urls = Vec::new();
     let mut dir = None;
+    let mut uninstall = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
@@ -47,14 +49,20 @@ fn main() -> windows::core::Result<()> {
             }
             continue;
         }
-        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if !arg.starts_with("--") { urls.push(arg) }
+        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if arg == "--uninstall" { uninstall = true } else if !arg.starts_with("--") { urls.push(arg) }
     }
     let own_data = dir.is_some();
     let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
 
     unsafe {
+        if uninstall {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            update::uninstall(&dir);
+            return Ok(());
+        }
         // Läuft Pellucid schon, bekommt das offene Fenster die Adresse. Testprofile laufen daneben.
-        if !own_data && let Some(hwnd) = window::find_running() {
+        // Nach einem Update ist das eigene Fenster gerade zu, ein offenes gehört dann zu einem anderen Profil.
+        if !own_data && !update::restarted() && let Some(hwnd) = window::find_running() {
             _ = AllowSetForegroundWindow(ASFW_ANY);
             for url in if urls.is_empty() { vec![String::new()] } else { urls } {
                 let data = COPYDATASTRUCT { dwData: window::OPEN_URL, cbData: url.len() as u32, lpData: url.as_ptr() as _ };
@@ -64,6 +72,7 @@ fn main() -> windows::core::Result<()> {
         }
         _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        if update::before_start(&dir, own_data, &urls) { return Ok(()) }
         window::register()?;
         browser::Browser::start(dir, urls, started)?;
         let mut msg = MSG::default();
@@ -72,6 +81,7 @@ fn main() -> windows::core::Result<()> {
             DispatchMessageW(&msg);
         }
         ui_thread::uninstall();
+        update::after_quit();
     }
     Ok(())
 }

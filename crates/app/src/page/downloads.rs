@@ -21,7 +21,7 @@ pub struct Downloads {
     next: u64,
     /// Views geschlossener Tabs, deren Download noch läuft. Mit der View würde er abbrechen.
     kept: Vec<(u32, View)>,
-    quit_confirmed: bool,
+    pub quit_confirmed: bool,
     asking: bool,
     /// Hier ist die Rückfrage von WebView2 offen, siehe `check`.
     reviewing: Option<ICoreWebView2_9>,
@@ -265,6 +265,8 @@ pub fn may_quit(b: &mut Browser) -> bool {
             if answer == IDYES {
                 b.page.downloads.quit_confirmed = true;
                 b.quit();
+            } else {
+                crate::update::stay(b);
             }
         });
     });

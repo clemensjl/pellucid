@@ -51,6 +51,8 @@ struct Run {
 struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 4])> }
 
 pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
+/// Anfragen, auf die noch jemand wartet.
+pub fn running(b: &Browser) -> usize { b.ai.runs.len() }
 /// Bedient die KI gerade diesen Tab?
 pub fn acting(b: &Browser, tab: u32) -> bool { b.ai.runs.values().any(|r| r.acting == Some(tab)) }
 
@@ -325,7 +327,7 @@ pub fn switched(b: &Browser, from: u32) {
 }
 
 /// Die Oberfläche startet neu, etwa nach einem Sprachwechsel. Ihre Gespräche sind dort weg, niemand könnte sie noch stoppen.
-pub fn booted(b: &mut Browser) {
+pub fn end_all(b: &mut Browser) {
     for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
     b.ai.chats.clear();
     sign_in::stop(b);

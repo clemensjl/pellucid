@@ -1,7 +1,7 @@
 //! Befehle `import.*`: Browser finden, übernehmen, abbrechen, Datei wählen.
 use pellucid_store::{ImportDirs, Job, Outcome, Progress, Source, Store, Want, import_sources};
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering}}};
+use std::{path::PathBuf, sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 use windows::{
     Win32::{
         Foundation::HWND,
@@ -18,6 +18,15 @@ static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
 fn running() -> std::sync::MutexGuard<'static, Option<Arc<AtomicBool>>> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Läuft gerade eine Übernahme?
+pub fn busy() -> bool { running().is_some() }
+pub fn cancel() { if let Some(cancel) = &*running() { cancel.store(true, Ordering::Relaxed) } }
+/// Wartet nach `cancel`, bis die Datenbank wieder frei ist.
+pub fn wait_end(limit: Duration) {
+    let begin = Instant::now();
+    while busy() && begin.elapsed() < limit { std::thread::sleep(Duration::from_millis(50)) }
 }
 
 fn sources() -> Vec<Source> { import_sources(&ImportDirs::system(), &browsers::installed()) }
@@ -56,7 +65,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             });
         }
         "import.cancel" => {
-            if let Some(cancel) = &*running() { cancel.store(true, Ordering::Relaxed) }
+            cancel();
             reply.ok();
         }
         _ => reply.send(Err(format!("Unbekannter Befehl: {cmd}"))),
