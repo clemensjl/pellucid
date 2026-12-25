@@ -1,6 +1,6 @@
 //! Dünne Hülle um eine WebView2-Instanz.
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
     Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
@@ -30,10 +30,13 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
     take_pwstr(out)
 }
 
-/// Oberfläche und Overlay leben in einem eigenen Profil: Erweiterungen gelten je Profil und sehen sie so nie.
+/// Läuft die Laufzeit mit Erweiterungen, leben Oberfläche und Overlay in einem eigenen Profil: Erweiterungen gelten je
+/// Profil und sehen sie so nie. Ohne Erweiterungen bleibt es bei einem, ein zweites kostet beim Start gut 100 ms.
+/// Darf nur zusammen mit `set_are_browser_extensions_enabled` gesetzt werden.
+pub static OWN_PROFILE: AtomicBool = AtomicBool::new(true);
 fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
     unsafe {
-        if !ui { return env.CreateCoreWebView2Controller(host, handler) }
+        if !ui || !OWN_PROFILE.load(Ordering::Relaxed) { return env.CreateCoreWebView2Controller(host, handler) }
         let env: ICoreWebView2Environment10 = env.cast()?;
         let options = env.CreateCoreWebView2ControllerOptions()?;
         options.SetProfileName(UI_PROFILE)?;

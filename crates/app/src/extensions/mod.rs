@@ -1,7 +1,7 @@
 //! Chrome-Erweiterungen. WebView2 führt sie aus, alles darum herum fehlt dort und steht hier: Installieren aus dem
 //! Store, Verwalten, Knöpfe in der Leiste mit Popup, Updates. Entscheidungen und Grenzen: `docs/erweiterungen.md`.
 //!
-//! Oberfläche und Overlay leben in einem eigenen Profil (`view.rs`). Erweiterungen gelten nur im Profil der Webseiten
+//! Sobald es Erweiterungen gibt, leben Oberfläche und Overlay in einem eigenen Profil (`view.rs`). Erweiterungen gelten nur im Profil der Webseiten
 //! und erreichen sie darum nicht.
 mod crx;
 mod manifest;

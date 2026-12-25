@@ -3,7 +3,7 @@
 WebView2 führt Chrome-Erweiterungen aus, bringt aber weder Store noch Knöpfe, Popups oder Updates mit. Das steht in `crates/app/src/extensions/`. Alles hier ist an Laufzeit 159 geprüft.
 
 ## Entscheidungen
-- **Eigenes Profil für die Oberfläche.** Oberfläche und Overlay laufen im Profil `ui`, Webseiten im Standardprofil. Erweiterungen gelten je Profil. Eine Probe mit `<all_urls>`, `scripting`, `webRequest`, `webNavigation` und `debugger` sah die Oberfläche nicht und kam nicht hinein. Wer daran etwas ändert, wiederholt diese Probe: Die Oberfläche kann alles steuern.
+- **Eigenes Profil für die Oberfläche.** Oberfläche und Overlay laufen im Profil `ui`, Webseiten im Standardprofil. Erweiterungen gelten je Profil. Das eigene Profil gibt es nur, wenn die Laufzeit mit Erweiterungen läuft; beides hängt in `create_environment` an derselben Angabe. Eine Probe mit `<all_urls>`, `scripting`, `webRequest`, `webNavigation` und `debugger` sah die Oberfläche nicht und kam nicht hinein. Wer daran etwas ändert, wiederholt diese Probe: Die Oberfläche kann alles steuern.
 - **Erst einschalten, wenn gebraucht.** Die Laufzeit startet mit Erweiterungen langsamer. Ohne installierte Erweiterung bleibt der Schalter aus. Die erste Erweiterung startet die Laufzeit einmal neu.
 - **Echtheit.** `crx.rs` prüft die Unterschrift genau des Schlüssels, aus dem die Kennung entsteht, und packt nur in den eigenen Ordner aus, mit Grenzen für Zahl und Größe.
 - **Brücke.** Für Erweiterungen ist jeder Tab ein eigenes Fenster. `bridge.js` macht daraus ein Fenster mit Tabs. Sie kann Tabs öffnen und nach vorn holen, mehr nicht. Nach einer Änderung `BRIDGE` erhöhen.

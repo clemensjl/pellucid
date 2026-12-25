@@ -2,7 +2,7 @@
 use pellucid_shield::Shield;
 use pellucid_store::Store;
 use serde_json::{Value, json};
-use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
+use std::{cell::Cell, path::PathBuf, rc::Rc, sync::{Arc, atomic::Ordering}, time::Instant};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, extensions::{self, Extensions}, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, extensions::{self, Extensions}, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -194,6 +194,7 @@ impl Browser {
             // Eigener Blocker, darum kein zweiter. Edge-Zusätze braucht hier niemand.
             options.set_enable_tracking_prevention(false);
             options.set_are_browser_extensions_enabled(self.extensions.engine);
+            view::OWN_PROFILE.store(self.extensions.engine, Ordering::Relaxed);
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=user-gesture-required".into());
         }
         let options: ICoreWebView2EnvironmentOptions = options.into();
