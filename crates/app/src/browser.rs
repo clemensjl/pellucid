@@ -258,9 +258,19 @@ impl Browser {
     }
     fn emit_tabs(&self) {
         self.emit("tabs", json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active}));
+        self.name_window();
     }
     pub fn emit_tab(&self, id: u32) {
         if let Some(t) = self.tab(id) { self.emit("tab", t.json()) }
+        if id == self.active { self.name_window() }
+    }
+    /// Seitentitel für Taskleiste und Alt+Tab.
+    fn name_window(&self) {
+        let title = match self.tab(self.active) {
+            Some(t) if !t.internal() && !t.title.is_empty() => format!("{} – {}", t.title, brand::NAME),
+            _ => brand::NAME.into(),
+        };
+        unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&title).as_ptr())) }
     }
     fn win_state(&self) -> Value {
         json!({"maximized": unsafe { IsZoomed(self.hwnd) }.as_bool(), "fullscreen": self.restore_placement.is_some(),
