@@ -36,6 +36,8 @@ pub fn clean_url(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     if !matches!(scheme.as_str(), "http" | "https" | "file") || rest.is_empty() || url.len() > 4096
+        // Anmeldedaten in der Adresse gehören nicht auf die Platte.
+        || url.contains("id_token_hint=")
     {
         return None;
     }

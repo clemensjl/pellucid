@@ -99,7 +99,7 @@ if (window.top === window && !__pl.look) (() => {
     } else { shown = words(e); hidden.push(squash(attr(e, 'title'))); }
     // Sichtbarer Text und Beschriftung für Vorleser können sich widersprechen. Dann zeigt Pellucid beides.
     const extra = [...new Set(hidden.filter((h) => h && !shown.toLowerCase().includes(h.toLowerCase())))];
-    return (shown && extra.length ? `${shown} (${extra.join(', ')})` : shown || extra.join(', ')).slice(0, 300);
+    return (shown && extra.length ? `${shown} (${extra.join(', ')})` : shown || extra.join(', ')).slice(0, 301);
   }
 
   const owner = (e) => { const P = [HTMLButtonElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement].find((C) => e instanceof C)?.prototype; return P ? getter(P, 'form')(e) : null; };
@@ -123,7 +123,7 @@ if (window.top === window && !__pl.look) (() => {
     if (!form) return [];
     const out = [];
     for (const e of getter(HTMLFormElement.prototype, 'elements')(form)) {
-      if (!(isInput(e) || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement) || e.disabled || /^(hidden|submit|button|reset|image)$/.test(type(e))) continue;
+      if (!(isInput(e) || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement) || e.disabled || (isInput(e) && /^(hidden|submit|button|reset|image)$/.test(type(e)))) continue;
       const name = nameOf(e).replace(/[\s:*]+$/, '');
       if (pl.secret(e, name)) continue;
       if (isInput(e) && /^(checkbox|radio)$/.test(type(e))) {
@@ -308,14 +308,13 @@ if (window.top === window && !__pl.look) (() => {
     fire(approved.e);
     return { ok: approved.e.value === value };
   };
-  // Absenden. Die echte Eingabetaste (`key`) gibt es nur auf Seiten ohne Rahmen, sonst könnte sie in einem fremden landen.
+  // Absenden, immer ohne echte Eingabetaste: Die Seite könnte den Fokus vorher in einen fremden Rahmen schieben.
   pl.enter = (r) => {
     if (!still(r) || !fresh() || armed.bad || pl.active() !== armed.e) return { err: 'focus' };
-    if (window.length === 0) return { key: true };
     const e = armed.e, form = owner(e);
     if (form) {
       const button = [...getter(HTMLFormElement.prototype, 'elements')(form)].find(submitter);
-      HTMLFormElement.prototype.requestSubmit.call(form, button ?? null);
+      if (button) HTMLElement.prototype.click.call(button); else HTMLFormElement.prototype.requestSubmit.call(form);
     } else for (const t of ['keydown', 'keypress', 'keyup']) e.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }));
     return { ok: true };
   };

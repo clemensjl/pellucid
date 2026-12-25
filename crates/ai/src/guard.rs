@@ -9,7 +9,7 @@
 //! Ein `Gate` lebt genau einen Auftrag lang, damit endet auch jede Freigabe.
 use crate::{Action, Cancel, Element, Error, Events, Lang, PageHost, Result, Snapshot, TabInfo};
 use serde::Serialize;
-use std::{collections::HashSet, net::Ipv4Addr};
+use std::{collections::HashMap, net::Ipv4Addr};
 use url::{Host, Url};
 
 // ---- Websites
@@ -153,11 +153,35 @@ fn harmless(e: &Element) -> bool {
         && words.all(|w| SAFE.split_whitespace().any(|s| s == w) || w.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Kurze Namen sind Handlungen ("Konto löschen"), lange meist Überschriften. Dort zählen nur das erste und das letzte Wort.
+fn weighty_link(name: &str) -> bool {
+    let words: Vec<_> = name.split_whitespace().collect();
+    if words.len() <= 6 { weighty(name) } else { weighty(words[0]) || weighty(words[words.len() - 1]) }
+}
+
+/// Nur ein Netz mit Maschen: Was eine Adresse auslöst, weiß allein der Server.
 fn weighty_url(url: &Url) -> bool {
-    let hit = |s: &str| URL_WORDS.split_whitespace().any(|w| s.eq_ignore_ascii_case(w));
-    let split = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-    url.path_segments().into_iter().flatten().map(split).any(|w| w.len() <= 3 && w.iter().any(|w| hit(w)))
+    // Auch zusammengeschrieben eindeutig, etwa `deleteaccount`.
+    const CLEAR: &str = "delete remove destroy logout signout unsubscribe checkout loeschen löschen kuendig kündig";
+    let hit = |s: &str| URL_WORDS.split_whitespace().any(|w| s.eq_ignore_ascii_case(w)) || CLEAR.split_whitespace().any(|w| s.to_lowercase().contains(w));
+    // `addItem` und `%64elete` sind auch Wörter.
+    let split = |s: &str| {
+        let s: String = url::form_urlencoded::parse(s.replace('&', "%26").replace('=', "%3D").as_bytes()).map(|(k, _)| k.into_owned()).collect();
+        let (mut words, mut low) = (vec![String::new()], false);
+        for c in s.chars() {
+            if !c.is_alphanumeric() || (low && c.is_uppercase()) { words.push(String::new()) }
+            if c.is_alphanumeric() { words.last_mut().unwrap().push(c) }
+            low = c.is_lowercase();
+        }
+        words.retain(|w| !w.is_empty());
+        words
+    };
+    // Lange Abschnitte sind meist Überschriften ("how-to-delete-a-file"), außer sie beginnen mit der Handlung.
+    let part = |s: &str| { let w = split(s); hit(w.first().map_or("", String::as_str)) || w.iter().filter(|w| hit(w)).count() > (w.len() > 3) as usize };
+    url.path_segments().into_iter().flatten().any(part)
         || url.query_pairs().any(|(k, v)| split(&k).iter().chain(&split(&v)).any(|w| hit(w)))
+        // `#/logout` ist in vielen Apps eine eigene Seite, `#abschnitt` nur eine Stelle.
+        || url.fragment().filter(|f| f.contains(['/', '='])).is_some_and(|f| f.split(['/', '?', '&', '=']).any(part))
 }
 
 /// Zweites Netz hinter der Erkennung in der Seite.
@@ -217,6 +241,7 @@ impl Decision {
     pub fn parse(s: &str) -> Self { match s { "once" => Self::Once, "site" => Self::Site, "form" => Self::Form, _ => Self::Deny } }
 }
 
+fn denied<T>() -> Result<T> { Err(Error::new("denied", "The user said no. Do not try this again. Continue without it or finish.")) }
 fn refused<T>(why: &str) -> Result<T> { Err(Error::new("refused", why)) }
 
 /// Woher eine Adresse stammt.
@@ -248,10 +273,12 @@ pub struct Gate<'a> {
     opened: Vec<u32>,
     tab: Option<u32>,
     seen: Option<Snapshot>,
-    /// Adressen, die auf Seiten dieser Website als Link standen.
-    links: HashSet<(String, String)>,
+    /// Adressen, die auf Seiten dieser Website als Link standen, mit Name und Art des Links.
+    links: HashMap<(String, String), (String, String)>,
     /// Gelesener Text je Website, um seinen Abfluss zu erkennen.
     texts: Vec<(Site, String)>,
+    /// Hier darf er Links folgen, obwohl er auch andere Websites gelesen hat. Schon die Wahl eines Links verrät der Seite etwas.
+    mixed: Vec<Site>,
     /// Auf der aktuellen Seite eingetippt, steht in der Frage beim Absenden.
     typed: Vec<(String, String)>,
     denied: Vec<Ask>,
@@ -266,7 +293,7 @@ impl<'a> Gate<'a> {
             sites: work.and_then(|t| Site::parse(&t.url)).into_iter().collect(),
             assigned: tabs.iter().map(|t| (t.id, t.url.clone())).collect(),
             tab: work.map(|t| t.id),
-            visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashSet::new(), texts: vec![], typed: vec![], denied: vec![],
+            visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashMap::new(), texts: vec![], mixed: vec![], typed: vec![], denied: vec![],
         }
     }
 
@@ -331,7 +358,11 @@ impl<'a> Gate<'a> {
         }
         if let Some(site) = Site::parse(&page.url) {
             for e in &page.elements {
-                if let Ok(url) = Url::parse(&e.href) { self.links.insert((site.to_string(), url.into())); }
+                let Ok(url) = Url::parse(&e.href) else { continue };
+                // Führen mehrere Links zur selben Adresse, zählt der mit dem folgenreichen Namen.
+                let link = self.links.entry((site.to_string(), url.into())).or_default();
+                if link.0.is_empty() || (weighty_link(&e.name) && !weighty_link(&link.0)) { link.0 = e.name.clone() }
+                if e.kind == "download" { link.1 = e.kind.clone() }
             }
             let text = flat(&page.text);
             if !self.texts.iter().any(|(s, t)| *s == site && t.contains(&text)) { self.texts.push((site, text)) }
@@ -414,8 +445,10 @@ impl<'a> Gate<'a> {
                 text = self.typed.iter().map(|(name, text)| line(name, text)).collect::<Vec<_>>().join("\n");
             }
             // Auch Angekreuztes, Ausgewähltes und schon vorher Eingetragenes geht mit hinaus.
-            let own = line(&tidy(&now.name, 80), &text);
-            let rest: Vec<_> = now.filled.iter().filter(|l| **l != own && !text.lines().any(|t| t == *l)).map(String::as_str).collect();
+            let name = tidy(&now.name, 80);
+            let own = line(&name, &text);
+            let mut rest: Vec<String> = if matches!(action, Action::Type { .. }) { self.typed.iter().filter(|(n, _)| *n != name).map(|(n, t)| line(n, t)).collect() } else { vec![] };
+            for l in &now.filled { if *l != own && !text.lines().any(|t| t == l) && !rest.contains(l) { rest.push(l.clone()) } }
             if !rest.is_empty() {
                 let gap = if text.is_empty() { "" } else { "\n\n" };
                 text += &format!("{gap}{}\n{}", self.lang.pick("Außerdem im Formular:", "Also in the form:"), rest.join("\n"));
@@ -423,10 +456,15 @@ impl<'a> Gate<'a> {
         }
         let mild = matches!(action, Action::Click { .. }) && harmless(&now);
         let fills = !submits && note.is_empty() && self.fills(&clean, &now);
-        if !(mild && self.clicks.iter().any(|s| s.covers(&here)) || fills && self.form.as_ref() == Some(&now.form)) {
-            let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 200), text, note: note.trim().into(), site: mild, form: fills };
+        let mixing = if mild { self.mixes(&here) } else { None };
+        if let Some(why) = &mixing { note = why.clone() }
+        if !(mild && mixing.is_none() && self.clicks.iter().any(|s| s.covers(&here)) || fills && self.form.as_ref() == Some(&now.form)) {
+            let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 300), text, note: note.trim().into(), site: mild, form: fills };
             match self.consult(ask)? {
-                Decision::Site if mild => self.clicks.push(here),
+                Decision::Site if mild => {
+                    if mixing.is_some() { self.mixed.push(here.clone()) }
+                    self.clicks.push(here);
+                }
                 Decision::Form if fills => self.form = Some(now.form.clone()),
                 _ => {}
             }
@@ -448,28 +486,41 @@ impl<'a> Gate<'a> {
     /// Die Seite kann Getipptes sofort lesen. Es muss darum aus dem Auftrag stammen, oder die KI kennt gar nichts Fremdes.
     fn fills(&self, action: &Action, e: &Element) -> bool {
         if e.form.is_empty() { return false }
+        let own = Site::parse(&e.page);
+        let alone = !self.recalls && self.texts.iter().all(|(s, _)| Some(s) == own.as_ref());
+        let said = |s: &str| alone || (!flat(s).is_empty() && flat(&self.user).contains(&flat(s)));
         match action {
-            Action::Type { text, .. } => {
-                let (text, own) = (flat(text), Site::parse(&e.page));
-                let alone = !self.recalls && self.texts.iter().all(|(s, _)| Some(s) == own.as_ref());
-                alone || (!text.is_empty() && flat(&self.user).contains(&text))
-            }
-            Action::Select { option, .. } => !weighty(&e.name) && !weighty(option),
-            Action::Click { .. } => matches!(e.kind.as_str(), "checkbox" | "radio") && !weighty(&e.name),
+            Action::Type { text, .. } => said(text),
+            Action::Select { option, .. } => !weighty(&e.name) && !weighty(option) && said(option),
+            Action::Click { .. } => matches!(e.kind.as_str(), "checkbox" | "radio") && !weighty(&e.name) && said(&e.name),
             _ => false,
         }
+    }
+
+    /// Kennt die KI Inhalte einer anderen Website, kann `to` ihr über die Auswahl eines Links etwas davon entlocken.
+    /// Das bestätigt der Nutzer einmal je Website.
+    fn mixes(&self, to: &Site) -> Option<String> {
+        if self.mixed.iter().any(|s| s.covers(to)) { return None }
+        let (from, _) = self.texts.iter().find(|(s, t)| s.host != to.host && !t.is_empty())?;
+        Some(match self.lang {
+            Lang::De => format!("Die KI hat auch {from} gelesen. Was sie hier anklickt, kann etwas davon verraten."),
+            Lang::En => format!("The AI has also read {from}. What it clicks here can reveal some of that."),
+        })
     }
 
     /// Alle Wege zu einer Adresse führen hier durch.
     fn go(&mut self, url: &str, via: Via, new_tab: bool) -> Result<()> {
         let (address, site) = self.address(url)?;
+        // Ein Nein gilt für die Adresse, egal auf welchem Weg er es noch einmal versucht.
+        if self.denied.iter().any(|d| d.kind == "action" && d.text == address.as_str()) { return denied() }
         let by_user = self.user_wrote(&address);
+        let root = address.path() == "/" && address.query().is_none() && address.fragment().is_none();
+        // Genau so, samt `#…`: Die Seite liest auch das, was dahinter steht.
+        let link = self.links.get(&(site.to_string(), address.to_string())).cloned();
         let (element, known) = match &via {
             // Innerhalb der Website: Der Link stand dort wirklich.
-            Via::Model => (String::new(), by_user || address.path() == "/" && address.query().is_none() && address.fragment().is_none()
-                // Genau so, samt `#…`: Die Seite liest auch das, was dahinter steht.
-                || self.links.contains(&(site.to_string(), address.to_string()))),
-            Via::Link(e, from) => (tidy(&e.name, 200), from.covers(&site)),
+            Via::Model => (link.as_ref().map_or(String::new(), |(name, _)| tidy(name, 300)), by_user || root || link.is_some()),
+            Via::Link(e, from) => (tidy(&e.name, 300), from.covers(&site)),
             Via::Redirect => (String::new(), true),
         };
         let chosen = matches!(via, Via::Model) && !by_user && !known;
@@ -483,13 +534,14 @@ impl<'a> Gate<'a> {
             let note = if matches!(via, Via::Redirect) { self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into() } else { note.clone() };
             self.enter(&site, &element, address.as_str(), note)?;
         }
-        let download = matches!(&via, Via::Link(e, _) if e.kind == "download");
-        // Kurze Namen sind Handlungen ("Konto löschen"), lange meist Überschriften.
-        let short = element.split_whitespace().count() <= 6;
+        let download = matches!(&via, Via::Link(e, _) if e.kind == "download") || link.is_some_and(|(_, kind)| kind == "download");
         // Auf einer gerade erst freigegebenen Website reicht die eine Frage, sie zeigte die ganze Adresse.
-        if download || weighty_url(&address) || (short && weighty(&element)) || (!fresh && !known) {
+        if download || weighty_url(&address) || weighty_link(&element) || (!fresh && !known) {
             let action = if download { "download" } else { "open" };
             self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false, form: false })?;
+        } else if !fresh && !by_user && !root && !matches!(via, Via::Redirect) && let Some(note) = self.mixes(&site) {
+            let ask = Ask { kind: "site", host: site.to_string(), action: "open", element, text: address.to_string(), note, site: true, form: false };
+            if self.consult(ask)? == Decision::Site { self.mixed.push(site) }
         }
         if new_tab || self.tab.is_none() {
             self.cancel.check()?;
@@ -550,9 +602,13 @@ impl<'a> Gate<'a> {
     /// Fragt, ob die KI auf einer Website arbeiten darf.
     fn enter(&mut self, site: &Site, element: &str, url: &str, note: String) -> Result<()> {
         if self.sites.iter().any(|s| s.covers(site)) { return Ok(()) }
-        let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 200), text: url.into(), note, site: true, form: false };
+        let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 300), text: url.into(), note, site: true, form: false };
         match self.consult(ask)? {
-            Decision::Site => self.sites.push(site.clone()),
+            Decision::Site => {
+                // Gilt nur für das, was die KI jetzt schon kennt.
+                if self.mixes(site).is_some() { self.mixed.push(site.clone()) }
+                self.sites.push(site.clone());
+            }
             _ => self.visit = Some(site.clone()),
         }
         Ok(())
@@ -561,14 +617,13 @@ impl<'a> Gate<'a> {
     /// Stellt die Frage. Ein Nein gilt für den ganzen Auftrag und wird nicht noch einmal gestellt.
     fn consult(&mut self, ask: Ask) -> Result<Decision> {
         self.cancel.check()?;
-        let no = || Err(Error::new("denied", "The user said no. Do not try this again. Continue without it or finish."));
         let before = |d: &Ask| d.kind == ask.kind && d.host == ask.host && (ask.kind == "site" || (d.action == ask.action && d.element == ask.element && d.text == ask.text));
-        if self.exhausted() || self.denied.iter().any(before) { return no() }
+        if self.exhausted() || self.denied.iter().any(before) { return denied() }
         let decision = self.events.ask(&ask);
         self.cancel.check()?;
         if decision == Decision::Deny {
             self.denied.push(ask);
-            return no();
+            return denied();
         }
         Ok(decision)
     }

@@ -255,11 +255,7 @@ impl Host {
                 if self.hand(tab, &format!("__pl.set({r}, {quoted})"))?["ok"] != true { return Err(other("The field did not accept this value. Dates need the form 2026-12-31, times 14:30.")) }
                 return Ok(());
             }
-            if submit && self.hand(tab, &format!("__pl.enter({r})"))?["key"] == true {
-                let key = |kind: &str, text: &str| json!({"type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": text});
-                self.call_for(90, tab, "Input.dispatchKeyEvent", key("keyDown", "\r"))?;
-                self.call(tab, "Input.dispatchKeyEvent", key("keyUp", ""))?;
-            }
+            if submit { self.hand(tab, &format!("__pl.enter({r})"))?; }
             Ok(())
         })();
         result.and(self.disarm(tab))

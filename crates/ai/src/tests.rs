@@ -524,3 +524,62 @@ fn form_permission_ends_where_foreign_text_begins() {
     });
     assert!(!b.asked()[1].form);
 }
+
+#[test]
+fn a_no_holds_for_every_way_to_the_same_address() {
+    let away = "https://shop.example/x/17";
+    let page = || vec![link(1, "Konto löschen", away), Element { kind: "download".into(), ..link(2, "Bericht", "https://shop.example/r") }];
+    let b = Browser::new(SHOP).page(SHOP, "", page()).answer(&[Deny, Deny]);
+    with(&b, "", |g| {
+        assert_eq!(kind(g.perform(&click(1))), "denied");
+        assert_eq!([kind(g.perform(&go(away))), kind(g.open(away))], ["denied"; 2]);
+        assert_eq!(kind(g.perform(&go("https://shop.example/r"))), "denied");
+    });
+    assert_eq!(b.asked().iter().map(|a| a.action).collect::<Vec<_>>(), ["open", "download"]);
+    // Auch ohne vorheriges Nein fragt der Weg über die Adresse.
+    let b = Browser::new(SHOP).page(SHOP, "", page()).answer(&[Deny]);
+    with(&b, "", |g| assert_eq!(kind(g.perform(&go(away))), "denied"));
+    assert_eq!((b.asked()[0].element.as_str(), b.done().len()), ("Konto löschen", 0));
+}
+
+#[test]
+fn addresses_that_act_are_recognised_in_disguise() {
+    for path in ["deleteAccount", "%64elete/5", "#/logout", "confirm-delete-my-account", "cart?do=addItem&id=5", "account/delete", "deleteaccount", "a?next=1&action=l%6Fgout"] {
+        let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "Neue Bilder", &format!("{SHOP}{path}"))]).answer(&[Deny]);
+        with(&b, "", |g| assert_eq!(kind(g.perform(&click(1))), "denied", "{path}"));
+    }
+    for path in ["bilder/neu", "how-to-delete-a-file", "wiki/Glas#Geschichte", "artikel?seite=2", "2026/12/25/verlosung"] {
+        let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "Neue Bilder", &format!("{SHOP}{path}"))]);
+        with(&b, "", |g| assert_eq!(kind(g.perform(&click(1))), "ok", "{path}"));
+    }
+}
+
+#[test]
+fn choosing_links_cannot_leak_another_tab_unasked() {
+    let mail = "https://mail.example/";
+    let links = || vec![link(1, "40", "https://shop.example/t/40"), link(2, "27", "https://shop.example/t/27"), el(3, "button", "Seite 40")];
+    let shop = |b: Browser| b.page(SHOP, "", links()).page("https://shop.example/t/40", "", links()).page(mail, "Ihr Code: 402719", vec![]);
+    for (answer, end) in [(Deny, "denied"), (ForSite, "ok")] {
+        let b = shop(Browser::new(SHOP)).answer(&[answer]);
+        b.tabs.lock().unwrap().push((2, mail.into()));
+        with(&b, "", |g| {
+            g.read(Some(2)).unwrap();
+            g.snapshot().unwrap();
+            assert_eq!(kind(g.perform(&click(1))), end);
+            g.snapshot().unwrap();
+            // Einmal je Website reicht, in beide Richtungen.
+            assert_eq!(kind(g.perform(&click(2))), end);
+        });
+        let asked = b.asked();
+        assert_eq!((asked.len(), asked[0].kind, asked[0].note.contains("mail.example")), (1, "site", true));
+    }
+    // Auch über harmlose Knöpfe, die vorher freigegeben waren.
+    let b = shop(Browser::new(SHOP)).answer(&[ForSite, Deny]);
+    b.tabs.lock().unwrap().push((2, mail.into()));
+    with(&b, "", |g| {
+        assert_eq!(kind(g.perform(&click(3))), "ok");
+        g.read(Some(2)).unwrap();
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&click(3))), "denied");
+    });
+}

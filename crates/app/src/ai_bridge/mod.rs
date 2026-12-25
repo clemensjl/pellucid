@@ -27,6 +27,8 @@ pub struct Ai {
     runs: HashMap<String, Run>,
     views: HashMap<u32, Attached>,
     sign_in: Cancel,
+    /// Verbindungstests
+    probe: Cancel,
     next: u32,
 }
 
@@ -34,7 +36,11 @@ pub struct Ai {
 type Question = Arc<Mutex<Option<(String, Sender<Decision>)>>>;
 
 /// Eine laufende Anfrage. Sobald sie hier fehlt, kommt von ihrem Thread nichts mehr an.
-struct Run { id: u32, cancel: Cancel, question: Question, acting: Option<u32> }
+struct Run {
+    id: u32, cancel: Cancel, question: Question, acting: Option<u32>,
+    /// Letztes Ja zu einer Aktion, siehe `uninvited`.
+    agreed: Option<Instant>,
+}
 
 /// Was an einer Webseiten-View hängt und beim Wechsel zu Lite wieder weg muss.
 struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 2])> }
@@ -42,6 +48,12 @@ struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsPro
 pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
 /// Bedient die KI gerade diesen Tab?
 pub fn acting(b: &Browser, tab: u32) -> bool { b.ai.runs.values().any(|r| r.acting == Some(tab)) }
+
+/// Startet in diesem Tab ein Download, dem der Nutzer nicht zugestimmt hat? Eine Zustimmung reicht für einen.
+pub fn uninvited(b: &mut Browser, tab: u32) -> bool {
+    let Some(run) = b.ai.runs.values_mut().find(|r| r.acting == Some(tab)) else { return false };
+    run.agreed.take().is_none_or(|t| t.elapsed() > Duration::from_secs(30))
+}
 
 fn lang(b: &Browser) -> Lang {
     match b.settings["language"].as_str() {
@@ -124,8 +136,8 @@ fn detach(tab: u32, a: Attached) {
 /// Nach jeder geänderten Einstellung. Beim Wechsel zu Lite endet hier alles, was läuft.
 pub fn settings_changed(b: &mut Browser) {
     let on = enabled(b);
-    if on == b.ai.on { return }
     if on {
+        if b.ai.on { return }
         b.ai.on = true;
         for i in 0..b.tabs.len() {
             let id = b.tabs[i].id;
@@ -137,6 +149,7 @@ pub fn settings_changed(b: &mut Browser) {
     } else {
         for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
         b.ai.sign_in.stop();
+        b.ai.probe.stop();
         for (tab, a) in std::mem::take(&mut b.ai).views { if b.tab(tab).is_some_and(|t| t.view.is_some()) { detach(tab, a) } }
     }
 }
@@ -205,6 +218,9 @@ impl Events for Sink {
             }
         };
         *self.question.lock().unwrap() = None;
+        if ask.kind == "action" && decision != Decision::Deny {
+            self.on_ui(|b, chat| if let Some(run) = b.ai.runs.get_mut(chat) { run.agreed = Some(Instant::now()) });
+        }
         decision
     }
     fn acting(&self, tab: Option<u32>) { self.on_ui(move |b, chat| set_acting(b, chat, tab)) }
@@ -270,7 +286,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
 
     b.ai.next += 1;
     let (run, cancel, question) = (b.ai.next, Cancel::default(), Question::default());
-    b.ai.runs.insert(chat.clone(), Run { id: run, cancel: cancel.clone(), question: Arc::clone(&question), acting: None });
+    b.ai.runs.insert(chat.clone(), Run { id: run, cancel: cancel.clone(), question: Arc::clone(&question), acting: None, agreed: None });
     let memory = b.ai.chats.entry(chat.clone()).or_default().clone();
     let lang = lang(b);
     background(move || {
@@ -326,8 +342,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             background(move || reply.send(answer(providers::sign_out(&provider).map(|_| Value::Null))));
         }
         "ai.test" => {
-            let model = word("model");
-            background(move || reply.send(answer(test(&provider, &base, &model))));
+            let (model, cancel) = (word("model"), b.ai.probe.clone());
+            background(move || reply.send(answer(test(&provider, &base, &model, &cancel))));
         }
         "ai.send" => reply.send(send(b, args).map(|_| Value::Null)),
         "ai.stop" => { stop(b, &word("chat")); reply.ok() }
@@ -360,9 +376,9 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 }
 
 /// Eine echte Mini-Anfrage.
-fn test(provider: &str, base: &str, model: &str) -> pellucid_ai::Result<Value> {
+fn test(provider: &str, base: &str, model: &str, cancel: &Cancel) -> pellucid_ai::Result<Value> {
     let p = open(provider, base)?;
     let messages = [Message { role: Role::User, parts: vec![Part::Text("Reply with the single word: ok".into())] }];
     let request = Request { model, system: "You are a connection test.", messages: &messages, tools: &[], max_tokens: 256 };
-    p.stream(&request, &Cancel::default(), &mut |_| {}).map(|_| json!({"ok": true}))
+    p.stream(&request, cancel, &mut |_| {}).map(|_| json!({"ok": true}))
 }

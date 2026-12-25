@@ -260,7 +260,10 @@ function drawLink({ url, text, image }, hooks) {
   const label = image ? hooks.t('as.image', { name: text || host }) : bare ? (short.length > 48 ? `${short.slice(0, 47)}…` : short) : text;
   const go = (e) => { e.preventDefault(); hooks.link(url); };
   const a = el('a', { role: 'link', tabindex: 0, title: url, onclick: go, onkeydown: (e) => e.key === 'Enter' && go(e) }, el('span', { text: label }));
-  if (image || !bare) a.append(' ', el('span', { class: 'as-host', text: host }));
+  // Steckt etwas in der Adresse, steht sie ganz da: Ein Klick schickt es mit.
+  const more = /[?#]/.test(url) || url.length > 120;
+  if (more && (!bare || short.length > 48)) a.append(' ', el('span', { class: 'as-host as-whole', text: url }));
+  else if (image || !bare) a.append(' ', el('span', { class: 'as-host', text: host }));
   return a;
 }
 
