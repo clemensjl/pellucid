@@ -777,6 +777,7 @@ impl Browser {
         match cmd {
             "app.boot" => {
                 self.mark("Oberfläche geladen");
+                ai_bridge::booted(self);
                 return reply.send(Ok(json!({
                     "brand": brand::NAME, "version": brand::VERSION, "language": language(), "settings": self.settings,
                     "tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active,

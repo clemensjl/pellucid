@@ -272,6 +272,12 @@ pub fn switched(b: &Browser, from: u32) {
     if acting(b, from) { operable(b, from, true) }
 }
 
+/// Die Oberfläche startet neu, etwa nach einem Sprachwechsel. Ihre Gespräche sind dort weg, niemand könnte sie noch stoppen.
+pub fn booted(b: &mut Browser) {
+    for chat in b.ai.runs.keys().cloned().collect::<Vec<_>>() { stop(b, &chat) }
+    b.ai.chats.clear();
+}
+
 /// Beendet sofort. Was der Thread noch vorhat, prallt am Stopp-Schalter und am fehlenden Eintrag ab.
 fn stop(b: &mut Browser, chat: &str) {
     let Some(run) = b.ai.runs.get(chat) else { return };
