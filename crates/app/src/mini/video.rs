@@ -64,28 +64,26 @@ impl Video {
         let mut frames = vec![];
         walk(tab, "", None, &mut frames);
         let mut best = best_of(tab, &frames, 0, any);
-        let mut attached = false;
+        // Meldet sich beim Wegfallen selbst wieder ab, auch wenn die Suche unterwegs scheitert.
+        let mut video = Video { tab, hops: vec![], attached: false, taken: false };
         if best.is_none() {
             // Eingebettete Seiten anderer Herkunft melden sich erst nach dem Anmelden.
             let known = frames.len();
-            attached = true;
+            video.attached = true;
             embedded(tab, &mut frames);
             best = best_of(tab, &frames, known, any);
         }
-        let Some((mut at, context)) = best else {
-            if attached { release(tab) }
-            return None;
-        };
-        let mut hops = vec![Hop { session: frames.get(at)?.session.clone(), context, child: None }];
+        let (mut at, context) = best?;
+        video.hops = vec![Hop { session: frames.get(at)?.session.clone(), context, child: None }];
         while let Some(parent) = frames.get(at)?.parent {
             let (frame, up) = (frames.get(at)?, frames.get(parent)?);
             let context = world(tab, &up.session, &up.id)?;
             let owner = call(tab, &up.session, "DOM.getFrameOwner", json!({"frameId": frame.id}))?;
             let node = call(tab, &up.session, "DOM.resolveNode", json!({"backendNodeId": owner["backendNodeId"], "executionContextId": context}))?;
-            hops.insert(0, Hop { session: up.session.clone(), context, child: Some(node["object"]["objectId"].as_str()?.to_owned()) });
+            video.hops.insert(0, Hop { session: up.session.clone(), context, child: Some(node["object"]["objectId"].as_str()?.to_owned()) });
             at = parent;
         }
-        Some(Video { tab, hops, attached, taken: false })
+        Some(video)
     }
 
     fn on(&self, hop: &Hop, body: &str) -> Option<Value> {

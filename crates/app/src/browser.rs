@@ -387,6 +387,7 @@ impl Browser {
 
     pub fn go(&mut self, id: u32, url: &str) {
         self.wake_view(id);
+        mini::release(self, id);
         self.save_soon();
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
@@ -402,7 +403,7 @@ impl Browser {
             self.arrange();
         } else if let Some(v) = &tab.view {
             v.navigate(url);
-            v.focus();
+            self.focus_tab(id);
         } else {
             self.wake(id);
         }
@@ -763,8 +764,10 @@ impl Browser {
         unsafe { _ = DestroyWindow(self.hwnd) };
     }
 
-    pub fn focus_page(&self) {
-        if let Some(v) = self.tab(self.active).and_then(|t| t.view.as_ref()) { v.focus() }
+    pub fn focus_page(&self) { self.focus_tab(self.active) }
+    fn focus_tab(&self, id: u32) {
+        let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) else { return };
+        if v.parent() == self.hwnd { v.focus() } else { self.mini.focus_later() }
     }
     /// Tastatur in die Leiste oder in die Webseite.
     pub fn focus(&self, bar: bool) {

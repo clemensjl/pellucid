@@ -10,12 +10,13 @@ mod video;
 use frame::{Motion, Pair, Places, Screen};
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     collections::HashMap,
-    sync::{Condvar, Mutex, mpsc::{Receiver, RecvTimeoutError, Sender, channel}},
+    sync::{Arc, Condvar, Mutex, atomic::{AtomicU8, Ordering}, mpsc::{Receiver, RecvTimeoutError, Sender, channel}},
     time::{Duration, Instant},
 };
 use video::{Spot, Video, devtools};
-use windows::Win32::{Foundation::*, Graphics::Gdi::ClientToScreen, UI::WindowsAndMessaging::*};
+use windows::Win32::{Foundation::*, Graphics::Gdi::ClientToScreen, UI::{Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*}};
 
 use crate::{ai_bridge, background, browser::Browser, ipc::Reply, page, ui_thread, view::View, window};
 
@@ -33,8 +34,14 @@ pub struct Mini {
     held: Option<Held>,
     /// Tab, dessen Seite schon ins kleine Fenster umgezogen ist, während noch nach dem Video gesucht wird.
     parked: Option<u32>,
-    /// Tabs auf dem Rückweg: Ihre Seite wird gerade noch hergerichtet.
-    homing: Vec<u32>,
+    /// Tab, in dem gerade gesucht wird.
+    searching: Option<u32>,
+    /// Die letzte vergebliche Suche, damit der Hintergrund nicht ständig dieselbe Seite fragt.
+    miss: Option<Miss>,
+    /// Tabs auf dem Rückweg, mit ihrem alten Platz: Ihre Seite wird gerade noch hergerichtet.
+    homing: Vec<(u32, RECT)>,
+    /// Die Seite sollte die Tastatur bekommen, war aber noch im kleinen Fenster.
+    owed: Cell<Option<Instant>>,
     /// Laufende Nummer. Antworten zu einer älteren zählen nicht mehr.
     nr: u32,
     /// Geschlossen: Für diese Adresse in diesem Tab geht er nicht mehr von selbst auf.
@@ -47,6 +54,10 @@ pub struct Mini {
     pointer: Option<POINT>,
     /// Zählt, wie oft das Hauptfenster nach hinten ging. Beendet alte Beobachtungen.
     watch: u32,
+}
+impl Mini {
+    /// Solange die Seite im kleinen Fenster steckt, würde ihr die Tastatur das Hauptfenster nach hinten schicken.
+    pub fn focus_later(&self) { self.owed.set(Some(Instant::now())) }
 }
 impl Drop for Mini {
     fn drop(&mut self) {
@@ -65,8 +76,26 @@ struct Held {
     /// Größe der Seite im Hauptfenster und ihre Skalierung. Beides behält sie.
     page: (f64, f64),
     scale: f64,
+    /// Ihr Platz im Hauptfenster in Pixeln. Minimiert hat das keine Größe, aus der er sich berechnen ließe.
+    old: RECT,
     spot: Spot,
     shown: bool,
+}
+
+struct Miss {
+    tab: u32,
+    url: String,
+    /// Wie oft hintereinander.
+    n: u32,
+    at: Instant,
+    /// Seitdem lief ununterbrochen Ton.
+    loud: bool,
+    /// Ein Video gibt es, es war nur nicht verdeckt.
+    free: Option<Spot>,
+}
+impl Miss {
+    /// Bis zur nächsten Suche auf derselben Seite: 4 Sekunden, dann immer doppelt so lang, höchstens gut eine Minute.
+    fn pause(&self) -> Duration { Duration::from_secs(4 << (self.n - 1).min(4)) }
 }
 
 enum Order { Do(String, Value), Hover(bool), End }
@@ -76,7 +105,8 @@ enum Why { Left, Away, Hand }
 
 fn wanted(b: &Browser) -> bool { b.settings["mini_player"] != false }
 /// Zeigt das kleine Fenster gerade diesen Tab? Dann darf er weder schlafen noch neu angeordnet werden.
-pub fn holds(b: &Browser, tab: u32) -> bool { b.mini.parked == Some(tab) || b.mini.homing.contains(&tab) || b.mini.held.as_ref().is_some_and(|h| h.tab == tab) }
+pub fn holds(b: &Browser, tab: u32) -> bool { b.mini.parked == Some(tab) || b.mini.homing.iter().any(|(t, _)| *t == tab) || b.mini.held.as_ref().is_some_and(|h| h.tab == tab) }
+fn audible(b: &Browser, tab: u32) -> bool { b.tab(tab).is_some_and(|t| t.audible) }
 
 pub fn start(b: &Browser) {
     let file = b.dir.join("mini.json");
@@ -94,9 +124,14 @@ fn save(b: &Browser) {
 
 /// Der Nutzer hat diesen Tab verlassen. Blendet ihn aus, außer sein Video läuft klein weiter.
 pub fn left(b: &mut Browser, tab: u32) {
-    if let Some(h) = b.mini.held.as_mut().filter(|h| h.tab == tab) { h.by_hand = false; return }
-    let go = may_start(b, tab);
-    let loud = b.tab(tab).is_some_and(|t| t.audible);
+    if let Some(h) = b.mini.held.as_mut().filter(|h| h.tab == tab) {
+        h.by_hand = false;
+        // Der Platzhalter gehört zu diesem Tab, nicht zum nächsten.
+        return b.emit("mini", json!({"tab": tab, "on": false}));
+    }
+    let loud = audible(b, tab);
+    // Schnell durch mehrere Tabs: Ein stiller Tab verdrängt nicht die Suche in dem, der zu hören ist.
+    let go = may_start(b, tab) && (loud || !b.mini.searching.is_some_and(|t| t != tab && audible(b, t)));
     // Läuft Ton, bleibt die Seite durchgehend sichtbar, sonst hielten manche ihr Video an.
     if !(go && loud && park(b, tab)) && let Some(v) = view(b, tab) { v.show(false) }
     if go { search(b, tab, Why::Left) }
@@ -113,23 +148,30 @@ fn park(b: &mut Browser, tab: u32) -> bool {
     let Some(pair) = pair(b) else { return false };
     let Some(v) = view(b, tab) else { return false };
     v.move_to(pair.video, false);
-    if let Some(old) = b.mini.parked.replace(tab) { home(b, old) }
+    if let Some(old) = b.mini.parked.replace(tab) { home(b, old, None) }
     true
 }
 
 fn search(b: &mut Browser, tab: u32, why: Why) {
     // Wer noch auf die Antwort einer älteren Suche wartet, geht leer aus.
-    if let Some(old) = b.mini.parked.take_if(|p| *p != tab) { home(b, old) }
+    if let Some(old) = b.mini.parked.take_if(|p| *p != tab) { home(b, old, None) }
     b.mini.nr += 1;
+    b.mini.searching = Some(tab);
     let nr = b.mini.nr;
     background(move || alone(tab, || life(tab, nr, why)));
+}
+/// Der Anlass ist weg: Die Antwort zählt nicht mehr, eine schon umgezogene Seite kommt sofort zurück.
+fn cancel(b: &mut Browser, tab: u32) {
+    if b.mini.searching.take_if(|t| *t == tab).is_some() { b.mini.nr += 1 }
+    if b.mini.parked.take_if(|t| *t == tab).is_some() { home(b, tab, None) }
 }
 
 /// Das Hauptfenster ist nach hinten gerückt oder minimiert: ab jetzt beobachten, ob das Video verdeckt ist.
 pub fn main_left(b: &mut Browser) {
     b.mini.watch += 1;
+    b.mini.miss = None;
     let nr = b.mini.watch;
-    ui_thread::after(if b.minimized() { 120 } else { LOOK }, move |b| look(b, nr, 0, false));
+    ui_thread::after(if b.minimized() { 120 } else { LOOK }, move |b| look(b, nr, 0));
 }
 /// Das Hauptfenster ist wieder vorn.
 pub fn main_back(b: &mut Browser) {
@@ -139,8 +181,7 @@ pub fn main_back(b: &mut Browser) {
     if b.mini.held.as_ref().is_some_and(|h| h.tab == b.active && !h.by_hand) { give_back(b) }
 }
 
-/// `asked`: In dieser Zeit im Hintergrund wurde ohne Ton schon einmal vergeblich gefragt.
-fn look(b: &mut Browser, nr: u32, hits: u32, mut asked: bool) {
+fn look(b: &mut Browser, nr: u32, hits: u32) {
     if nr != b.mini.watch { return }
     let tab = b.active;
     let gone = b.minimized();
@@ -150,15 +191,21 @@ fn look(b: &mut Browser, nr: u32, hits: u32, mut asked: bool) {
         let free = !gone && !h.by_hand && covered(b, &h.spot) < 0.15;
         hits = if free { hits + 1 } else { 0 };
         if hits >= 2 { hits = 0; give_back(b) }
-    } else if may_start(b, tab) {
-        let loud = b.tab(tab).is_some_and(|t| t.audible);
-        if loud || !asked {
-            // Erst grob über die ganze Seite, die Webseite selbst wird nur gefragt, wenn wirklich etwas davorliegt.
-            hits = if gone || covered(b, &whole(b)) > 0.05 { hits + 1 } else { 0 };
-            if gone || hits >= 2 { hits = 0; asked = true; search(b, tab, Why::Away) }
-        }
+    } else if b.mini.searching.is_none() && may_start(b, tab) {
+        let loud = audible(b, tab);
+        if let Some(m) = b.mini.miss.as_mut().filter(|_| !loud) { m.loud = false }
+        // Erst grob über die ganze Seite, die Webseite selbst wird nur gefragt, wenn wirklich etwas davorliegt.
+        let near = || gone || covered(b, &whole(b)) > 0.05;
+        let go = match b.mini.miss.as_ref().filter(|m| m.tab == tab && b.tab(tab).is_some_and(|t| t.url == m.url)) {
+            None => near(),
+            Some(m) => m.free.is_some_and(|at| gone || covered(b, &at) > 0.6)
+                // Ohne Ton lohnt sich kein zweites Mal. Fängt welcher an, dann bald.
+                || loud && m.at.elapsed() >= if m.loud { m.pause() } else { Duration::from_secs(4) } && near(),
+        };
+        hits = if go { hits + 1 } else { 0 };
+        if go && (gone || hits >= 2) { hits = 0; search(b, tab, Why::Away) }
     }
-    ui_thread::after(LOOK, move |b| look(b, nr, hits, asked));
+    ui_thread::after(LOOK, move |b| look(b, nr, hits));
 }
 
 fn whole(b: &Browser) -> Spot {
@@ -186,7 +233,7 @@ fn covered(b: &Browser, at: &Spot) -> f64 {
 
 /// Ist der Anlass noch gültig? Läuft, sobald das Video gefunden ist.
 fn still_wanted(b: &Browser, tab: u32, nr: u32, why: Why, at: &Spot) -> bool {
-    nr == b.mini.nr && view(b, tab).is_some() && !ai_bridge::acting(b, tab) && match why {
+    nr == b.mini.nr && view(b, tab).is_some() && !ai_bridge::acting(b, tab) && (why == Why::Hand || wanted(b)) && match why {
         Why::Left => b.active != tab,
         Why::Away => b.active == tab && (b.minimized() || !window::is_active(b.hwnd) && covered(b, at) > 0.6),
         Why::Hand => true,
@@ -195,10 +242,21 @@ fn still_wanted(b: &Browser, tab: u32, nr: u32, why: Why, at: &Spot) -> bool {
 
 // ---- Ein Leben lang: suchen, übernehmen, begleiten, zurückgeben. Läuft auf einem eigenen Thread.
 
+/// Fragt den Fenster-Thread. Kommt er 5 Sekunden nicht dran, fällt der Auftrag ganz aus, statt später allein loszulaufen.
 fn ask<T: Send + 'static>(job: impl FnOnce(&mut Browser) -> T + Send + 'static) -> Option<T> {
+    const BEGUN: u8 = 1;
+    const DROPPED: u8 = 2;
     let (tx, rx) = channel();
-    ui_thread::remote(move |b| _ = tx.send(job(b)));
-    rx.recv_timeout(Duration::from_secs(5)).ok()
+    let mine = Arc::new(AtomicU8::new(0));
+    let theirs = mine.clone();
+    let claim = |s: &AtomicU8, to| s.compare_exchange(0, to, Ordering::AcqRel, Ordering::Acquire).is_ok();
+    ui_thread::remote(move |b| if claim(&theirs, BEGUN) { _ = tx.send(job(b)) });
+    match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(answer) => Some(answer),
+        Err(_) if claim(&mine, DROPPED) => None,
+        // Läuft gerade, dann zählt die Antwort.
+        Err(_) => rx.recv().ok(),
+    }
 }
 
 /// Tabs, auf deren Seite gerade ein Thread arbeitet. Der nächste wartet, sonst räumte der eine dem anderen hinterher.
@@ -215,25 +273,28 @@ fn alone(tab: u32, job: impl FnOnce()) {
 
 fn life(tab: u32, nr: u32, why: Why) {
     // Inzwischen kann längst eine andere Suche laufen.
-    if ask(move |b| nr == b.mini.nr) != Some(true) { return ui_thread::remote(move |b| nothing(b, tab, nr)) }
+    if ask(move |b| nr == b.mini.nr) != Some(true) { return ui_thread::remote(move |b| nothing(b, tab, nr, None)) }
     let found = Video::find(tab, why == Why::Hand).and_then(|v| v.spot().map(|s| (v, s)));
     let Some((mut video, spot)) = found else {
         ui_thread::remote(move |b| {
-            nothing(b, tab, nr);
+            nothing(b, tab, nr, None);
             if why == Why::Hand { b.emit("mini.none", json!({"tab": tab})) }
         });
         return;
     };
     let go = ask(move |b| still_wanted(b, tab, nr, why, &spot).then(|| b.active == tab && !b.minimized()));
-    let Some(Some(seen)) = go else { return ui_thread::remote(move |b| nothing(b, tab, nr)) };
+    let Some(Some(seen)) = go else { return ui_thread::remote(move |b| nothing(b, tab, nr, Some(spot))) };
     // Bleibt der leere Platz im Hauptfenster zu sehen, steht dort solange ein Standbild.
     let still = if seen { video.still() } else { None };
-    if video.take().is_none() { return ui_thread::remote(move |b| nothing(b, tab, nr)) }
+    if video.take().is_none() {
+        drop(video);
+        return ui_thread::remote(move |b| nothing(b, tab, nr, None));
+    }
     let (tx, orders) = channel();
     let took = video.state().and_then(|(state, spot)| ask(move |b| still_wanted(b, tab, nr, why, &spot) && take(b, tab, nr, why, spot, state, tx, still)));
     if took != Some(true) {
         drop(video);
-        return ui_thread::remote(move |b| nothing(b, tab, nr));
+        return ui_thread::remote(move |b| nothing(b, tab, nr, Some(spot)));
     }
     accompany(&video, nr, &orders);
     // Erst die Seite herrichten, dann zieht sie zurück.
@@ -278,8 +339,15 @@ fn accompany(video: &Video, nr: u32, orders: &Receiver<Order>) {
 
 // ---- Übernehmen und zurückgeben. Alles ab hier läuft auf dem Fenster-Thread.
 
-fn nothing(b: &mut Browser, tab: u32, nr: u32) {
-    if nr == b.mini.nr && b.mini.parked == Some(tab) { b.mini.parked = None; home(b, tab) }
+/// Vergeblich gesucht. `spot`: Ein Video gab es, nur der Anlass fehlte.
+fn nothing(b: &mut Browser, tab: u32, nr: u32, spot: Option<Spot>) {
+    if nr != b.mini.nr { return }
+    b.mini.searching = None;
+    if b.mini.parked.take_if(|t| *t == tab).is_some() { home(b, tab, None) }
+    let Some(url) = b.tab(tab).map(|t| t.url.clone()) else { return };
+    let n = b.mini.miss.as_ref().filter(|m| m.tab == tab && m.url == url).map_or(0, |m| m.n) + 1;
+    let free = spot.filter(|at| !b.minimized() && covered(b, at) <= 0.6);
+    b.mini.miss = Some(Miss { tab, url, n, at: Instant::now(), loud: audible(b, tab), free });
 }
 
 fn pair(b: &mut Browser) -> Option<Pair> {
@@ -310,15 +378,19 @@ fn take(b: &mut Browser, tab: u32, nr: u32, why: Why, spot: Spot, state: Value, 
     let Some(rect) = b.mini.places.start(spot.w / spot.h, b.hwnd) else { return false };
     // Von der Seite selbst: Minimiert hat das Hauptfenster keine Größe.
     let page = (spot.inner.0 * spot.dpr / scale, spot.inner.1 * spot.dpr / scale);
+    let Some(old) = view(b, tab).map(|v| v.place_in(b.page_area().top)) else { return false };
     b.mini.parked = None;
+    b.mini.searching = None;
+    b.mini.miss = None;
     b.mini.idle = None;
-    b.mini.held = Some(Held { tab, nr, orders, by_hand: why == Why::Hand, page, scale, spot, shown: false });
+    b.mini.held = Some(Held { tab, nr, orders, by_hand: why == Why::Hand, page, scale, old, spot, shown: false });
     frame::stop();
     b.mini.motion = Motion::Still;
     pair.hide();
     pair.place(&rect);
     let (Some(v), Some(h)) = (view(b, tab), &b.mini.held) else { return false };
-    v.move_to(pair.video, false);
+    // Über eine Seite, die hier gerade noch auf dem Rückweg ist.
+    v.move_to(pair.video, true);
     v.show(true);
     // Drei Schritte, sonst sähe die Seite für ein Bild die kleine Größe und ordnete sich um: erst ihre Größe festhalten,
     // dann den Ausschnitt wählen, dann das Fenster verkleinern. Die Antworten kommen ein, zwei Bilder zu früh.
@@ -333,6 +405,8 @@ fn take(b: &mut Browser, tab: u32, nr: u32, why: Why, spot: Spot, state: Value, 
     }));
     controls(b, pair.glass);
     b.emit("mini", json!({"tab": tab, "on": true, "still": still}));
+    // Die Bedienung kann noch vom Vorgänger ausgeblendet sein.
+    send(b, "mini.hidden", Value::Null);
     look_of(b);
     tell(b, &state);
     true
@@ -392,7 +466,7 @@ fn reveal(b: &mut Browser, nr: u32) {
 pub fn give_back(b: &mut Browser) {
     let Some(h) = b.mini.held.take() else { return };
     let tab = h.tab;
-    b.mini.homing.push(tab);
+    b.mini.homing.push((tab, h.old));
     if h.orders.send(Order::End).is_err() { return finish(b, tab, h.nr) }
     // Antwortet die Seite nicht, kommt sie trotzdem zurück.
     ui_thread::after(400, move |b| finish(b, tab, 0));
@@ -401,19 +475,23 @@ pub fn give_back(b: &mut Browser) {
 /// Letzter Schritt von `life`: Die Seite ist wieder die alte und zieht um.
 fn finish(b: &mut Browser, tab: u32, nr: u32) {
     // Der Thread hat von selbst aufgehört, etwa weil die Seite gewechselt hat.
-    let quit = b.mini.held.take_if(|h| h.nr == nr && h.tab == tab).is_some();
-    let n = b.mini.homing.len();
-    b.mini.homing.retain(|t| *t != tab);
-    if quit || b.mini.homing.len() < n { home(b, tab) }
+    let quit = b.mini.held.take_if(|h| h.nr == nr && h.tab == tab).map(|h| h.old);
+    let back = b.mini.homing.iter().find(|(t, _)| *t == tab).map(|(_, old)| *old);
+    b.mini.homing.retain(|(t, _)| *t != tab);
+    if let Some(old) = quit.or(back) { home(b, tab, Some(old)) }
 }
 
-/// Zurück ins Hauptfenster, in alter Größe.
-fn home(b: &mut Browser, tab: u32) {
+/// Zurück ins Hauptfenster, in alter Größe. `old` fehlt, solange die Seite ihre noch hat.
+fn home(b: &mut Browser, tab: u32, old: Option<RECT>) {
     if let Some(v) = view(b, tab) {
         devtools(&v.web, "", "Emulation.clearDeviceMetricsOverride", &json!({}), |_| {});
         v.move_to(b.hwnd, true);
-        b.place(v);
+        let c = window::client(b.hwnd);
+        if c.right > 0 && c.bottom > 0 { b.place(v) } else if let Some(old) = old { v.bounds(old) }
         v.show(b.active == tab);
+        // Beim Umzug verliert die Seite die Tastatur. Hat sie inzwischen die Leiste, bleibt sie dort.
+        let owed = b.mini.owed.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
+        if b.active == tab && window::is_active(b.hwnd) && (owed || unsafe { GetFocus() } == b.hwnd) { v.focus() }
     }
     b.emit("mini", json!({"tab": tab, "on": false}));
     if b.mini.held.is_none() { hide(b) }
@@ -433,27 +511,35 @@ fn hide(b: &mut Browser) {
 /// Schließen: hält das Video an und bleibt für diese Seite zu.
 pub fn dismiss(b: &mut Browser) {
     let Some(h) = &b.mini.held else { return };
+    if leaving(b) { return }
     _ = h.orders.send(Order::Do("pause".into(), Value::Null));
     let tab = h.tab;
     if let Some(url) = b.tab(tab).map(|t| t.url.clone()) { b.mini.dismissed.insert(tab, url); }
-    let Some(pair) = b.mini.pair.filter(|_| !frame::calm()) else { return give_back(b) };
+    // Noch gar nicht zu sehen: Dann gibt es nichts auszublenden, und `reveal` darf ihn nicht mehr zeigen.
+    let shown = b.mini.held.as_ref().is_some_and(|h| h.shown);
+    let Some(pair) = b.mini.pair.filter(|_| shown && !frame::calm()) else { return give_back(b) };
     let from = pair.rect();
     send(b, "mini.leave", Value::Null);
     let sink = (10.0 * window::scale(pair.video)) as i32;
     glide(b, from, RECT { top: from.top + sink, bottom: from.bottom + sink, ..from }, (1.0, 0.0), 170.0, frame::leave, Some(give_back));
 }
 
+/// Schon am Zugehen?
+fn leaving(b: &Browser) -> bool { matches!(&b.mini.motion, Motion::Glide { done: Some(_), .. }) }
+
 /// Der Tab geht zu, noch bevor seine View verschwindet.
 pub fn forget(b: &mut Browser, tab: u32) {
     b.mini.dismissed.remove(&tab);
+    cancel(b, tab);
     if !holds(b, tab) { return }
-    b.mini.held.take_if(|h| h.tab == tab);
-    b.mini.parked.take_if(|t| *t == tab);
-    b.mini.homing.retain(|t| *t != tab);
-    home(b, tab);
+    let old = b.mini.held.take_if(|h| h.tab == tab).map(|h| h.old);
+    let old = old.or(b.mini.homing.iter().find(|(t, _)| *t == tab).map(|(_, old)| *old));
+    b.mini.homing.retain(|(t, _)| *t != tab);
+    home(b, tab, old);
 }
 /// Vor allem, was die ganze Seite braucht: Der Tab kommt sofort zurück.
 pub fn release(b: &mut Browser, tab: u32) {
+    cancel(b, tab);
     if b.mini.held.as_ref().is_some_and(|h| h.tab == tab) { give_back(b) }
 }
 /// Neue Adresse: Ein geschlossener Mini-Player darf hier wieder aufgehen.
@@ -467,7 +553,11 @@ pub fn reset(b: &mut Browser) {
     b.mini = fresh;
 }
 /// Der Prozess hinter den Knöpfen ist weg.
-pub fn controls_gone(b: &mut Browser) { if let Some(k) = &b.mini.controls { unsafe { _ = k.web.Reload() } } }
+pub fn controls_gone(b: &mut Browser) {
+    // Das Loslassen käme sonst nie an.
+    let_go(b);
+    if let Some(k) = &b.mini.controls { unsafe { _ = k.web.Reload() } }
+}
 
 pub fn settings_changed(b: &mut Browser) { if !wanted(b) && b.mini.held.as_ref().is_some_and(|h| !h.by_hand) { give_back(b) } }
 
@@ -504,7 +594,7 @@ fn h_tab(b: &Browser) -> u32 { b.mini.held.as_ref().map_or(0, |h| h.tab) }
 pub fn focused(b: &mut Browser, on: bool) { send(b, "mini.focus", json!(on)) }
 
 pub fn screens_changed(b: &mut Browser) {
-    let Some(h) = &b.mini.held else { return };
+    let Some(h) = b.mini.held.as_ref().filter(|_| matches!(b.mini.motion, Motion::Still)) else { return };
     if let Some(r) = b.mini.places.start(h.spot.w / h.spot.h, b.hwnd) { place(b, &r) }
 }
 
@@ -555,7 +645,7 @@ fn cursor(told: Option<POINT>) -> Option<POINT> {
 fn grab(b: &mut Browser, edge: &str) {
     let (Some(pair), Some(grip)) = (b.mini.pair, cursor(b.mini.pointer)) else { return };
     // Schon am Zugehen, dann ist es zu spät.
-    if matches!(&b.mini.motion, Motion::Glide { done: Some(_), .. }) { return }
+    if leaving(b) { return }
     let from = pair.rect();
     pair.fade(1.0);
     b.mini.motion = Motion::Hand { edge: edge.into(), grip, from };
@@ -642,5 +732,5 @@ fn back(b: &mut Browser) {
         if b.minimized() { _ = ShowWindow(b.hwnd, SW_RESTORE) }
         _ = SetForegroundWindow(b.hwnd);
     }
-    if b.active == tab { give_back(b) } else { b.select(tab) }
+    if b.active == tab { b.focus_page(); give_back(b) } else { b.select(tab) }
 }

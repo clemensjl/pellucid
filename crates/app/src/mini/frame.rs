@@ -114,6 +114,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_DPICHANGED => LRESULT(0),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 ui_thread::later(super::screens_changed);
+                // Fällt ein Bildschirm weg, verschiebt Windows die Fenster selbst noch einmal.
+                if msg == WM_DISPLAYCHANGE { ui_thread::after(800, super::screens_changed) }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
