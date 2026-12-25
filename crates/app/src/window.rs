@@ -1,6 +1,6 @@
 //! Hauptfenster ohne Standard-Titelleiste, aber mit dem normalen Windows-Verhalten
 //! (Andocken, Schatten, Größenänderung), und das Popup-Fenster für schwebende Flächen.
-use std::ffi::c_void;
+use std::{ffi::c_void, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
     Win32::{
         Foundation::*,
@@ -17,6 +17,8 @@ const MAIN: PCWSTR = w!("PellucidMain");
 const POPUP: PCWSTR = w!("PellucidPopup");
 const HOST: PCWSTR = w!("PellucidHost");
 pub const OPEN_URL: usize = 0x50454c;
+/// Das Popup hat die Tastatur. Das Hauptfenster sieht dann weiter aktiv aus, sonst verlöre es sein Glas.
+static POPUP_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn dark_mode() -> bool {
     let mut value = 1u32;
@@ -130,6 +132,17 @@ pub fn create_popup(owner: HWND) -> Result<HWND> {
     }
 }
 
+/// Menüs bekommen die Tastatur, ohne dass das Hauptfenster inaktiv aussieht.
+pub fn focus_popup(hwnd: HWND) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow;
+    POPUP_ACTIVE.store(true, Ordering::Relaxed);
+    unsafe { _ = SetActiveWindow(hwnd) };
+}
+
+pub fn is_active(hwnd: HWND) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() == hwnd }
+}
+
 pub fn scale(hwnd: HWND) -> f64 {
     unsafe { GetDpiForWindow(hwnd) as f64 / 96.0 }
 }
@@ -180,7 +193,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 result
             }
             // Ohne Desktop-Komposition würde Windows sonst die alte Titelleiste in unsere Fläche malen.
-            WM_NCACTIVATE => DefWindowProcW(hwnd, msg, wp, LPARAM(-1)),
+            WM_NCACTIVATE => {
+                let on = wp.0 != 0 || POPUP_ACTIVE.load(Ordering::Relaxed);
+                DefWindowProcW(hwnd, msg, WPARAM(on as usize), LPARAM(-1))
+            }
             // WM_NCUAHDRAWCAPTION und WM_NCUAHDRAWFRAME: undokumentiert, malen dieselbe alte Titelleiste.
             0x00AE | 0x00AF => LRESULT(0),
             WM_NCPAINT if !DwmIsCompositionEnabled().is_ok_and(|on| on.as_bool()) => LRESULT(0),
@@ -194,7 +210,9 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             WM_ACTIVATE => {
                 let active = (wp.0 & 0xffff) != 0;
-                ui_thread::later(move |b| b.window_active(active));
+                // Auch ein Klick in die Vorschläge macht das Popup kurz aktiv; das Programm ist dann weiter im Vordergrund.
+                let own = GetWindow(HWND(lp.0 as _), GW_OWNER).is_ok_and(|o| o == hwnd);
+                if active || !own { ui_thread::later(move |b| b.window_active(active)) }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
@@ -239,6 +257,24 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
         match msg {
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_NCACTIVATE => DefWindowProcW(hwnd, msg, WPARAM(1), LPARAM(-1)),
+            WM_ACTIVATE if (wp.0 & 0xffff) == 0 => {
+                // Klick daneben: Menü zu. Ging es an ein fremdes Programm, ist auch das Hauptfenster inaktiv.
+                POPUP_ACTIVE.store(false, Ordering::Relaxed);
+                let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
+                let outside = HWND(lp.0 as _) != owner;
+                if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
+                ui_thread::later(move |b| if outside { b.window_active(false) } else { b.overlay.hide() });
+                LRESULT(0)
+            }
+            WM_ACTIVATE => {
+                POPUP_ACTIVE.store(true, Ordering::Relaxed);
+                SendMessageW(GetWindow(hwnd, GW_OWNER).unwrap_or_default(), WM_NCACTIVATE, Some(WPARAM(1)), Some(LPARAM(0)));
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                ui_thread::later(|b| b.quit());
+                LRESULT(0)
+            }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }

@@ -63,7 +63,8 @@ export function provider(ctx, { onready = () => {} } = {}) {
     running = true;
     const before = ai(), name = info(id)?.name ?? id;
     try {
-      if (key) await call('ai.key', { provider: id, key });
+      // Ein alter Schlüssel darf nie an eine andere Adresse gehen.
+      if (key || (id === 'compatible' && base !== before.base_url)) await call('ai.key', { provider: id, key: key ?? '' });
       const same = before.provider === id;
       await save(ctx, 'ai', { ...before, provider: id, base_url: base ?? (id === 'compatible' ? before.base_url : ''), model: same ? before.model : '' });
       const list = await call('ai.models', { provider: id }) ?? [];

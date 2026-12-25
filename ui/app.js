@@ -1,21 +1,400 @@
+// Zustand, Start und Zusammenbau. Alles, was nicht für das erste Bild nötig ist, lädt danach.
 import { call, on } from './ipc.js';
-const $ = (s) => document.querySelector(s);
-let tabs = [], active = 0;
-function draw() {
-  $('#tabs').replaceChildren(...tabs.map((t) => {
-    const b = document.createElement('button');
-    b.textContent = (t.title || t.url).slice(0, 24); b.ariaCurrent = t.id === active;
-    b.onclick = () => call('tab.select', { id: t.id }); return b;
-  }));
-  const t = tabs.find((t) => t.id === active);
-  if (t && document.activeElement !== $('#addr')) $('#addr').value = t.url;
+import { t, setLanguage } from './i18n.js';
+import './bar/words.js';
+import { state, activeTab, internal } from './bar/state.js';
+import { icon, hostOf } from './bar/icons.js';
+import * as float from './bar/float.js';
+import * as tabs from './bar/tabs.js';
+import * as address from './bar/address.js';
+
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement, body = document.body;
+const main = $('main'), aside = $('assistant');
+const ctx = { state, call, on, t, go: (url) => call('nav.go', { text: url }), newTab: (url) => call('tab.new', { url }) };
+
+/** Module anderer Pakete dürfen fehlen. */
+const load = (path) => import(path).catch((e) => { console.warn(`${path} fehlt:`, e.message); return null; });
+const quiet = () => {};
+
+// ---- Aussehen
+
+function theme() {
+  const s = state.settings.theme;
+  root.dataset.theme = s === 'light' || s === 'dark' ? s : state.win.dark ? 'dark' : 'light';
+  tint();
 }
-on('tabs', (d) => { ({ tabs, active } = d); draw(); });
-on('tab', (t) => { tabs = tabs.map((o) => (o.id === t.id ? t : o)); draw(); });
-on('blocked', (d) => { $('#n').textContent = d.count; });
-on('focus.address', () => $('#addr').select());
-$('#addr').onkeydown = (e) => e.key === 'Enter' && call('nav.go', { text: $('#addr').value });
-$('#back').onclick = () => call('nav.back'); $('#fwd').onclick = () => call('nav.forward'); $('#re').onclick = () => call('nav.reload');
-$('#menu').onclick = () => call('overlay.show', { kind: 'menu', x: 400, y: 84, w: 300, h: 240 });
-({ tabs, active } = await call('app.boot')); draw();
-requestAnimationFrame(() => requestAnimationFrame(() => call('app.painted')));
+let tinted = '';
+/** Farbe der Seite, auf lesbare Helligkeit begrenzt. Zwei Ebenen blenden sich ab, damit nichts neu berechnet wird. */
+function tint() {
+  const color = state.settings.tint !== false && /^#[0-9a-f]{6}$/i.test(activeTab()?.color ?? '') ? activeTab().color : '';
+  const key = `${color}${root.dataset.theme}`;
+  if (key === tinted) return;
+  tinted = key;
+  const tone = root.dataset.theme === 'dark' ? 'clamp(.34, l, .62) min(c, .13)' : 'clamp(.58, l, .86) min(c, .15)';
+  const site = color ? `oklch(from ${color} ${tone} h)` : '';
+  if (site) { root.style.setProperty('--site', site); root.style.setProperty('--site-amount', 'calc(var(--tint-amount) * 100%)'); }
+  else { root.style.removeProperty('--site'); root.style.removeProperty('--site-amount'); }
+  for (const old of $('tint').children) {
+    old.classList.remove('on');
+    setTimeout(() => old.remove(), 300);
+  }
+  if (!site) return;
+  const layer = document.createElement('i');
+  layer.style.background = site;
+  $('tint').append(layer);
+  if (body.classList.contains('still')) layer.className = 'on';
+  else requestAnimationFrame(() => requestAnimationFrame(() => { layer.className = 'on'; }));
+}
+
+// ---- Aufteilung
+
+let sent = '';
+let guiding = false; // Setup steht an oder läuft
+let peek = false; // im Vollbild kurz eingeblendete Leisten
+export function layout() {
+  const { fullscreen, page_fullscreen: page, maximized } = state.win;
+  const full = fullscreen || page;
+  body.classList.toggle('full', full);
+  body.classList.toggle('peek', full && peek && !page);
+  body.classList.toggle('max', maximized);
+  $('marks').hidden = !state.settings.bookmark_bar;
+  // Das Setup braucht das ganze Fenster, auch wenn schon eine Website offen ist (erster Start über einen Link).
+  const top = guiding ? innerHeight : full && !peek ? 0 : 86 + (state.settings.bookmark_bar ? 34 : 0);
+  const right = full && !peek ? 0 : aside.hidden ? 0 : aside.offsetWidth;
+  const key = `${top}|${right}`;
+  if (key === sent) return;
+  sent = key;
+  call('layout.set', { top, right });
+}
+
+// ---- Knöpfe
+
+const tip = (el, text, key) => { el.ariaLabel = text; el.title = key ? `${text} (${key})` : text; };
+function names() {
+  const ctrl = t('key.ctrl');
+  tip($('back'), t('nav.back'), 'Alt+←');
+  tip($('forward'), t('nav.forward'), 'Alt+→');
+  tip($('downloads'), t('bar.downloads'), `${ctrl}+J`);
+  tip($('menu'), t('bar.menu'));
+  tip($('ai'), t('bar.assistant'), `${ctrl}+E`);
+}
+let shape = '';
+function nav() {
+  const tab = activeTab();
+  if (!tab) return;
+  const inner = internal(tab);
+  $('back').ariaDisabled = !tab.back;
+  $('forward').ariaDisabled = !tab.forward;
+  $('reload').ariaDisabled = inner;
+  const next = tab.loading && !inner ? 'stop' : 'reload';
+  if (next !== shape) {
+    shape = next;
+    $('reload').replaceChildren(icon(next));
+    tip($('reload'), t(`nav.${next}`), next === 'reload' ? `${t('key.ctrl')}+R` : 'Esc');
+  }
+  shield(tab);
+}
+function shield(tab) {
+  const n = internal(tab) ? 0 : tab.blocked;
+  $('count').hidden = !n;
+  $('count').textContent = n > 99 ? '99+' : n;
+  $('shield').classList.toggle('off', state.settings.shield === false);
+  tip($('shield'), n ? t('bar.shield_n', { n }) : t('bar.shield'));
+}
+
+function shieldPanel(at, align) {
+  const tab = activeTab();
+  if (address.editing() && at !== $('shield')) return;
+  float.toggle('shield', {
+    at, align, w: 304, h: 420,
+    data: { id: tab.id, url: tab.url, inner: internal(tab), host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: state.brand },
+    onPick: (d) => d.settings && ctx.newTab('pellucid:settings'),
+  });
+}
+function openDownloads() {
+  $('downloads').classList.remove('fresh');
+  float.toggle('downloads', { at: $('downloads'), align: 'end', w: 348, h: 440, onPick: (d) => d.all && ctx.newTab('pellucid:downloads') });
+}
+function openMenu(focusFirst) {
+  const inner = internal(activeTab());
+  const ctrl = t('key.ctrl');
+  const page = (name) => () => ctx.newTab(`pellucid:${name}`);
+  const acts = {
+    new: () => call('tab.new'), reopen: () => call('tab.reopen'),
+    history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), settings: page('settings'),
+    marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
+    full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), quit: () => call('app.quit'),
+  };
+  float.toggle('menu', {
+    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
+    data: { focusFirst, items: [
+      { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
+      { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      { sep: true },
+      { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
+      { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
+      { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
+      { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
+      { sep: true },
+      { row: 'zoom', off: inner, percent: zooms.get(state.active) ?? 100 },
+      { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off: inner },
+      { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off: inner },
+      { sep: true },
+      { id: 'settings', label: t('menu.settings'), icon: 'settings' },
+      { id: 'quit', label: t('menu.quit', { brand: state.brand }), icon: 'quit' },
+    ] },
+  });
+}
+let findModule = null;
+async function find() {
+  if (internal(activeTab())) return;
+  findModule ??= await import('./bar/find.js');
+  findModule.open();
+}
+function wire() {
+  for (const [id, pic] of [['back', 'back'], ['forward', 'forward'], ['shield', 'shield'], ['downloads', 'download'], ['ai', 'assistant'], ['menu', 'menu']]) $(id).prepend(icon(pic));
+  const act = (id, f) => { $(id).onclick = (e) => { if ($(id).ariaDisabled !== 'true') f(e); }; };
+  act('back', () => call('nav.back'));
+  act('forward', () => call('nav.forward'));
+  act('reload', (e) => call(shape === 'stop' ? 'nav.stop' : e.shiftKey ? 'nav.hard' : 'nav.reload'));
+  act('shield', () => shieldPanel($('shield'), 'end'));
+  act('lead', () => shieldPanel($('lead'), 'start'));
+  act('downloads', openDownloads);
+  act('menu', (e) => openMenu(e.detail === 0));
+  act('ai', () => assistant?.toggle());
+  names();
+}
+addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
+addEventListener('keydown', (e) => {
+  const zoom = { '+': 1, '-': -1, 0: 0 }[e.key];
+  if (e.ctrlKey && !e.altKey && zoom !== undefined && !internal(activeTab())) { e.preventDefault(); doZoom(zoom); }
+  else if (e.ctrlKey && e.key === 'p') { e.preventDefault(); if (!internal(activeTab())) call('page.print').catch(quiet); }
+  else if (e.key === 'Escape' && !e.defaultPrevented && state.win.fullscreen) call('win.fullscreen');
+});
+
+// ---- Zoom, Pop-ups, Berechtigungen, Downloads
+
+const zooms = new Map();
+const zoomed = (percent) => zooms.set(state.active, percent) && address.chip('zoom', { text: `${percent} %`, ttl: 1800, action: () => doZoom(0) });
+const doZoom = (delta) => call('page.zoom', { delta }).then((r) => r && zoomed(r.percent), quiet);
+on('zoom', (d) => { zooms.set(d.tab, d.percent); if (d.tab === state.active) zoomed(d.percent); });
+
+const popups = new Map();  // Tab → blockierte Adressen
+const asks = [];           // offene Berechtigungsfragen
+function notices() {
+  const tab = activeTab();
+  if (!tab) return;
+  const urls = popups.get(tab.id);
+  address.chip('popup', urls && {
+    icon: 'popup', text: t('addr.popup'),
+    action: (el) => float.toggle('popup', { at: el, align: 'end', w: 340, h: 320, data: { host: hostOf(tab.url), urls }, onPick: (d) => ctx.newTab(d.url) }),
+  });
+  address.chip('failed', tab.failed && { icon: 'warn', text: t('addr.failed'), action: () => { delete tab.failed; notices(); call('nav.reload'); } });
+  const ask = asks.find((a) => (a.tab ?? tab.id) === tab.id);
+  address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
+}
+function showAsk(ask, at, focus) {
+  const answer = (allow, remember) => {
+    asks.splice(asks.indexOf(ask), 1);
+    call('permission.answer', { request: ask.request, allow, remember }).catch(quiet);
+    notices();
+    nextAsk();
+  };
+  float.open('permission', { at, w: 340, h: 300, focus, data: { host: ask.host, what: ask.what, focus }, onPick: (d) => answer(d.allow, d.remember) });
+}
+/** Die Frage geht von selbst auf, nimmt aber nie die Tastatur: Sonst bestätigt man sie blind beim Tippen. */
+function nextAsk() {
+  const ask = asks.find((a) => (a.tab ?? state.active) === state.active);
+  if (ask && !address.editing() && !state.win.page_fullscreen) showAsk(ask, $('lead'), false);
+}
+on('permission', (d) => { asks.push({ tab: state.active, ...d }); notices(); nextAsk(); });
+on('popup.blocked', (d) => {
+  const list = popups.get(d.tab) ?? [];
+  if (/^https?:/i.test(d.url) && !list.includes(d.url)) list.push(d.url);
+  popups.set(d.tab, list.slice(-5));
+  notices();
+});
+on('page.failed', (d) => { const tab = state.tabs.find((x) => x.id === d.tab); if (tab) { tab.failed = true; notices(); } });
+
+const loads = new Map();
+on('download', (d) => {
+  const known = loads.has(d.id);
+  loads.set(d.id, d);
+  if (float.showing('downloads')) float.post({ download: d });
+  const b = $('downloads');
+  if (!known && d.state === 'running') { b.classList.remove('fresh'); void b.offsetWidth; b.classList.add('fresh'); }
+  const running = [...loads.values()].filter((x) => x.state === 'running');
+  let ring = b.querySelector('.ring');
+  if (!running.length) return ring?.remove();
+  if (!ring) {
+    b.insertAdjacentHTML('beforeend', '<svg class="ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/></svg>');
+    ring = b.lastElementChild;
+  }
+  const total = running.reduce((s, x) => s + Math.max(x.total, 0), 0), got = running.reduce((s, x) => s + x.received, 0);
+  ring.firstChild.style.strokeDashoffset = 88 * (1 - (total ? Math.min(1, got / total) : .25));
+});
+
+// ---- Interne Seiten, Assistent, Lesezeichenleiste
+
+let page = { key: '', clean: null };
+let ready = false;
+async function drawPage() {
+  if (!ready) return;
+  const tab = activeTab();
+  const key = internal(tab) && tab ? `${tab.id}|${tab.url}` : '';
+  if (key === page.key) return;
+  if (page.key.includes('pellucid:bookmarks')) { marks(); address.refreshStar(); }
+  page.clean?.();
+  page = { key, clean: null };
+  main.replaceChildren();
+  if (!key) return;
+  const mod = await load('./pages/index.js');
+  if (page.key !== key) return;
+  if (mod) page.clean = mod.show(main, tab.url, ctx);
+  else {
+    const box = document.createElement('div');
+    box.className = 'plain';
+    const h = document.createElement('h1');
+    h.textContent = tab.url === 'pellucid:start' ? state.brand : tabs.titleOf(tab);
+    box.append(h);
+    main.append(box);
+  }
+}
+let assistant = null;
+async function variant() {
+  const ai = state.settings.variant === 'ai';
+  $('ai').hidden = !ai;
+  if (!ai) { assistant?.close(); aside.hidden = true; return; }
+  if (assistant || !ready) return;
+  const mod = await load('./assistant/assistant.js');
+  if (!mod || assistant) return;
+  assistant = mod.mount(aside, ctx);
+}
+new ResizeObserver(() => { layout(); $('ai').ariaPressed = !aside.hidden && aside.offsetWidth > 0; }).observe(aside);
+let marksModule = null;
+async function marks() {
+  if (!state.settings.bookmark_bar || !ready) return;
+  marksModule ??= await import('./bar/marks.js');
+  marksModule.refresh();
+}
+addEventListener('bookmarks-change', marks);
+
+// ---- Ereignisse der App
+
+let shownTab = 0;
+function draw() {
+  tabs.draw();
+  if (shownTab !== state.active) { shownTab = state.active; findModule?.close(); address.chip('zoom'); }
+  address.draw();
+  nav();
+  tint();
+  notices();
+  drawPage();
+}
+const byId = (id) => state.tabs.find((x) => x.id === id);
+on('tabs', (d) => {
+  const old = new Map(state.tabs.map((x) => [x.id, x]));
+  state.tabs = tabs.merge(d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x)));
+  state.active = d.active;
+  for (const id of popups.keys()) if (!byId(id)) popups.delete(id);
+  draw();
+});
+on('tab', (d) => {
+  const i = state.tabs.findIndex((x) => x.id === d.id);
+  if (i < 0) return;
+  const old = state.tabs[i];
+  if (hostOf(old.url) !== hostOf(d.url)) {
+    popups.delete(d.id);
+    zooms.delete(d.id);
+    for (let n = asks.length; n--;) if (asks[n].tab === d.id) asks.splice(n, 1);
+  }
+  if (old.failed && !d.loading) d.failed = true;
+  state.tabs[i] = d;
+  tabs.drawOne(d);
+  if (d.id === state.active) { address.draw(); nav(); tint(); notices(); drawPage(); }
+});
+addEventListener('tab-change', draw);
+on('blocked', (d) => {
+  state.blocked_total = d.total;
+  const tab = byId(d.tab);
+  if (!tab) return;
+  tab.blocked = d.count;
+  if (d.tab === state.active) shield(tab);
+  if (float.showing('shield')) float.post({ blocked: tab.id === state.active ? d.count : undefined, total: d.total });
+});
+on('win', (d) => {
+  const was = state.win;
+  state.win = d;
+  still();
+  theme();
+  layout();
+  tabs.layout();
+  if ((d.fullscreen && !was.fullscreen) || (d.page_fullscreen && !was.page_fullscreen)) {
+    peek = false;
+    layout();
+    setTimeout(() => state.win.fullscreen || state.win.page_fullscreen ? float.open('hint', { at: { x: innerWidth / 2 - 130, y: 28 }, w: 260, h: 60, focus: false, data: { text: t(d.page_fullscreen ? 'full.esc' : 'full.f11') } }) : 0, 250);
+  }
+});
+on('focus', (yes) => { state.focused = yes; body.classList.toggle('blur', !yes); });
+on('settings', (d) => {
+  const before = state.settings;
+  state.settings = d;
+  if (before.language !== d.language) location.reload();
+  theme();
+  layout();
+  nav();
+  variant();
+  if (before.bookmark_bar !== d.bookmark_bar) marks();
+});
+on('theme', theme);
+on('shortcut', (name) => ({
+  find, bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
+  history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
+})[name]?.());
+addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
+addEventListener('address-left', () => { if (peek) { peek = false; layout(); } nextAsk(); });
+
+let calm = 0;
+/** Beim Ändern der Fenstergröße folgt alles sofort, ohne Übergänge. */
+function still() {
+  body.classList.add('still');
+  clearTimeout(calm);
+  calm = setTimeout(() => body.classList.remove('still'), 120);
+}
+addEventListener('resize', () => { still(); layout(); tabs.layout(); });
+
+// ---- Start
+
+const boot = await call('app.boot');
+Object.assign(state, boot);
+setLanguage(state.settings.language, state.language);
+document.title = state.brand;
+theme();
+wire();
+tabs.start();
+address.start();
+guiding = !state.settings.setup_done;
+layout();
+draw();
+variant();
+requestAnimationFrame(() => requestAnimationFrame(async () => {
+  call('app.painted');
+  body.classList.remove('still');
+  ready = true;
+  drawPage();
+  marks();
+  if (!state.settings.setup_done) {
+    const mod = await load('./setup/setup.js');
+    if (mod) {
+      $('setup').hidden = false;
+      call('app.focus', { to: 'bar' });
+      await mod.run($('setup'), ctx);
+      $('setup').hidden = true;
+      $('setup').replaceChildren();
+    }
+    guiding = false;
+    layout();
+  }
+  setTimeout(variant, 200);
+}));

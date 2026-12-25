@@ -150,7 +150,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, closed: vec![], next_id: 1, top: 84.0, right: 0.0, full_page: false,
+            tabs: vec![], active: 0, closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false,
             restore_placement: None, started, dir, page: Default::default(), undecided: vec![],
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -489,7 +489,8 @@ impl Browser {
                 let mut by_user = BOOL(0);
                 args.IsUserInitiated(&mut by_user)?;
                 if !by_user.as_bool() {
-                    ui_thread::later(move |b| b.emit("popup.blocked", json!({"tab": id})));
+                    let url = text(|p| args.Uri(p));
+                    ui_thread::later(move |b| b.emit("popup.blocked", json!({"tab": id, "url": url})));
                     return Ok(());
                 }
                 let down = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;
@@ -702,6 +703,14 @@ impl Browser {
     pub fn focus_page(&self) {
         if let Some(v) = self.tab(self.active).and_then(|t| t.view.as_ref()) { v.focus() }
     }
+    /// Tastatur in die Leiste oder in die Webseite.
+    pub fn focus(&self, bar: bool) {
+        if bar || self.tab(self.active).is_none_or(|t| t.view.is_none()) {
+            if let Some(ui) = &self.ui { ui.focus() }
+        } else {
+            self.focus_page();
+        }
+    }
     pub fn focus_address(&self) {
         if let Some(ui) = &self.ui { ui.focus() }
         self.emit("focus.address", Value::Null);
@@ -709,7 +718,7 @@ impl Browser {
 
     // ---- Tastatur
 
-    fn watch_keys(&self, view: &View) {
+    pub fn watch_keys(&self, view: &View) {
         let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
             let Some(args) = args else { return Ok(()) };
             unsafe {
@@ -731,6 +740,7 @@ impl Browser {
     }
 
     fn shortcut(&mut self, name: &'static str) {
+        self.overlay.hide();
         let i = self.index(self.active).unwrap_or(0);
         let n = self.tabs.len();
         match name {
@@ -799,6 +809,7 @@ impl Browser {
                 if self.tab(self.active).is_some_and(Tab::internal) { self.focus_address() }
                 if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
             }
+            "app.focus" => self.focus(args["to"] == "bar"),
             "app.quit" => self.quit(),
             "app.is_default" | "app.default_browser" | "tab.mute" => return page::command(self, cmd, args, reply),
             "tab.new" => {
@@ -839,8 +850,8 @@ impl Browser {
                 self.right = args["right"].as_f64().unwrap_or(self.right);
                 self.arrange();
             }
-            "overlay.ready" => self.overlay.loaded(self.hwnd),
-            "overlay.show" => self.overlay.show(self.hwnd, args.clone()),
+            "overlay.ready" => self.overlay.loaded(),
+            "overlay.show" => self.overlay.show(args.clone()),
             "overlay.place" => self.overlay.place(self.hwnd, args),
             "overlay.hide" => self.overlay.hide(),
             // Nachricht der einen vertrauenswürdigen Fläche an die andere.

@@ -20,7 +20,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "suggest.search" => {
             let text = args["text"].as_str().unwrap_or_default().trim().to_owned();
             // Adressen und Lokales gehen die Suchmaschine nichts an.
-            if b.settings["search_suggest"] != true || text.is_empty() || text.contains("://") || text.starts_with("pellucid:") || text.contains(['/', '@', '\\']) {
+            if b.settings["search_suggest"] != true || text.is_empty() || text.contains("://") || text.starts_with("pellucid:") || text.contains(['/', '@', '\\', ':']) || text.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
                 return reply.send(Ok(json!([])));
             }
             let search = b.settings["search"].as_str().unwrap_or_default().to_owned();
