@@ -1,4 +1,4 @@
-// Erster Start: höchstens vier kurze Schritte. Die Sonne im Fenster steigt mit jedem Schritt.
+// Erster Start: höchstens fünf kurze Schritte. Die Sonne im Fenster steigt mit jedem Schritt.
 import sheet from './setup.css' with { type: 'css' };
 import '../pages/texts.js';
 import '../pages/settings-texts.js';
@@ -6,16 +6,17 @@ import './texts.js';
 import { h, style, choice, busy } from '../pages/kit.js';
 import { mark } from '../pages/start.js';
 import { run as look } from '../pages/view.js';
-import { save, importer, enginePick, defaultBrowser, state as line } from '../pages/rows.js';
+import { importer } from '../pages/import.js';
+import { save, enginePick, defaultBrowser, state as line } from '../pages/rows.js';
 import { setLanguage, language } from '../i18n.js';
 style(sheet);
 
-const LIGHT = [6.7, 8.6, 11.2, 16.8];
+const LIGHT = [6.7, 8.6, 10, 11.6, 16.8];
 
 export function run(root, ctx) {
   const { t, state } = ctx;
   let variant = '', step = 0, hour = LIGHT[0], ends = [], ready = false;
-  const ways = () => ['welcome', 'variant', ...(variant === 'ai' ? ['provider'] : []), 'ready'];
+  const ways = () => ['welcome', 'variant', ...(variant === 'ai' ? ['provider'] : []), 'import', 'ready'];
   const own = { ...ctx, state, end: (f) => ends.push(f), on: (e, f) => { const off = ctx.on(e, f); if (off) ends.push(off); return off; } };
   // Das Bild läuft über mehrere Schritte und meldet sich selbst ab.
   const sky = Object.defineProperty({ ...ctx, state }, 'hour', { get: () => hour });
@@ -55,7 +56,7 @@ export function run(root, ctx) {
       setTimeout(() => { root.replaceChildren(); resolve(); }, 220);
     }
     const error = (e) => page.querySelector('.pg-setup-err')?.replaceChildren(line('bad', t('pg.error', { why: e.message })));
-    const go = (to) => { step = to; shine(LIGHT[Math.min(to, 3)]); draw(true); };
+    const go = (to) => { step = to; shine(to === ways().length - 1 ? LIGHT.at(-1) : LIGHT[to]); draw(true); };
 
     const steps = {
       welcome() {
@@ -86,12 +87,17 @@ export function run(root, ctx) {
         import('../pages/provider.js').then((m) => { body.removeAttribute('role'); body.append(m.provider(own, { onready: set })); }, error);
         return { title: t('setup.provider'), text: t('setup.provider_text'), body, next };
       },
+      import() {
+        const next = h('button.pg-btn', { onclick: () => go(step + 1) });
+        const set = (s) => { next.classList.toggle('main', s === 'done'); next.replaceChildren(t(s === 'idle' ? 'setup.skip' : 'setup.next')); };
+        return { title: t('setup.import'), text: t('setup.import_text'), body: importer(own, { open: true, onstate: set }), next };
+      },
       ready() {
         const next = h('button.pg-btn.main', { onclick: () => finish(next) }, t('setup.finish'));
         const part = (title, text, body) => h('section.pg-setup-part', {}, h('h2', {}, title), text && h('p.pg-note', {}, text), body);
         return {
           title: t('setup.ready'), text: t('setup.ready_text'), next,
-          body: h('div.pg-setup-parts', {}, part(t('setup.import'), t('setup.import_text'), importer(own)), part(t('set.search'), '', enginePick(own)),
+          body: h('div.pg-setup-parts', {}, part(t('set.search'), '', enginePick(own)),
             part(t('set.default'), t('setup.default_text'), defaultBrowser(own))),
         };
       },

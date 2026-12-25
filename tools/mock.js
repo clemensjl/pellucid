@@ -56,7 +56,23 @@
     'history.delete': () => ({ url: 'https://orf.at/', title: 'news.ORF.at', visits: 1, time: Date.now() }), 'history.restore': () => ({ id: 9 }),
     'history.top': () => [{ url: 'https://orf.at/', title: 'news.ORF.at' }, { url: 'https://de.wikipedia.org/', title: 'Wikipedia' }, { url: 'https://github.com/', title: 'GitHub' }, { url: 'https://www.derstandard.at/', title: 'derStandard.at' }],
     'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }, { id: 2, url: 'https://www.willhaben.at/', title: 'willhaben', folder: '' }, { id: 3, url: 'https://git.htl-klu.at/', title: 'GitLab', folder: 'Schule' }, { id: 4, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas', folder: 'Schule/Chemie' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
-    'import.sources': () => [{ id: 'chrome', name: 'Google Chrome' }, { id: 'comet', name: 'Comet' }], 'import.run': () => ({ bookmarks: 214, history: 5120 }),
+    'import.sources': () => (q.has('nobrowser') ? [] : [
+      { id: 'chrome', name: 'Google Chrome', icon: '', default: true, what: ['bookmarks', 'history'], profiles: [{ id: 'Default', name: 'Privat', main: true, search: 'duckduckgo' }, { id: 'Profile 1', name: 'Schule', main: false, search: null }] },
+      { id: 'firefox', name: 'Firefox', icon: '', default: false, what: ['bookmarks', 'history'], profiles: [{ id: 'a', name: 'default-release', main: true, search: null }] },
+      { id: 'tor', name: 'Tor Browser', icon: '', default: false, what: ['bookmarks'], profiles: [{ id: 'b', name: 'default', main: true, search: null }] },
+      { id: 'app:x', name: q.has('long') ? 'Donaudampfschifffahrtsgesellschaftsbrowser Professional Edition 2027' : 'Unbekannter Browser', icon: '', default: false, what: [], profiles: [] }]),
+    'import.run': (a) => new Promise((done, fail) => {
+      let share = 0;
+      s.importing = setInterval(() => {
+        share += .04;
+        emit('import.progress', { id: a.id, share: Math.min(1, share), bookmarks: 312, history: Math.round(4108 * Math.min(1, share)) });
+        if (share < 1) return;
+        clearInterval(s.importing);
+        done({ bookmarks: 312, history: 4108, new_bookmarks: 312, new_history: 4108, capped: false, search: a.what.includes('search') ? 'duckduckgo' : null, missing: a.id === 'firefox' ? [{ what: 'history', why: 'locked' }] : [] });
+      }, 120);
+      s.stopImport = () => { clearInterval(s.importing); fail(new Error('cancelled')); };
+    }),
+    'import.cancel': () => s.stopImport?.(), 'import.file': () => ({ bookmarks: 57, history: 0, new_bookmarks: 0, new_history: 0, capped: false, search: null, missing: [] }),
     'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
     'download.restore': () => handlers['download.list'](),
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
@@ -80,7 +96,7 @@
   const overlay = { listeners: [], wanted: false, send: (event, data) => overlay.listeners.forEach((f) => f({ data: { event, data } })) };
   const receive = ({ id, cmd, args }, from) => {
     window.mock.calls.push({ cmd, args });
-    setTimeout(() => { const r = handlers[cmd]?.(args) ?? null; (from ? overlay.listeners : listeners).forEach((f) => f({ data: { id, ok: r } })); }, cmd === 'suggest.search' ? 90 + Math.random() * 160 : 15);
+    setTimeout(() => { const send = (d) => (from ? overlay.listeners : listeners).forEach((f) => f({ data: { id, ...d } })); Promise.resolve(handlers[cmd]?.(args)).then((r) => send({ ok: r ?? null }), (e) => send({ err: e.message })); }, cmd === 'suggest.search' ? 90 + Math.random() * 160 : 15);
   };
   addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.background = win.dark ? '#1b1e22' : '#e4e8ec';

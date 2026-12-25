@@ -2,7 +2,8 @@
 import sheet from './settings.css' with { type: 'css' };
 import './settings-texts.js';
 import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, locale } from './kit.js';
-import { save, importer, enginePick, defaultBrowser, state as line } from './rows.js';
+import { importer } from './import.js';
+import { save, enginePick, defaultBrowser, state as line } from './rows.js';
 import { setLanguage } from '../i18n.js';
 style(sheet);
 
@@ -25,7 +26,7 @@ export function render(root, ctx) {
         row('search', enginePick(ctx), { wide: true, words: 'google duckduckgo bing brave ecosia startpage' }),
         flip('suggest', 'search_suggest'),
         row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
-        row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet lesezeichen bookmarks verlauf history import' }),
+        row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet brave opera vivaldi arc safari zephium lesezeichen bookmarks verlauf history import datei file html passwort password umziehen' }),
         row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
           await set('language', v); setLanguage(v, navigator.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
         }), { words: 'sprache language deutsch english' }),

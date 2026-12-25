@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -24,7 +24,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub use import::ImportDirs;
+pub use import::{ImportDirs, Installed, Job, Outcome, Progress, Source, Want, sources as import_sources};
 use suggest::Index;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -124,7 +124,6 @@ pub struct Store {
     state: Arc<State>,
     wake: mpsc::Sender<()>,
     data: Arc<Data>,
-    import_dirs: Mutex<ImportDirs>,
 }
 
 impl Store {
@@ -176,7 +175,6 @@ impl Store {
             state,
             wake,
             data,
-            import_dirs: Mutex::new(ImportDirs::system()),
         })
     }
 
@@ -308,12 +306,24 @@ impl Store {
         self.state.blocked.load(Ordering::SeqCst)
     }
 
-    /// Anderer Ort für die Browserprofile beim Import (Tests).
-    pub fn set_import_dirs(&self, local: PathBuf, roaming: PathBuf) {
-        *lock(&self.import_dirs) = ImportDirs { local, roaming };
+    /// Übernimmt aus einem Browser. Dauert bei großen Verläufen Sekunden, läuft auf einem Hintergrund-Thread.
+    /// Der Fehler ist eine kurze Kennung, siehe docs/ipc.md.
+    pub fn import(&self, source: &Source, profiles: &[String], want: Want, job: &mut Job) -> std::result::Result<Outcome, &'static str> {
+        import::run(source, profiles, want, job, |found, job| self.write_import(found, job))
+    }
+    /// Lesezeichen aus einer exportierten HTML-Datei.
+    pub fn import_file(&self, path: &Path, job: &mut Job) -> std::result::Result<Outcome, &'static str> {
+        import::run_file(path, job, |found, job| self.write_import(found, job))
+    }
+    /// Die Verbindung wird erst nach dem Lesen geholt, damit solange niemand auf sie wartet.
+    fn write_import(&self, found: &import::Found, job: &mut Job) -> std::result::Result<(usize, usize), &'static str> {
+        let mut db = self.db();
+        let new = import::write(&mut db, found, job)?;
+        self.reload(&db).map_err(|_| "write")?;
+        Ok(new)
     }
 
-    /// Befehle der Oberfläche, die nur Daten betreffen: `history.*`, `bookmark.*`, `import.*`, `data.*`.
+    /// Befehle der Oberfläche, die nur Daten betreffen: `history.*`, `bookmark.*`, `data.*`.
     /// Läuft auf einem Hintergrund-Thread.
     pub fn command(&self, cmd: &str, args: &Value) -> Result<Value> {
         let text = |k: &str| args[k].as_str().unwrap_or_default();
@@ -446,23 +456,6 @@ impl Store {
                 }
                 self.reload(&db)?;
                 Ok(json!({ "on": on }))
-            }
-            "import.sources" => Ok(import::sources(&lock(&self.import_dirs))),
-            "import.run" => {
-                let dirs = lock(&self.import_dirs).clone();
-                let found = import::read(&dirs, text("id"))?;
-                let mut db = self.db();
-                let counts = import::write(&mut db, &found).map_err(err)?;
-                self.reload(&db)?;
-                if let Some(e) = found.failed {
-                    // Das Gelesene bleibt; ein zweiter Lauf ergänzt den Rest ohne Dubletten.
-                    return Err(format!(
-                        "Nur teilweise importiert ({} Lesezeichen, {} Verlaufseinträge). \
-                         Schließe den Browser und versuche es noch einmal. ({e})",
-                        counts.0, counts.1
-                    ));
-                }
-                Ok(json!({ "bookmarks": counts.0, "history": counts.1 }))
             }
             _ => Err(format!("Unbekannter Befehl: {cmd}")),
         }
