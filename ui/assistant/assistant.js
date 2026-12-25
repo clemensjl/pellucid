@@ -1,4 +1,4 @@
-// KI-Spalte. Wird nur in der Variante `ai` geladen. Übergaben: docs/pakete.md
+// KI-Spalte. Wird nur in der Variante `ai` geladen. Schnittstelle: docs/ipc.md
 import { el, icon, stopIcon, favicon, isWeb, hostOf, plain, copyButton, css } from './dom.js';
 import { stream, withoutCites } from './markdown.js';
 import { showAsk, actionName } from './ask.js';

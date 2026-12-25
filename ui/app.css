@@ -18,7 +18,8 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 
 /* Farbe der Seite: eigene Ebenen, die sich nur über die Deckkraft ablösen. */
 #tint, #tint i { position: absolute; inset: 0; pointer-events: none }
-#tint { z-index: -1 }
+/* Die Fensterknöpfe zeichnet Windows ohne diese Farbe, darum läuft sie davor aus. */
+#tint { z-index: -1; mask: linear-gradient(to left, transparent 146px, #000 720px) }
 #tint i { opacity: 0; transition: opacity var(--slow) linear }
 #tint i.on { opacity: var(--tint-amount) }
 :root { --tint-amount: .15 }

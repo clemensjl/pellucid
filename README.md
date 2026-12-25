@@ -43,6 +43,8 @@ cargo build --release
 target\release\pellucid.exe
 ```
 
+Einrichten mit Eintrag im Startmenü, später genauso aktualisieren: `powershell -ExecutionPolicy Bypass -File tools\installieren.ps1`.
+
 Zum Ausprobieren ohne Spuren: `pellucid.exe --data-dir C:\pfad\testprofil`. Die Oberfläche ist HTML, CSS und JavaScript ohne Build-Schritt und liegt in `ui/`.
 
 Aufbau und Entscheidungen: [docs/entwurf.md](docs/entwurf.md). Mitbauen: [docs/arbeitsregeln.md](docs/arbeitsregeln.md).

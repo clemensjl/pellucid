@@ -184,7 +184,9 @@ fn clear_old_caption(hwnd: HWND) {
         let (dx, dy) = (at.x - frame.left, at.y - frame.top);
         let dc = GetDCEx(Some(hwnd), None, DCX_WINDOW | DCX_CACHE);
         let area = RECT { left: dx, top: dy, right: buttons.left + dx, bottom: buttons.bottom + dy + 2 };
-        FillRect(dc, &area, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+        // Unter den Knöpfen bleibt sonst die helle Unterkante der alten Leiste stehen.
+        let edge = RECT { left: area.right, top: area.bottom - 3, right: buttons.right + dx, ..area };
+        for r in [area, edge] { FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0)); }
         ReleaseDC(Some(hwnd), dc);
     }
 }
