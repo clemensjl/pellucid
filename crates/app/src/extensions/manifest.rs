@@ -121,6 +121,8 @@ fn short(text: &str, max: usize) -> String { text.split_whitespace().collect::<V
 
 /// Datei der Erweiterung aus einer Angabe im Manifest. Nie außerhalb ihres Ordners.
 fn inside(dir: &Path, name: &str) -> Option<PathBuf> {
+    // Schon das Nachsehen bei `\\server\freigabe` meldete den Nutzer dort an.
+    if name.contains(['\\', ':']) { return None }
     let path = dir.join(name.trim_start_matches('/')).canonicalize().ok()?;
     path.starts_with(dir.canonicalize().ok()?).then_some(path)
 }
@@ -239,6 +241,9 @@ mod tests {
         assert!(fs::read_to_string(dir.join("js/pellucid-worker.js")).unwrap().contains("./bg.js"));
         fs::write(dir.join("manifest.json"), r#"{"manifest_version": 2, "name": "alt"}"#).unwrap();
         assert_eq!(Entry::prepare(&dir, None, "", "de").unwrap_err(), "old");
+        fs::write(dir.join("a.png"), "x").unwrap();
+        assert!(inside(&dir, "/js/../a.png").is_some());
+        for bad in [r"\\server\x\a.png", r"C:\Windows\win.ini", "../a.png", "//../a.png", "a.png:x"] { assert!(inside(&dir, bad).is_none(), "{bad}") }
         _ = fs::remove_dir_all(&dir);
     }
 }

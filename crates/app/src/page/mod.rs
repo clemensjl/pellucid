@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, ipc::Reply, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -323,6 +323,14 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
+    let view = match view {
+        Some(v) if extensions::called_lately(b) && !b.page.downloads.running_in(tab) => {
+            v.show(false);
+            v.navigate("about:blank");
+            return extensions::let_go(b, v);
+        }
+        v => v,
+    };
     downloads::closing(b, tab, view);
 }
 

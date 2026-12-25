@@ -9,7 +9,7 @@ mod popup;
 mod store;
 
 use serde_json::{Value, json};
-use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{any::Any, fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{Interface, PCWSTR, Result};
 
@@ -37,6 +37,9 @@ pub struct Extensions {
     news: Value,
     popup: Option<popup::Popup>,
     closed: Option<(String, Instant)>,
+    /// Letzter Ruf eines Service Workers und was bis zur Ruhe danach noch leben muss, siehe `let_go`.
+    called: Option<Instant>,
+    leaving: Vec<(Instant, Box<dyn Any>)>,
 }
 
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
@@ -104,7 +107,24 @@ fn web_profile(b: &mut Browser, then: impl FnOnce(&mut Browser, Result<ICoreWebV
 /// Vor dem Neustart der Laufzeit: alles loslassen, was an der alten hängt.
 pub fn engine_gone(b: &mut Browser) {
     close_popup(b);
+    b.extensions.leaving.clear();
 }
+
+const QUIET: Duration = Duration::from_millis(1500);
+
+/// Baut eine View (oder das Popup darum) erst ab, wenn die Rufe der Service Worker verstummt sind. Sie muss schon
+/// unsichtbar sein. Edge hängt jeden Ruf an die View, die zuletzt vorn war. Verschwindet sie währenddessen, greift
+/// der Browser-Prozess auf freigegebenen Speicher zu und stürzt ab (Laufzeit 159). NordPass ruft beim Schließen
+/// seines Popups zweimal kurz hintereinander und trifft genau das.
+pub fn let_go(b: &mut Browser, what: impl Any) {
+    fn wait(b: &mut Browser) {
+        if !called_lately(b) { b.extensions.leaving.retain(|(since, _)| since.elapsed() < QUIET) }
+        if !b.extensions.leaving.is_empty() { ui_thread::after(300, wait) }
+    }
+    b.extensions.leaving.push((Instant::now(), Box::new(what)));
+    if b.extensions.leaving.len() == 1 { ui_thread::after(300, wait) }
+}
+pub fn called_lately(b: &Browser) -> bool { b.extensions.called.is_some_and(|t| t.elapsed() < QUIET) }
 
 /// Was im Profil liegt: Kennung, eingeschaltet, Objekt.
 type Installed = Vec<(String, bool, ICoreWebView2BrowserExtension)>;
@@ -278,8 +298,8 @@ fn check(b: &mut Browser, done: impl FnOnce(&mut Browser, Res<usize>) + Send + '
         for source in ["chrome", "edge"] {
             let ask: Vec<_> = list.iter().filter(|e| e.source == source).map(|e| {
                 // Was schon bereitliegt oder abgelehnt ist, nicht noch einmal holen.
-                let known = e.waiting.as_ref().map_or(&e.version, |w| &w.version);
-                (e.id.clone(), if e.declined.is_empty() { known.clone() } else { e.declined.clone() })
+                let known = e.waiting.as_ref().map(|w| &w.version).or(Some(&e.declined).filter(|v| !v.is_empty())).unwrap_or(&e.version);
+                (e.id.clone(), known.clone())
             }).collect();
             if ask.is_empty() { continue }
             match store::newer(source, &ask, &engine) {
@@ -355,6 +375,7 @@ const WORKER: &str = "https://pellucid.invalid/";
 pub fn from_worker(b: &mut Browser, url: &str) -> bool {
     let Some((token, what)) = url.strip_prefix(WORKER).and_then(|r| r.split_once('#')) else { return false };
     let id = b.extensions.list.iter().find(|e| !e.token.is_empty() && e.token == token).map(|e| e.id.clone());
+    if id.is_some() { b.extensions.called = Some(Instant::now()) }
     if let (Some(id), Ok(what)) = (id, serde_json::from_str(&unescape(what))) { told(b, &id, &what, false) }
     true
 }
@@ -379,7 +400,10 @@ fn told(b: &mut Browser, id: &str, what: &Value, popup: bool) {
         let url = if url.is_empty() { START } else { url };
         let own = owner(url).is_some_and(|o| o == id);
         if !own && url != START && !["https://", "http://", "about:blank"].iter().any(|s| url.starts_with(s)) { return }
-        b.open(url, None, background);
+        // Schlafende Tabs sieht die Erweiterung nicht und öffnete ihre Seite sonst nach jedem Start noch einmal.
+        let page = |u: &str| u.split('#').next().map(str::to_owned);
+        let asleep = b.tabs.iter().find(|t| own && t.view.is_none() && page(&t.url) == page(url)).map(|t| t.id);
+        match asleep { Some(tab) if !background => b.select(tab), _ => _ = b.open(url, None, background) }
         if !background { close_popup(b) }
     } else if let Some(url) = what["focus"]["url"].as_str().filter(|u| !u.is_empty()) {
         let title = what["focus"]["title"].as_str().unwrap_or_default();

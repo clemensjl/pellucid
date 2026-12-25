@@ -111,7 +111,9 @@ pub fn close(b: &mut Browser) {
     let Some(p) = b.extensions.popup.take() else { return };
     let had_focus = window::is_active(p.hwnd);
     b.extensions.closed = Some((p.id.clone(), Instant::now()));
-    drop(p);
+    if let Some(v) = &p.view { v.show(false) }
+    unsafe { _ = ShowWindow(p.hwnd, SW_HIDE) };
+    super::let_go(b, p);
     b.emit("ext.popup", json!({"id": null}));
     if had_focus { b.focus(false) }
 }

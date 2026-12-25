@@ -5,12 +5,12 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
-`color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`. Sie werden in `<main>` von `index.html` gezeichnet.
+`color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, win, blocked_total}` |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
@@ -51,12 +51,23 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
+| `ext.list` | | `{list, news}`. Eintrag: `{id, name, description, version, source: "chrome"/"edge"/"folder", origin, on, pinned, action, options, icon, rights, waiting}`. `action`: hat einen Knopf. `rights`: `{all, sites, can, technical}`, den Text dazu macht `ui/extensions-words.js`. `waiting`: neue Fassung, die mehr dürfen will: `{version, more}` oder `null`. `news`: `{kind: "added"/"updated"/"failed", id, name}` oder `null` |
+| `ext.seen` | | `news` ist erzählt |
+| `ext.look` | `url` einer Store-Seite | lädt und prüft, installiert nichts. Eintrag, dazu `installed` (Version oder `null`) und `restart`: Beim Hinzufügen laden alle Tabs einmal neu |
+| `ext.folder` | | fragt nach einem Ordner, dann wie `ext.look`. `null` bei Abbruch |
+| `ext.install`, `ext.forget` | `id` / | Ja oder Nein zum zuletzt Geprüften. Ob es geklappt hat, steht danach in `news` |
+| `ext.on`, `ext.pin` | `id, on` | |
+| `ext.remove`, `ext.options`, `ext.reload` | `id` | `reload` nur bei `source: "folder"` |
+| `ext.click` | `id, x, y` | Popup auf oder zu, `x, y` ist die Ecke unten rechts am Knopf |
+| `ext.check` | | Anzahl neuer Fassungen |
+| `ext.accept`, `ext.decline` | `id` | Antwort auf `waiting` |
 | `permission.answer` | `request, allow, remember` | |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 
 ## Ereignisse
 `tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark, buttons:{w,h}}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `theme`.
+`ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
 An das Overlay: `overlay.show {kind, data, …}`, `overlay.hidden`, `overlay.post`.
