@@ -212,7 +212,7 @@ impl Host {
             let t = start.elapsed().as_millis();
             if moving && t < 20_000 { continue }
             if t < if expect && !started { 1500 } else { 250 } { continue }
-            if started && failed { return Err(other("The page could not be loaded.")) }
+            if started && failed { return Err(other("No page was opened. Either it could not be loaded, or the address is a file download. Then it is in the downloads list, where the user can start it.")) }
             if t > 7_000 { return Ok(()) }
             let q = self.world(tab, "__pl.quiet()")?;
             if q["ready"] == true && (q["done"] == true || t > 4_000) && q["idle"].as_f64().unwrap_or(0.0) > 300.0 { return Ok(()) }
