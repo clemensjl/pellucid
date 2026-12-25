@@ -13,7 +13,7 @@
   const s = {
     tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
     active: 1,
-    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, ai: { provider: 'claude_code', model: '', base_url: '', commands: [] } },
+    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, ai: { provider: 'claude_code', model: '', base_url: '', commands: [] } },
   };
   if (q.has('many')) for (let i = 4; i < 34; i++) s.tabs.push(tab(i, `https://beispiel${i}.at/`, `Beispielseite Nummer ${i}`));
   if (q.has('tab')) { s.tabs[0] = tab(1, q.get('tab'), q.get('tab')); }
@@ -60,6 +60,8 @@
     'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
     'download.restore': () => handlers['download.list'](),
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
+    'update.status': () => ({ phase: 'none', current: '0.1.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
+    'update.check': () => { s.update = { phase: 'ready', version: '0.2.0', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
     'ai.providers': () => [
       { id: 'claude_code', name: 'Claude Code', needs: 'login', state: 'ready', detail: '' }, { id: 'codex', name: 'Codex', needs: 'login', state: 'signed_out', detail: '' },
       { id: 'anthropic', name: 'Anthropic', needs: 'key', state: 'no_key', detail: '' }, { id: 'openai', name: 'OpenAI', needs: 'key', state: 'no_key', detail: '' }, { id: 'openrouter', name: 'OpenRouter', needs: 'key', state: 'no_key', detail: '' },

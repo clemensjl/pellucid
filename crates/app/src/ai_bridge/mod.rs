@@ -49,6 +49,8 @@ struct Run {
 struct Attached { web: ICoreWebView2, receiver: Option<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>, loaded: Option<i64>, script: Option<String>, watch: Option<(Arc<Watch>, [i64; 2])> }
 
 pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
+/// Anfragen, auf die noch jemand wartet.
+pub fn running(b: &Browser) -> usize { b.ai.runs.len() }
 /// Bedient die KI gerade diesen Tab?
 pub fn acting(b: &Browser, tab: u32) -> bool { b.ai.runs.values().any(|r| r.acting == Some(tab)) }
 

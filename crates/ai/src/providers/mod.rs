@@ -49,6 +49,9 @@ const ALL: [(&str, &str, &str); 8] = [
 /// Länger darf kein einzelner Anbieter `list` aufhalten.
 const PROBE: Duration = Duration::from_millis(700);
 
+/// Löscht alle in Windows hinterlegten Schlüssel und Anmeldungen, beim Entfernen von Pellucid.
+pub fn forget_all() -> Result<()> { keys::forget_all() }
+
 /// Zustand aller Anbieter. Fragt parallel, stellt keine Anfrage an ein Modell.
 /// Bei Schlüssel-Anbietern heißt "ready": ein Schlüssel ist hinterlegt. Ob er gilt, prüft `check`.
 pub fn list(base_url: &str) -> Vec<Info> {

@@ -42,12 +42,34 @@ pub fn register_and_ask() -> Result<(), String> {
     Ok(())
 }
 
+fn client_key(root: &str) -> String { format!("{root}\\Clients\\StartMenuInternet\\{}", brand::ID) }
+
+/// Die exe liegt jetzt woanders: Wer Pellucid schon angemeldet hat, dessen Links gehen weiter an die richtige.
+pub fn moved(exe: &std::path::Path) {
+    let key = wide(&client_key("Software"));
+    let known = unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR::null(), RRF_RT_REG_SZ, None, None, None) } == ERROR_SUCCESS;
+    if known { _ = register("Software", &exe.to_string_lossy()) }
+}
+
+/// Nimmt alles zurück, was `register` geschrieben hat.
+pub fn unregister() {
+    forget("Software");
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+fn forget(root: &str) {
+    let id = prog_id();
+    let value = |key: String, name: &str| { let (key, name) = (wide(&key), wide(name)); unsafe { _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr())) } };
+    for key in [format!("{root}\\Classes\\{id}"), client_key(root)] { let key = wide(&key); unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr())) } }
+    for file in FILES { value(format!("{root}\\Classes\\{file}\\OpenWithProgids"), &id) }
+    value(format!("{root}\\RegisteredApplications"), brand::ID);
+}
+
 /// `root` ist `Software`, im Test ein eigener Schlüssel.
 fn register(root: &str, exe: &str) -> Result<(), String> {
     let (name, id) = (brand::NAME, prog_id());
     let (icon, command) = (format!("{exe},0"), format!("\"{exe}\" \"%1\""));
     let class = format!("{root}\\Classes\\{id}");
-    let client = format!("{root}\\Clients\\StartMenuInternet\\{}", brand::ID);
+    let client = client_key(root);
     let abilities = format!("{client}\\Capabilities");
     let mut values = vec![
         (class.clone(), "", format!("{name}-Dokument")),
@@ -106,6 +128,12 @@ mod tests {
             let command = read(&format!("{ROOT}\\Classes\\{id}\\shell\\open\\command"), "");
             assert_eq!(command, "\"C:\\Ordner mit Leerzeichen\\pellucid.exe\" \"%1\"");
         }
+        forget(ROOT);
+        let gone = |key: &str, value: &str| {
+            let (key, value) = (wide(&format!("{ROOT}\\{key}")), wide(value));
+            unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), RRF_RT_REG_SZ, None, None, None) != ERROR_SUCCESS }
+        };
+        assert!(gone("Classes\\PellucidHTML", "") && gone("Clients\\StartMenuInternet\\Pellucid", "") && gone("RegisteredApplications", "Pellucid") && gone("Classes\\.html\\OpenWithProgids", "PellucidHTML"));
         let root = wide(ROOT);
         unsafe { assert_eq!(RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())), ERROR_SUCCESS) };
         _ = is_default();

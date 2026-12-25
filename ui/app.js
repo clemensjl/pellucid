@@ -76,7 +76,7 @@ function names() {
   tip($('back'), t('nav.back'), 'Alt+←');
   tip($('forward'), t('nav.forward'), 'Alt+→');
   tip($('downloads'), t('bar.downloads'), `${ctrl}+J`);
-  tip($('menu'), t('bar.menu'));
+  tip($('menu'), update?.label() ?? t('bar.menu'));
   tip($('ai'), t('bar.assistant'), `${ctrl}+E`);
 }
 let shape = '';
@@ -124,11 +124,12 @@ function openMenu(focusFirst) {
     new: () => call('tab.new'), reopen: () => call('tab.reopen'),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
-    full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), quit: () => call('app.quit'),
+    full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   float.toggle('menu', {
     at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
     data: { focusFirst, items: [
+      ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
       { sep: true },
@@ -146,6 +147,7 @@ function openMenu(focusFirst) {
     ] },
   });
 }
+let update = null; // Hinweis auf ein Update, lädt nach dem ersten Bild
 let findModule = null;
 async function find() {
   if (internal(activeTab())) return;
@@ -406,4 +408,6 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
     layout();
   }
   setTimeout(variant, 200);
+  update = await load('./bar/update.js');
+  update?.start((news) => { $('menu').classList.toggle('news', news); names(); });
 }));

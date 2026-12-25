@@ -26,6 +26,7 @@ Startseite mit ausgeschnittenem Namen vor einem Pixel-Hintergrund, Zähler für 
 | Crate | Aufgabe |
 |---|---|
 | `crates/app` (`pellucid.exe`) | Fenster, Tabs, WebView2, Overlay, IPC |
+| `crates/app/src/update` | Updates, Einrichten und Entfernen, siehe `docs/update.md` |
 | `crates/store` | SQLite: Verlauf, Lesezeichen, Einstellungen, Sitzung, Vorschläge, Import |
 | `crates/shield` | Ad-Block auf Braves `adblock`, Listen, Kosmetik, Aktualisierung |
 | `crates/ai` | Anbieter, Gespräch, Agent, Freigaben. Kennt kein WebView2, nur den Trait `PageHost` |

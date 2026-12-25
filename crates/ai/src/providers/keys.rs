@@ -107,3 +107,40 @@ pub fn write(id: &str, key: &str) -> Result<()> {
     blob.fill(0);
     result
 }
+
+/// Löscht jeden Eintrag unter `Pellucid/`, ohne einen davon anzusehen.
+pub fn forget_all() -> Result<()> { forget("*") }
+
+fn forget(ids: &str) -> Result<()> {
+    let filter = target(ids);
+    let (mut count, mut list) = (0, ptr::null_mut());
+    // SAFETY: `filter` ist nullterminiert, `count` und `list` zeigen auf gültigen Platz.
+    if unsafe { CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut list) } == 0 {
+        // SAFETY: liest nur den letzten Fehler dieses Threads.
+        return if unsafe { GetLastError() } == ERROR_NOT_FOUND { Ok(()) } else { Err(failed("löschen")) };
+    }
+    // SAFETY: Windows hat `count` gültige Zeiger geliefert, sie leben bis CredFree.
+    unsafe {
+        let entries = std::slice::from_raw_parts(list, count as usize);
+        let done = entries.iter().filter(|e| CredDeleteW((***e).TargetName, (***e).Type, 0) != 0).count();
+        CredFree(list.cast());
+        if done == entries.len() { Ok(()) } else { Err(failed("löschen")) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Nur eigene Einträge: Der Filter `*` träfe die echten Schlüssel.
+    #[test]
+    fn forgets_what_matches() {
+        write("test-weg.1", "a").unwrap();
+        write("test-weg.2", "b").unwrap();
+        write("test-da", "c").unwrap();
+        forget("test-weg.*").unwrap();
+        assert!(read("test-weg.1").unwrap().is_none() && read("test-weg.2").unwrap().is_none());
+        assert!(read("test-da").unwrap().is_some());
+        write("test-da", "").unwrap();
+        forget("test-weg.*").unwrap();
+    }
+}

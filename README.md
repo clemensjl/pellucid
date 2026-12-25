@@ -32,7 +32,15 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 - Keine Browser-Erweiterungen, also auch keine Passwortmanager-Erweiterung.
 - Keine Synchronisierung, kein Sprachmodus, nur Windows 10 und 11.
 - Bei Werbung in YouTube-Videos gibt es keine Zusage.
-- Kein automatisches Update des Browsers. Die Filterlisten und WebView2 aktualisieren sich selbst.
+- Die Programmdatei ist nicht mit einem gekauften Zertifikat signiert, darum warnt Windows beim ersten Start (siehe unten).
+
+## Installieren
+
+1. `pellucid.exe` von der [Release-Seite](https://github.com/clemensjl/pellucid/releases/latest) laden und starten.
+2. Windows zeigt wahrscheinlich „Der Computer wurde durch Windows geschützt“, weil die Datei nicht mit einem gekauften Zertifikat signiert ist. Wenn du sie von der Release-Seite oben hast: **Weitere Informationen**, dann **Trotzdem ausführen**. Auf manchen Firmen- und Schul-PCs ist das gesperrt.
+3. Pellucid bietet an, sich einzurichten: nur für dich, ohne Administratorkennwort. Entfernen geht unter „Installierte Apps“, auf Wunsch samt Daten.
+
+**Updates** sucht Pellucid selbst und lädt sie im Hintergrund, eingesetzt werden sie erst auf deinen Klick. Abschalten geht in den Einstellungen unter „Über“. Jedes Update ist mit einem eigenen Schlüssel unterschrieben, startet die neue Version nicht, kommt die alte zurück. Wie das geht: [docs/update.md](docs/update.md).
 
 ## Bauen
 
@@ -51,7 +59,7 @@ Aufbau und Entscheidungen: [docs/entwurf.md](docs/entwurf.md). Mitbauen: [docs/a
 
 ## Daten
 
-Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der Windows-Anmeldeinformationsverwaltung. Pellucid selbst sendet nichts an uns. Netzverkehr entsteht durch deine Websites, Suchvorschläge (abschaltbar), die Filterlisten, Microsofts WebView2 und, wenn du fragst, deinen KI-Anbieter.
+Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der Windows-Anmeldeinformationsverwaltung. Pellucid selbst sendet nichts an uns. Netzverkehr entsteht durch deine Websites, Suchvorschläge (abschaltbar), die Suche nach Updates bei GitHub (abschaltbar), die Filterlisten, Microsofts WebView2 und, wenn du fragst, deinen KI-Anbieter.
 
 ## Lizenz
 
@@ -63,6 +71,8 @@ Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgeliefert
 
 Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, the Claude Code or Codex program installed on your PC, or a local model.
 
-This is version 0.1. There are no browser extensions, no sync and no automatic app updates yet, and ad blocking inside YouTube videos is not guaranteed.
+This is version 0.1. There are no browser extensions, no sync yet, and ad blocking inside YouTube videos is not guaranteed.
+
+**Install:** download `pellucid.exe` from the [release page](https://github.com/clemensjl/pellucid/releases/latest) and start it. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. If you got the file from that page, choose **More info**, then **Run anyway**. Pellucid then offers to set itself up, no administrator password needed. It looks for updates on GitHub, which you can turn off, and installs them only when you click.
 
 Build with `cargo build --release`. The interface is available in German and English; the documentation is in German. Code: MPL-2.0. Bundled filter lists: GPL-3.0 and CC BY-SA 3.0, see [NOTICE](assets/lists/NOTICE). If you distribute the built `.exe`, the GPL-3.0 applies to it as well.

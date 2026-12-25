@@ -271,6 +271,8 @@ pub fn rouse(tab: &mut Tab) { sleep::rouse(tab) }
 /// Soll ein neuer Tab im Hintergrund aufgehen?
 pub fn in_background(middle_or_ctrl: bool, shift: bool) -> bool { middle_or_ctrl && !shift }
 
+pub use default_app::{moved, unregister};
+
 /// Vor dem Beenden: Laufen noch Downloads, wird einmal gefragt. `true` heißt sofort beenden.
 pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
 

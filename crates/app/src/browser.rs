@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, view::{View, text}, wide, window};
+use crate::{ai_bridge, background, brand, ipc::Reply, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -68,6 +68,7 @@ pub struct Browser {
     pub closed: Vec<(String, usize)>,
     pub started: Instant,
     pub page: page::State,
+    pub update: update::State,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -159,10 +160,10 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 86.0, right: 0.0, full_page: false, full_for_page: false,
-            restore_placement: None, started, dir, page: Default::default(), undecided: vec![], saving: Cell::new(false),
+            restore_placement: None, started, dir, page: Default::default(), update: Default::default(), undecided: vec![], saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
-        if b.settings["restore"] == true {
+        if b.settings["restore"] == true || update::restarted() {
             for t in session["tabs"].as_array().into_iter().flatten() {
                 let id = b.add_tab(t["url"].as_str().unwrap_or(START), None);
                 let tab = b.tab_mut(id).unwrap();
@@ -740,7 +741,7 @@ impl Browser {
     }
 
     pub fn quit(&mut self) {
-        if !page::may_quit(self) { return }
+        if !page::may_quit(self) || update::before_quit(self) { return }
         self.store.save_session(&self.session());
         self.tabs.clear();
         self.ui = None;
@@ -865,6 +866,7 @@ impl Browser {
                 self.mark("Erstes Bild");
                 if self.tab(self.active).is_some_and(Tab::internal) { self.focus_content() }
                 if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
+                update::painted(self);
             }
             "app.focus" => self.focus(args["to"] == "bar"),
             "app.quit" => self.quit(),

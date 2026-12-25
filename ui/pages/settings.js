@@ -3,6 +3,7 @@ import sheet from './settings.css' with { type: 'css' };
 import './settings-texts.js';
 import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, locale } from './kit.js';
 import { save, importer, enginePick, defaultBrowser, state as line } from './rows.js';
+import { updates } from './update.js';
 import { setLanguage } from '../i18n.js';
 style(sheet);
 
@@ -48,7 +49,7 @@ export function render(root, ctx) {
         s.variant === 'ai' && more(),
       ]],
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
-        h('p', {}, h('strong', {}, state.brand), ` ${state.version}`), h('p.pg-note.pg-text', {}, t('set.about_text')))]],
+        h('p', {}, h('strong', {}, state.brand), ` ${state.version}`), h('p.pg-note.pg-text', {}, t('set.about_text'))), ...updates(ctx)]],
     ];
   }
 
