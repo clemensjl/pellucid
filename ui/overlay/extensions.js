@@ -73,6 +73,8 @@ function add(root, data, ctx) {
       el('p', { class: 'x-may', text: t('ext.may') }), el('ul', { class: 'x-rights', tabindex: '0' }, ...rightRows(e.rights)),
       e.restart && el('p', { class: 'o-note', text: t('ext.restart') }),
       el('div', { class: 'o-row o-end x-act' }, cancel(), yes));
+    // Aufgeklappt ist die Liste höher, sonst lägen die Knöpfe außerhalb.
+    root.querySelector('details')?.addEventListener('toggle', () => ctx.place({}));
   }
   look();
 }
