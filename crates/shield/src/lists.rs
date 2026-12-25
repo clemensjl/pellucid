@@ -28,6 +28,10 @@ pub static LISTS: [List; 8] = [
     list!("ublock-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", true),
 ];
 
+/// Eigene Ausnahmen, wo die Listen eine Seite kaputt machen.
+/// Googles Zustimmungsseite nimmt keine Auswahl an, solange dieser Aufruf scheitert. Ohne sie kommt man in der EU weder in den Web Store noch zu YouTube.
+pub static OWN: &str = "@@||play.google.com/log?$xmlhttprequest,domain=consent.google.com|consent.youtube.com\n";
+
 static SCRIPTLETS: &[u8] = include_bytes!("../../../assets/lists/scriptlets.json.gz");
 /// Erste Zahl: Zeitpunkt des Startbestands in Millisekunden.
 static STAND: &str = include_str!("../../../assets/lists/stand.txt");

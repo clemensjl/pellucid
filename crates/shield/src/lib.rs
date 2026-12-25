@@ -363,7 +363,7 @@ impl Shield {
     fn engine_path(&self, state: &State) -> PathBuf {
         let mut hash = DefaultHasher::new();
         // Die erste Zahl hochzählen, wenn sich ändert, wie Listen übersetzt werden.
-        (1u32, lists::seed_time(), &state.lists).hash(&mut hash);
+        (2u32, lists::seed_time(), &state.lists).hash(&mut hash);
         self.dir.join(format!("engine-{:016x}.dat", hash.finish()))
     }
 
@@ -385,6 +385,7 @@ impl Shield {
             let permissions = PermissionMask::from_bits(list.trusted as u8);
             set.add_filter_list(lists::conditions(&text), ParseOptions { permissions, ..Default::default() });
         }
+        set.add_filter_list(lists::OWN.into(), ParseOptions::default());
         let marker = self.dir.join("compiling");
         if !state.lists.is_empty() { _ = fs::write(&marker, []) }
         let engine = Engine::new_with_filter_set(set);

@@ -13,6 +13,7 @@
 
 **Besser**
 - Der Assistent hält Anfragen an, die etwas ändern können und die du nicht bestätigt hast, und zeigt dir Ziel und Inhalt. In Postfach, Bank, Kasse und Kontoeinstellungen liest er nur, außer dein Auftrag nennt sie.
+- Googles Seite zur Zustimmung lässt sich wieder abschicken. Der Schild hatte sie blockiert.
 - Eigene Fensterknöpfe. Beim Tabwechsel bleibt der alte Tab stehen, bis der neue gezeichnet ist.
 
 **Geändert**

@@ -31,6 +31,9 @@ fn real_lists() {
     assert!(!shield.block(ad, "https://www.derstandard.at/", Kind::Document), "Hauptdokumente nie");
     assert!(!shield.block("https://upload.wikimedia.org/a.png", "https://de.wikipedia.org/", Kind::Image));
     assert!(matches!(shield.check("https://www.google-analytics.com/analytics.js", "https://example.com/", Kind::Script), Verdict::Replace { .. }));
+    let log = "https://play.google.com/log?format=json&hasfast=true&authuser=0";
+    assert!(shield.block(log, "https://www.google.com/", Kind::Xhr));
+    assert!(!shield.block(log, "https://consent.google.com/c/o", Kind::Xhr), "sonst lässt sich die Zustimmung nicht abwählen");
     let yt = shield.document_script("https://www.youtube.com/", false).unwrap().1;
     assert!(yt.contains("function safeSelf"), "Scriptlets fehlen");
 
