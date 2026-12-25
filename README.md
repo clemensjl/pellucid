@@ -55,7 +55,7 @@ Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der W
 
 ## Lizenz
 
-Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgelieferten Filterlisten und Scriptlets haben eigene Lizenzen (GPL-3.0 und CC BY-SA 3.0), siehe [assets/lists/NOTICE](assets/lists/NOTICE). Wer die fertige `.exe` weitergibt, muss deshalb auch die GPL-3.0 beachten.
+Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgelieferten Filterlisten und Scriptlets haben eigene Lizenzen (GPL-3.0 und CC BY-SA 3.0), siehe [assets/lists/NOTICE](assets/lists/NOTICE). Die fertige `pellucid.exe` enthält beides und steht deshalb unter der [GPL-3.0](assets/lists/LICENSE-GPL-3.0.txt). Alle Lizenztexte zeigt Pellucid unter Einstellungen, Über, Lizenzen.
 
 ---
 
@@ -65,4 +65,4 @@ Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It b
 
 This is version 0.1. There are no browser extensions, no sync and no automatic app updates yet, and ad blocking inside YouTube videos is not guaranteed.
 
-Build with `cargo build --release`. The interface is available in German and English; the documentation is in German. Code: MPL-2.0. Bundled filter lists: GPL-3.0 and CC BY-SA 3.0, see [NOTICE](assets/lists/NOTICE). If you distribute the built `.exe`, the GPL-3.0 applies to it as well.
+Build with `cargo build --release`. The interface is available in German and English; the documentation is in German. Code: MPL-2.0. Bundled filter lists: GPL-3.0 and CC BY-SA 3.0, see [NOTICE](assets/lists/NOTICE). The built `pellucid.exe` contains both and is therefore distributed under the GPL-3.0.

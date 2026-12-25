@@ -48,7 +48,8 @@ export function render(root, ctx) {
         s.variant === 'ai' && more(),
       ]],
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
-        h('p', {}, h('strong', {}, state.brand), ` ${state.version}`), h('p.pg-note.pg-text', {}, t('set.about_text')))]],
+        h('p', {}, h('strong', {}, state.brand), ` ${state.version}`), h('p.pg-note.pg-text', {}, t('set.about_text')),
+        h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title'))))]],
     ];
   }
 

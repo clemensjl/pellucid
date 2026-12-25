@@ -6,7 +6,8 @@ Zephium (MPL-2.0). Erneuern: node tools/filterlisten.mjs. Die Urheber stehen in 
 
 EasyList, EasyPrivacy, EasyList Germany
   Urheber: The EasyList authors (https://easylist.to/)
-  Gewählte Lizenz: CC BY-SA 3.0 Unported, siehe LICENSE-CC-BY-SA-3.0.txt
+  Lizenz: wahlweise GPL-3.0 oder CC BY-SA 3.0 Unported (LICENSE-GPL-3.0.txt, LICENSE-CC-BY-SA-3.0.txt).
+  In der fertigen pellucid.exe gilt die GPL-3.0.
   Bedingungen: https://easylist.to/pages/licence.html
 
 uBlock filters, Badware risks, Privacy, Unbreak, Quick fixes

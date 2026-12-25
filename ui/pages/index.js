@@ -8,6 +8,7 @@ const pages = {
   history: () => import('./history.js'),
   bookmarks: () => import('./bookmarks.js'),
   downloads: () => import('./downloads.js'),
+  licenses: () => import('./licenses.js'),
 };
 
 /** Zeichnet `url` in `main` und gibt eine Aufräumfunktion zurück. */

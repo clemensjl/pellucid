@@ -1,12 +1,12 @@
 # Pellucid: Entwurf
 
-Stand 25.12.2026. Freigegeben nach Clemens' Vorgaben vom selben Tag.
+Stand 25.12.2026.
 
 ## Wozu
-Ein schlanker Open-Source-Browser für Windows als Alternative zu Comet. Er startet schnell, ist ohne Erklärung bedienbar und hat wahlweise gar keine KI oder eine, deren Anbieter man selbst wählt.
+Ein schlanker Open-Source-Browser für Windows. Er startet schnell, ist ohne Erklärung bedienbar und hat wahlweise gar keine KI oder eine, deren Anbieter man selbst wählt.
 
-## Das darf nicht passieren (Erfahrung mit Zephium)
-- langsamer Start; Messlatte ist Comet auf demselben PC
+## Das darf nicht passieren
+- langsamer Start; Messlatte sind die großen Browser auf demselben PC
 - Adressleiste oder Tabs links, Tabs doppelt
 - Adressleiste ohne Vorschläge
 - Fensterknöpfe, die erst beim Hochfahren der Maus erscheinen
@@ -14,10 +14,10 @@ Ein schlanker Open-Source-Browser für Windows als Alternative zu Comet. Er star
 - eigener Arbeitsmodus, unübersichtliche Einstellungen
 
 ## Das soll bleiben
-Startseite mit ausgeschnittenem Namen vor einem Pixel-Hintergrund, Zähler für blockierte Werbung und Tracker, Suchmaschine poppt beim Klick in die Leiste auf. Alles in eigener Gestaltung, ohne Zephium-Grafiken.
+Startseite mit ausgeschnittenem Namen vor einem Pixel-Hintergrund, Zähler für blockierte Werbung und Tracker, Suchmaschine poppt beim Klick in die Leiste auf. Alles in eigener Gestaltung.
 
 ## Verworfene Wege
-- **Zephium umbauen:** viele Funktionen sofort, aber über 260.000 Zeilen und genau das, was gestört hat.
+- **Einen bestehenden Browser wie Zephium umbauen:** viele Funktionen sofort, aber über 260.000 Zeilen, die niemand mehr überblickt. Einzelne Teile stammen von dort und sind im Code genannt.
 - **Tauri oder wry:** weniger eigener Fenstercode, aber mehr Startzeit und kein direkter Zugriff auf alle WebView2-Funktionen.
 - **CEF oder Chromium-Fork:** volle Kontrolle beim Blocken, dafür über 100 MB und eigene Sicherheitsupdates.
 - **Gewählt:** eigenes Win32-Fenster und WebView2 direkt über `webview2-com`. Die Engine hält Windows aktuell.
@@ -64,4 +64,4 @@ Farbloses Glas, das einen Hauch der Farbe der offenen Website annimmt. Hell und 
 YouTube-Werbung wird blockiert, soweit die Listen es hergeben, ohne Garantie. Kein Sync, kein Sprachmodus, keine mobile Version in 0.1.
 
 ## Lizenz
-MPL-2.0. Filterlisten behalten ihre Lizenz (EasyList CC BY-SA 3.0, uBlock GPL-3.0) und liegen als unveränderte Daten bei.
+Der eigene Code steht unter MPL-2.0. Filterlisten behalten ihre Lizenz (EasyList CC BY-SA 3.0, uBlock GPL-3.0) und liegen als unveränderte Daten bei. Die fertige `pellucid.exe` enthält beides und wird deshalb unter GPL-3.0 weitergegeben; die MPL-2.0 erlaubt das ausdrücklich (Abschnitt 3.3), der Quelltext liegt offen.
