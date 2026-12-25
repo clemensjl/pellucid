@@ -331,8 +331,11 @@ dependencies = [
 name = "pellucid-ai"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "serde",
  "serde_json",
+ "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
