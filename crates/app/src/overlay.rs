@@ -4,11 +4,11 @@ use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::{
     Foundation::{HWND, POINT},
-    Graphics::Gdi::ClientToScreen,
+    Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
     UI::WindowsAndMessaging::*,
 };
 
-use crate::{view::View, window};
+use crate::{ui_thread, view::View, window};
 
 #[derive(Default)]
 pub struct Overlay {
@@ -17,6 +17,12 @@ pub struct Overlay {
     /// Wunsch, der kam, bevor die View bereit war.
     waiting: Option<Value>,
     ready: bool,
+    /// Zwischen `show` und `hide`. Eine Lage, die danach noch eintrifft, öffnet nichts mehr.
+    wanted: bool,
+    /// Laufende Nummer der Oberfläche, geht mit `overlay.closed` zurück.
+    nr: Value,
+    focus: bool,
+    back_to_bar: bool,
     pub open: bool,
 }
 
@@ -31,6 +37,7 @@ impl Overlay {
             if let Ok(view) = view {
                 _ = view.make_ui(&env2, "overlay.html", true);
                 view.show(true);
+                b.watch_keys(&view);
                 b.overlay.view = Some(view);
             }
         });
@@ -41,22 +48,27 @@ impl Overlay {
     }
 
     /// Das Overlay hat sein Skript geladen.
-    pub fn loaded(&mut self, main: HWND) {
+    pub fn loaded(&mut self) {
         self.ready = true;
-        if let Some(args) = self.waiting.take() { self.show(main, args) }
+        if let Some(args) = self.waiting.take() { self.show(args) }
     }
 
-    /// `{kind, x, y, w, h, data}`, Maße in CSS-Pixeln der Oberfläche.
-    pub fn show(&mut self, main: HWND, args: Value) {
+    /// `{kind, nr, x, y, w, h, focus, back, data}`, Maße in CSS-Pixeln der Oberfläche.
+    /// Sichtbar wird das Fenster erst mit `place`, wenn der Inhalt steht.
+    pub fn show(&mut self, args: Value) {
         if !self.ready {
             self.waiting = Some(args);
             return;
         }
+        self.wanted = true;
+        self.nr = args["nr"].clone();
+        self.focus = args["focus"] == true;
+        self.back_to_bar = args["back"] == "bar";
         self.send(&json!({"event": "overlay.show", "data": args}).to_string());
-        self.place(main, &args);
     }
 
     pub fn place(&mut self, main: HWND, args: &Value) {
+        if !self.wanted || (!args["nr"].is_null() && args["nr"] != self.nr) { return }
         let (Some(hwnd), Some(view)) = (self.hwnd, &self.view) else { return };
         let s = window::scale(main);
         let px = |k: &str| (args[k].as_f64().unwrap_or(0.0) * s).round() as i32;
@@ -64,17 +76,35 @@ impl Overlay {
         let (w, h) = (px("w").max(1), px("h").max(1));
         unsafe {
             _ = ClientToScreen(main, &mut at);
+            // Nie über den Rand des Bildschirms hinaus.
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+                let r = info.rcWork;
+                at = POINT { x: at.x.min(r.right - w).max(r.left), y: at.y.min(r.bottom - h).max(r.top) };
+            }
             _ = SetWindowPos(hwnd, None, at.x, at.y, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
         }
         view.bounds(window::client(hwnd));
+        if self.focus && !self.open {
+            window::focus_popup(hwnd);
+            view.focus();
+        }
         self.open = true;
     }
 
     pub fn hide(&mut self) {
         self.waiting = None;
-        if !std::mem::take(&mut self.open) { return }
-        if let Some(hwnd) = self.hwnd { unsafe { _ = ShowWindow(hwnd, SW_HIDE) }; }
+        if !std::mem::take(&mut self.wanted) { return }
+        let Some(hwnd) = self.hwnd else { return };
+        let had_focus = window::is_active(hwnd);
+        if std::mem::take(&mut self.open) { unsafe { _ = ShowWindow(hwnd, SW_HIDE) }; }
         self.send(r#"{"event":"overlay.hidden"}"#);
+        let (nr, to_bar) = (self.nr.take(), self.back_to_bar);
+        ui_thread::later(move |b| {
+            b.emit("overlay.closed", json!({"nr": nr}));
+            // Die Tastatur kehrt dorthin zurück, wo sie vor dem Öffnen war.
+            if had_focus { b.focus(to_bar) }
+        });
     }
 
     pub fn theme(&self, dark: bool) {

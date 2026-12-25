@@ -36,9 +36,13 @@
 
   --out: cubic-bezier(.2, .8, .2, 1);
   --fast: 120ms; --mid: 200ms; --slow: 280ms;
+  /* Federn: --settle setzt sich, --pop federt sichtbar nach. */
+  --settle: linear(0, .035, .121, .233, .355, .474, .583, .68, .762, .83, .883, .925, .956, .979, .995, 1.005, 1.011, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1);
+  --pop: linear(0, .05, .174, .336, .508, .67, .811, .923, 1.007, 1.062, 1.094, 1.106, 1.104, 1.093, 1.077, 1.059, 1.041, 1.025, 1.012, 1.002, .995, .991, .989, .989, .99, .991, .993, .995, 1);
 
   --tabs-h: 40px;
   --bar-h: 46px;
+  --marks-h: 34px;
 }
 [data-theme="light"] { color-scheme: light }
 [data-theme="dark"] { color-scheme: dark }
