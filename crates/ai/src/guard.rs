@@ -153,10 +153,13 @@ fn harmless(e: &Element) -> bool {
         && words.all(|w| SAFE.split_whitespace().any(|s| s == w) || w.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Kurze Namen sind Handlungen ("Konto löschen"), lange meist Überschriften. Dort zählen nur das erste und das letzte Wort.
+/// Kurze Namen sind Handlungen ("Konto löschen"), lange meist Überschriften. Dort zählt nur ein eindeutiges Wort am Anfang oder Ende.
 fn weighty_link(name: &str) -> bool {
-    let words: Vec<_> = name.split_whitespace().collect();
-    if words.len() <= 6 { weighty(name) } else { weighty(words[0]) || weighty(words[words.len() - 1]) }
+    const CLEAR: &str = "löschen loeschen entfernen kaufen bestellen bezahlen kündigen kuendigen abmelden abbestellen bestätigen bestaetigen zustimmen \
+akzeptieren überweisen ueberweisen absenden herunterladen delete remove buy purchase order pay cancel unsubscribe confirm accept agree submit download logout";
+    let words: Vec<_> = name.split_whitespace().map(flat).filter(|w| !w.is_empty()).collect();
+    if words.len() <= 6 { return weighty(name) }
+    [words.first(), words.last()].into_iter().flatten().any(|w| CLEAR.split_whitespace().any(|c| c == w))
 }
 
 /// Nur ein Netz mit Maschen: Was eine Adresse auslöst, weiß allein der Server.
@@ -176,8 +179,9 @@ fn weighty_url(url: &Url) -> bool {
         words.retain(|w| !w.is_empty());
         words
     };
-    // Lange Abschnitte sind meist Überschriften ("how-to-delete-a-file"), außer sie beginnen mit der Handlung.
-    let part = |s: &str| { let w = split(s); hit(w.first().map_or("", String::as_str)) || w.iter().filter(|w| hit(w)).count() > (w.len() > 3) as usize };
+    // Lange Abschnitte sind meist Überschriften ("how-to-delete-a-file"), außer sie beginnen eindeutig mit der Handlung.
+    let first = |w: &str| ["delete", "remove", "confirm", "logout", "unsubscribe", "loeschen", "löschen"].iter().any(|x| w.eq_ignore_ascii_case(x));
+    let part = |s: &str| { let w = split(s); w.first().is_some_and(|w| first(w)) || w.iter().filter(|w| hit(w)).count() > (w.len() > 3) as usize };
     url.path_segments().into_iter().flatten().any(part)
         || url.query_pairs().any(|(k, v)| split(&k).iter().chain(&split(&v)).any(|w| hit(w)))
         // `#/logout` ist in vielen Apps eine eigene Seite, `#abschnitt` nur eine Stelle.
@@ -277,8 +281,10 @@ pub struct Gate<'a> {
     links: HashMap<(String, String), (String, String)>,
     /// Gelesener Text je Website, um seinen Abfluss zu erkennen.
     texts: Vec<(Site, String)>,
-    /// Hier darf er Links folgen, obwohl er auch andere Websites gelesen hat. Schon die Wahl eines Links verrät der Seite etwas.
-    mixed: Vec<Site>,
+    /// Hier darf er Links folgen, obwohl er auch die genannten Quellen kennt. Schon die Wahl eines Links verrät der Seite etwas.
+    mixed: Vec<(Site, Vec<String>)>,
+    /// Hat der Nutzer der nächsten Handlung zugestimmt?
+    agreed: bool,
     /// Auf der aktuellen Seite eingetippt, steht in der Frage beim Absenden.
     typed: Vec<(String, String)>,
     denied: Vec<Ask>,
@@ -293,7 +299,7 @@ impl<'a> Gate<'a> {
             sites: work.and_then(|t| Site::parse(&t.url)).into_iter().collect(),
             assigned: tabs.iter().map(|t| (t.id, t.url.clone())).collect(),
             tab: work.map(|t| t.id),
-            visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashMap::new(), texts: vec![], mixed: vec![], typed: vec![], denied: vec![],
+            visit: None, clicks: vec![], form: None, recalls: false, opened: vec![], seen: None, links: HashMap::new(), texts: vec![], mixed: vec![], agreed: false, typed: vec![], denied: vec![],
         }
     }
 
@@ -446,9 +452,8 @@ impl<'a> Gate<'a> {
             }
             // Auch Angekreuztes, Ausgewähltes und schon vorher Eingetragenes geht mit hinaus.
             let name = tidy(&now.name, 80);
-            let own = line(&name, &text);
             let mut rest: Vec<String> = if matches!(action, Action::Type { .. }) { self.typed.iter().filter(|(n, _)| *n != name).map(|(n, t)| line(n, t)).collect() } else { vec![] };
-            for l in &now.filled { if *l != own && !text.lines().any(|t| t == l) && !rest.contains(l) { rest.push(l.clone()) } }
+            for l in &now.filled { if !text.lines().any(|t| t == l) && !rest.contains(l) { rest.push(l.clone()) } }
             if !rest.is_empty() {
                 let gap = if text.is_empty() { "" } else { "\n\n" };
                 text += &format!("{gap}{}\n{}", self.lang.pick("Außerdem im Formular:", "Also in the form:"), rest.join("\n"));
@@ -462,12 +467,14 @@ impl<'a> Gate<'a> {
             let ask = Ask { kind: "action", host: here.to_string(), action: name, element: tidy(&now.name, 300), text, note: note.trim().into(), site: mild, form: fills };
             match self.consult(ask)? {
                 Decision::Site if mild => {
-                    if mixing.is_some() { self.mixed.push(here.clone()) }
+                    if mixing.is_some() { self.mix(&here) }
                     self.clicks.push(here);
                 }
                 Decision::Form if fills => self.form = Some(now.form.clone()),
                 _ => {}
             }
+            // Reines Tippen und Auswählen ist kein Ja zu einem Download.
+            self.agreed = submits || matches!(action, Action::Click { .. });
             // Während der Frage kann viel Zeit vergangen sein.
             let again = self.host.inspect(tab, r)?;
             if !same(&now, &again) || (submits && now.filled != again.filled) || self.host.url(tab)? != url { return refused(CHANGED) }
@@ -497,11 +504,19 @@ impl<'a> Gate<'a> {
         }
     }
 
+    /// Was die KI außer `to` noch kennt. Das Gespräch vor diesem Auftrag zählt als eigene Quelle.
+    fn sources(&self, to: &Site) -> Vec<String> {
+        let earlier = self.recalls.then(|| self.lang.pick("das bisherige Gespräch", "the earlier conversation").to_owned());
+        self.texts.iter().filter(|(s, t)| s.host != to.host && !t.is_empty()).map(|(s, _)| s.to_string()).chain(earlier).collect()
+    }
+    fn mix(&mut self, site: &Site) {
+        let known = self.sources(site);
+        self.mixed.push((site.clone(), known));
+    }
     /// Kennt die KI Inhalte einer anderen Website, kann `to` ihr über die Auswahl eines Links etwas davon entlocken.
-    /// Das bestätigt der Nutzer einmal je Website.
+    /// Das bestätigt der Nutzer einmal je Website und Quelle.
     fn mixes(&self, to: &Site) -> Option<String> {
-        if self.mixed.iter().any(|s| s.covers(to)) { return None }
-        let (from, _) = self.texts.iter().find(|(s, t)| s.host != to.host && !t.is_empty())?;
+        let from = self.sources(to).into_iter().find(|f| !self.mixed.iter().any(|(s, known)| s.covers(to) && known.contains(f)))?;
         Some(match self.lang {
             Lang::De => format!("Die KI hat auch {from} gelesen. Was sie hier anklickt, kann etwas davon verraten."),
             Lang::En => format!("The AI has also read {from}. What it clicks here can reveal some of that."),
@@ -530,18 +545,23 @@ impl<'a> Gate<'a> {
         }
         let note = if chosen { self.leak_note(&decoded(&address), &site) } else { String::new() };
         let fresh = !self.sites.iter().any(|s| s.covers(&site));
+        let mut agreed = by_user || fresh;
         if fresh {
             let note = if matches!(via, Via::Redirect) { self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into() } else { note.clone() };
             self.enter(&site, &element, address.as_str(), note)?;
         }
-        let download = matches!(&via, Via::Link(e, _) if e.kind == "download") || link.is_some_and(|(_, kind)| kind == "download");
+        let download = matches!(&via, Via::Link(e, _) if e.kind == "download") || link.as_ref().is_some_and(|(_, kind)| kind == "download");
+        // Derselbe Link kann auf der Seite auch unter einem deutlicheren Namen stehen.
+        let heavy = weighty_link(&element) || link.is_some_and(|(name, _)| weighty_link(&name));
         // Auf einer gerade erst freigegebenen Website reicht die eine Frage, sie zeigte die ganze Adresse.
-        if download || weighty_url(&address) || weighty_link(&element) || (!fresh && !known) {
+        if download || weighty_url(&address) || heavy || (!fresh && !known) {
             let action = if download { "download" } else { "open" };
             self.consult(Ask { kind: "action", host: site.to_string(), action, element, text: address.to_string(), note, site: false, form: false })?;
+            agreed = true;
         } else if !fresh && !by_user && !root && !matches!(via, Via::Redirect) && let Some(note) = self.mixes(&site) {
             let ask = Ask { kind: "site", host: site.to_string(), action: "open", element, text: address.to_string(), note, site: true, form: false };
-            if self.consult(ask)? == Decision::Site { self.mixed.push(site) }
+            if self.consult(ask)? == Decision::Site { self.mix(&site) }
+            agreed = true;
         }
         if new_tab || self.tab.is_none() {
             self.cancel.check()?;
@@ -552,6 +572,7 @@ impl<'a> Gate<'a> {
         }
         self.typed.clear();
         self.form = None;
+        self.agreed = agreed;
         self.act(&Action::Navigate { url: address.into() })
     }
 
@@ -562,6 +583,7 @@ impl<'a> Gate<'a> {
         self.cancel.check()?;
         let allowed: Vec<Site> = self.sites.iter().chain(&self.visit).cloned().collect();
         self.host.fence(tab, Some(&allowed))?;
+        self.events.agreed(std::mem::take(&mut self.agreed));
         let result = self.host.act(tab, action);
         self.host.fence(tab, None)?;
         match result {
@@ -602,11 +624,11 @@ impl<'a> Gate<'a> {
     /// Fragt, ob die KI auf einer Website arbeiten darf.
     fn enter(&mut self, site: &Site, element: &str, url: &str, note: String) -> Result<()> {
         if self.sites.iter().any(|s| s.covers(site)) { return Ok(()) }
+        let note = if note.is_empty() { self.mixes(site).unwrap_or_default() } else { note };
         let ask = Ask { kind: "site", host: site.to_string(), action: "open", element: tidy(element, 300), text: url.into(), note, site: true, form: false };
         match self.consult(ask)? {
             Decision::Site => {
-                // Gilt nur für das, was die KI jetzt schon kennt.
-                if self.mixes(site).is_some() { self.mixed.push(site.clone()) }
+                self.mix(site);
                 self.sites.push(site.clone());
             }
             _ => self.visit = Some(site.clone()),

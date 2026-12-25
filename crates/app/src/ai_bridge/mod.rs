@@ -5,7 +5,8 @@ mod host;
 use pellucid_ai::{Cancel, Error, Events, Lang, Message, Part, Provider, Request, Role, agent, chat::{self, Budget, Chat, Turn}, guard::{Ask, Decision}, providers};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}, mpsc::{RecvTimeoutError, Sender, channel}},
     time::{Duration, Instant},
 };
@@ -38,8 +39,10 @@ type Question = Arc<Mutex<Option<(String, Sender<Decision>)>>>;
 /// Eine laufende Anfrage. Sobald sie hier fehlt, kommt von ihrem Thread nichts mehr an.
 struct Run {
     id: u32, cancel: Cancel, question: Question, acting: Option<u32>,
-    /// Letztes Ja zu einer Aktion, siehe `uninvited`.
-    agreed: Option<Instant>,
+    /// Der laufenden Handlung hat der Nutzer zugestimmt, siehe `guard_downloads`.
+    agreed: bool,
+    /// Tabs, die der bediente Tab seither geöffnet hat.
+    children: Vec<u32>,
 }
 
 /// Was an einer Webseiten-View hängt und beim Wechsel zu Lite wieder weg muss.
@@ -49,10 +52,21 @@ pub fn enabled(b: &Browser) -> bool { b.settings["variant"] == "ai" }
 /// Bedient die KI gerade diesen Tab?
 pub fn acting(b: &Browser, tab: u32) -> bool { b.ai.runs.values().any(|r| r.acting == Some(tab)) }
 
-/// Startet in diesem Tab ein Download, dem der Nutzer nicht zugestimmt hat? Eine Zustimmung reicht für einen.
-pub fn uninvited(b: &mut Browser, tab: u32) -> bool {
-    let Some(run) = b.ai.runs.values_mut().find(|r| r.acting == Some(tab)) else { return false };
-    run.agreed.take().is_none_or(|t| t.elapsed() > Duration::from_secs(30))
+thread_local! {
+    /// Tabs, in denen gerade nichts heruntergeladen werden darf. Liegt außerhalb des Browsers,
+    /// weil WebView2 die Antwort noch im Ereignis braucht.
+    static UNINVITED: RefCell<HashSet<u32>> = RefCell::default();
+}
+/// Bedient die KI diesen Tab, ohne dass der Nutzer der Handlung zugestimmt hat?
+pub fn uninvited(tab: u32) -> bool { UNINVITED.with_borrow(|t| t.contains(&tab)) }
+fn guard_downloads(b: &Browser) {
+    let tabs = b.ai.runs.values().filter(|r| !r.agreed && r.acting.is_some()).flat_map(|r| r.acting.into_iter().chain(r.children.iter().copied())).collect();
+    UNINVITED.set(tabs);
+}
+/// Eine Seite hat einen Tab geöffnet.
+pub fn opened(b: &mut Browser, from: u32, tab: u32) {
+    for run in b.ai.runs.values_mut() { if run.acting == Some(from) || (run.acting.is_some() && run.children.contains(&from)) { run.children.push(tab) } }
+    guard_downloads(b);
 }
 
 fn lang(b: &Browser) -> Lang {
@@ -218,18 +232,22 @@ impl Events for Sink {
             }
         };
         *self.question.lock().unwrap() = None;
-        if ask.kind == "action" && decision != Decision::Deny {
-            self.on_ui(|b, chat| if let Some(run) = b.ai.runs.get_mut(chat) { run.agreed = Some(Instant::now()) });
-        }
         decision
     }
     fn acting(&self, tab: Option<u32>) { self.on_ui(move |b, chat| set_acting(b, chat, tab)) }
+    fn agreed(&self, yes: bool) {
+        self.on_ui(move |b, chat| {
+            if let Some(run) = b.ai.runs.get_mut(chat) { run.agreed = yes }
+            guard_downloads(b);
+        });
+    }
 }
 
 fn set_acting(b: &mut Browser, chat: &str, tab: Option<u32>) {
     let Some(run) = b.ai.runs.get_mut(chat) else { return };
     let before = std::mem::replace(&mut run.acting, tab);
     if before == tab { return }
+    guard_downloads(b);
     for (id, on) in [(before, false), (tab, true)] {
         let Some(id) = id else { continue };
         b.emit("ai.acting", json!({"tab": id, "on": on}));
@@ -286,7 +304,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
 
     b.ai.next += 1;
     let (run, cancel, question) = (b.ai.next, Cancel::default(), Question::default());
-    b.ai.runs.insert(chat.clone(), Run { id: run, cancel: cancel.clone(), question: Arc::clone(&question), acting: None, agreed: None });
+    b.ai.runs.insert(chat.clone(), Run { id: run, cancel: cancel.clone(), question: Arc::clone(&question), acting: None, agreed: false, children: vec![] });
     let memory = b.ai.chats.entry(chat.clone()).or_default().clone();
     let lang = lang(b);
     background(move || {

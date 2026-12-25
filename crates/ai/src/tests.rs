@@ -32,6 +32,8 @@ struct Browser {
     while_asking: Option<Hook>,
     said: Mutex<String>,
     steps: Mutex<Vec<String>>,
+    /// Zu jeder Handlung: durfte sie einen Download auslösen?
+    agreed: Mutex<Vec<bool>>,
 }
 
 impl Browser {
@@ -104,6 +106,7 @@ impl Events for Browser {
         self.answers.lock().unwrap().pop().unwrap_or(Decision::Deny)
     }
     fn acting(&self, _: Option<u32>) {}
+    fn agreed(&self, yes: bool) { self.agreed.lock().unwrap().push(yes) }
 }
 
 /// Baut das Tor für Tab 1 und sieht die Seite einmal an.
@@ -482,7 +485,7 @@ fn chat_reads_only_the_chosen_tabs() {
 #[test]
 fn a_silent_model_shows_that_it_thinks() {
     let b = trap();
-    let script = Script::new(json!([[{"wait": 200}, "Hallo"], ["Sofort"]]));
+    let script = Script::new(json!([[{"wait": 1000}, "Hallo"], ["Sofort"]]));
     let mut chat = Chat::default();
     task(&b, &mut chat, "Hallo?", &script, &Cancel::default()).unwrap();
     task(&b, &mut chat, "Und?", &script, &Cancel::default()).unwrap();
@@ -548,7 +551,7 @@ fn addresses_that_act_are_recognised_in_disguise() {
         let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "Neue Bilder", &format!("{SHOP}{path}"))]).answer(&[Deny]);
         with(&b, "", |g| assert_eq!(kind(g.perform(&click(1))), "denied", "{path}"));
     }
-    for path in ["bilder/neu", "how-to-delete-a-file", "wiki/Glas#Geschichte", "artikel?seite=2", "2026/12/25/verlosung"] {
+    for path in ["bilder/neu", "how-to-delete-a-file", "wiki/Glas#Geschichte", "artikel?seite=2", "2026/12/25/verlosung", "install-python-on-windows-11", "kuendigung-mietvertrag-muster-vorlage"] {
         let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "Neue Bilder", &format!("{SHOP}{path}"))]);
         with(&b, "", |g| assert_eq!(kind(g.perform(&click(1))), "ok", "{path}"));
     }
@@ -582,4 +585,51 @@ fn choosing_links_cannot_leak_another_tab_unasked() {
         g.snapshot().unwrap();
         assert_eq!(kind(g.perform(&click(3))), "denied");
     });
+}
+
+#[test]
+fn headlines_do_not_ask_but_long_actions_do() {
+    let long = |name: &str| Browser::new(SHOP).page(SHOP, "", vec![link(1, name, "https://shop.example/a/1")]).answer(&[Deny]);
+    for name in ["Länder einigen sich auf neue Regeln für den Handel", "Tausende feiern in Wien bei Schnee und Regen", "Kupferpreis steigt laut neuen Zahlen auf den höchsten Stand", "Warum der Winter in den Alpen sich verändert"] {
+        with(&long(name), "", |g| assert_eq!(kind(g.perform(&click(1))), "ok", "{name}"));
+    }
+    for name in ["Ja, ich möchte mein Konto jetzt endgültig löschen", "Kündigen: Dein Vertrag endet dann mit diesem Monat"] {
+        with(&long(name), "", |g| assert_eq!(kind(g.perform(&click(1))), "denied", "{name}"));
+    }
+}
+
+#[test]
+fn a_new_source_needs_a_new_yes() {
+    let (mail, other) = ("https://mail.example/", "https://b.example/");
+    let links = || vec![link(1, "40", "https://b.example/t/40"), link(2, "27", "https://b.example/t/27")];
+    let b = Browser::new(SHOP).page(SHOP, "Laden", vec![link(1, "B", other)]).page(other, "B", links()).page("https://b.example/t/40", "B", links()).page(mail, "Ihr Code: 402719", vec![]).answer(&[ForSite, Deny]);
+    b.tabs.lock().unwrap().push((2, mail.into()));
+    with(&b, "", |g| {
+        assert_eq!(kind(g.perform(&click(1))), "ok");
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&click(1))), "ok");
+        g.read(Some(2)).unwrap();
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&click(2))), "denied");
+    });
+    let asked = b.asked();
+    assert!(asked.len() == 2 && asked[0].note.contains("shop.example") && asked[1].note.contains("mail.example"));
+    // Das Gespräch vor dem Auftrag ist auch eine Quelle.
+    let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "40", "https://shop.example/t/40")]).answer(&[Deny]);
+    with(&b, "", |g| { g.recalls = true; assert_eq!(kind(g.perform(&click(1))), "denied") });
+}
+
+#[test]
+fn only_agreed_actions_may_download() {
+    let page = || vec![link(1, "Bericht", "https://shop.example/r"), input(2, "Name", "text"), el(3, "button", "Exportieren")];
+    let run = |user: &str, a: Action| {
+        let b = Browser::new(SHOP).page(SHOP, "", page()).answer(&[Once]);
+        with(&b, user, |g| assert_eq!(kind(g.perform(&a)), "ok"));
+        b.agreed.into_inner().unwrap()
+    };
+    assert_eq!(run("", click(1)), [false]);
+    assert_eq!(run("", typing(2, "x", false)), [false]);
+    assert_eq!(run("", typing(2, "x", true)), [true]);
+    assert_eq!(run("", click(3)), [true]);
+    assert_eq!(run("Lade https://shop.example/r", go("https://shop.example/r")), [true]);
 }

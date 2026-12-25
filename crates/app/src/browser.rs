@@ -531,6 +531,7 @@ impl Browser {
             return;
         }
         let id = self.add_tab(&url, Some(opener));
+        ai_bridge::opened(self, opener, id);
         if let Some(t) = self.tab_mut(id) { t.loading = true }
         self.emit_tabs();
         // Ob Mittelklick oder Strg im Spiel war, weiß die Seite am besten. Sie kann aber stillstehen, bis das

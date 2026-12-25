@@ -158,6 +158,8 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
             let op = args.DownloadOperation()?;
             let path = PathBuf::from(text(|p| args.ResultFilePath(p)));
             args.SetHandled(!risky(&path))?;
+            // Steht dann abgebrochen in der Liste, dort kann der Nutzer ihn selbst starten.
+            if crate::ai_bridge::uninvited(tab) { args.SetCancel(true)? }
             // Ein Tab, der nur für diesen Download aufging, hat nie eine Seite gezeigt.
             let empty = web.is_some_and(|w| matches!(text(|p| w.Source(p)).as_str(), "" | "about:blank"));
             ui_thread::later(move |b| started(b, tab, op, path, empty));
@@ -167,8 +169,6 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
 }
 
 fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool) {
-    // Steht dann abgebrochen in der Liste, dort kann der Nutzer ihn selbst starten.
-    let uninvited = crate::ai_bridge::uninvited(b, tab);
     let list = &mut b.page.downloads;
     list.next += 1;
     let id = list.next;
@@ -176,7 +176,6 @@ fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: 
     // Eingebettete Dateien tragen ihren ganzen Inhalt in der Adresse.
     if url.starts_with("data:") { url = "data:".into() }
     if let Err(e) = follow(id, &op) { eprintln!("Download: {e}") }
-    if uninvited { unsafe { _ = op.Cancel() } }
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     list.list.insert(0, Download { id, path, url, received: 0, total: 0, state: "running", unknown: false, time, live: Some((op, tab)) });
     list.list.truncate(KEEP.max(list.list.iter().rposition(Download::active).map_or(0, |i| i + 1)));

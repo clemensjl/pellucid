@@ -114,16 +114,16 @@ if (window.top === window && !__pl.look) (() => {
   }
 
   // Formulare bekommen eine Nummer, die nur in diesem Dokument gilt. Die Freigabe zum Ausfüllen hängt daran.
-  const forms = new WeakMap(), here = crypto.randomUUID();
+  const forms = new WeakMap(), here = crypto.getRandomValues(new Uint32Array(4)).join('.'); // randomUUID fehlt auf http-Seiten
   let count = 0;
   const formId = (f) => { if (!f) return ''; if (!forms.has(f)) forms.set(f, `${here}-${++count}`); return forms.get(f); };
 
   // Was im Formular steht, eine Zeile je Feld. Geheime und versteckte Felder fehlen.
-  function filled(form) {
+  function filled(form, except) {
     if (!form) return [];
     const out = [];
     for (const e of getter(HTMLFormElement.prototype, 'elements')(form)) {
-      if (!(isInput(e) || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement) || e.disabled || (isInput(e) && /^(hidden|submit|button|reset|image)$/.test(type(e)))) continue;
+      if (!(isInput(e) || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement) || e === except || e.disabled || (isInput(e) && /^(hidden|submit|button|reset|image)$/.test(type(e)))) continue;
       const name = nameOf(e).replace(/[\s:*]+$/, '');
       if (pl.secret(e, name)) continue;
       if (isInput(e) && /^(checkbox|radio)$/.test(type(e))) {
@@ -256,7 +256,7 @@ if (window.top === window && !__pl.look) (() => {
     approved = { r, e, print: print(d) };
     const real = e instanceof HTMLLabelElement ? control(e) : e;
     const by = climb(real, (n) => submitter(n) && owner(n));
-    return { r, ...d, filled: by || d.role === 'input' ? filled(owner(by ?? real)) : [] };
+    return { r, ...d, filled: by || d.role === 'input' ? filled(owner(by ?? real), d.role === 'input' ? real : null) : [] };
   };
   const still = (r) => approved && approved.r === r && approved.e.isConnected && print(describe(approved.e)) === approved.print;
 
@@ -312,10 +312,14 @@ if (window.top === window && !__pl.look) (() => {
   pl.enter = (r) => {
     if (!still(r) || !fresh() || armed.bad || pl.active() !== armed.e) return { err: 'focus' };
     const e = armed.e, form = owner(e);
-    if (form) {
+    const press = (t) => e.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }));
+    // Viele Seiten behandeln die Taste selbst und halten das Absenden an.
+    const go = press('keydown') && press('keypress');
+    if (go && form && e.isConnected && owner(e) === form && !(e instanceof HTMLTextAreaElement)) {
       const button = [...getter(HTMLFormElement.prototype, 'elements')(form)].find(submitter);
       if (button) HTMLElement.prototype.click.call(button); else HTMLFormElement.prototype.requestSubmit.call(form);
-    } else for (const t of ['keydown', 'keypress', 'keyup']) e.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }));
+    }
+    press('keyup');
     return { ok: true };
   };
   pl.choose = (r, wanted) => {

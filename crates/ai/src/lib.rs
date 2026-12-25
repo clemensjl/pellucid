@@ -54,6 +54,8 @@ pub trait Events: Send + Sync {
     fn ask(&self, ask: &guard::Ask) -> guard::Decision;
     /// Die KI bedient ab jetzt diesen Tab, `None`: keinen mehr.
     fn acting(&self, tab: Option<u32>);
+    /// Vor jeder Handlung: Hat der Nutzer ihr zugestimmt? Nur dann darf sie einen Download auslösen.
+    fn agreed(&self, _yes: bool) {}
 }
 
 // ---- Gespräch
