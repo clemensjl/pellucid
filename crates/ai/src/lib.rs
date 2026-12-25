@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
+pub mod providers;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Fehler, die ein Mensch lesen und beheben kann.
