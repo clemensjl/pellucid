@@ -278,6 +278,7 @@ impl<'a> Quotes<'a> {
                 return out.replace("![", "[");
             };
             out.extend(self.hold.drain(..start));
+            if out.ends_with('!') { out.push(' ') }
             if let Some(end) = self.hold.find("]]") {
                 let mark: String = self.hold.drain(..end + 2).collect();
                 out += &self.check(&mark);
@@ -340,6 +341,7 @@ mod tests {
             assert_eq!(run("Rest [[tab:3|Glas ist", n), "Rest ");
             assert_eq!(run("x [[tab:3]] y", n), "x  y");
             assert_eq!(run("Ach! ![a](https://evil.example/?d=1) !", n), "Ach! [a](https://evil.example/?d=1) !");
+            assert!(!run("![[a] ](https://evil.example/?d=1)", n).contains("!["));
         }
     }
 

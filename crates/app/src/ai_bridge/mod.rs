@@ -208,6 +208,8 @@ fn set_acting(b: &mut Browser, chat: &str, tab: Option<u32>) {
     for (id, on) in [(before, false), (tab, true)] {
         let Some(id) = id else { continue };
         b.emit("ai.acting", json!({"tab": id, "on": on}));
+        // Nach Stopp gehört der Tab sofort wieder ganz dem Nutzer.
+        if !on && let Some((w, _)) = b.ai.views.get(&id).and_then(|a| a.watch.as_ref()) { w.fence(None) }
         operable(b, id, on);
     }
 }

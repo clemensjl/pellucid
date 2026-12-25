@@ -107,7 +107,9 @@ const STEMS: &str = "kauf bestell bezahl zahlung buchen buchung reservier schick
 verwerf zurücksetz zuruecksetz kündig kuendig stornier abmeld anmeld einlogg auslogg registrier erstell veröffentlich veroeffentlich posten teilen \
 kommentier bewert abonn folgen gefällt gefaellt akzept zustimm einwillig bestätig bestaetig freigeb freigabe erlaub überweis ueberweis spend \
 unterschr unterzeichn hochlad herunterlad install speicher übernehm uebernehm änder aender einlad beitret blockier melden antwort warenkorb einkauf \
-kasse aktivier verbind verknüpf übertrag bieten ersteiger zeichnen \
+kasse aktivier verbind verknüpf übertrag bieten ersteiger zeichnen zahlen auszahl einzahl abheben paypal stimme einverstanden annehm abgeben \
+vertrag beenden verlänger verlaenger beantrag mitglied leeren vernicht \
+clearall empty closeaccount block terminat merge deploy execut \
 purchas checkout payment paynow placeorder order addto cart basket subscri donat transfer withdraw deposit submit send publish delet remov eras \
 discard cancel confirm approv authoriz authoris accept agree consent allow grant signin signup signout login logout logon logoff register \
 createaccount upload download follow invite share reply comment upgrade enable disable connect unlink unlock revoke reset renew apply report install save \
@@ -134,14 +136,21 @@ fn weighty(name: &str) -> bool {
         || (name.chars().any(|c| c.is_ascii_digit()) && ["eur", "usd", "chf", "gbp"].iter().any(|c| squeezed.contains(c)))
 }
 
-/// Nur solche Klicks darf eine Freigabe "für diese Website" abdecken.
+/// Wörter, aus denen ein Knopf besteht, der nur etwas zeigt oder umblättert.
+const SAFE: &str = "mehr weniger weitere alle alles anzeigen zeigen einblenden ausblenden ausklappen aufklappen einklappen zuklappen öffnen schließen zurück vorherige \
+vorheriges nächste nächstes seite seiten details info infos informationen übersicht beschreibung daten technische menü navigation filter filtern sortieren \
+sortierung suche ansicht liste raster karte vergrößern verkleinern bild bilder foto fotos galerie farben größen ergebnisse treffer produkte artikel beiträge \
+kommentare bewertungen fragen einträge optionen inhalt inhaltsverzeichnis lesen weiterlesen von bis zu zur zum der die das den und im in am nach oben unten \
+show hide more less all view see expand collapse toggle close back previous prev page pages detail information overview description specs specifications menu \
+search sort list grid map zoom image images photo photos gallery colors colours sizes results products articles posts comments reviews questions entries \
+options contents content read the of to and up down top bottom";
+
+/// Nur solche Klicks darf eine Freigabe "für diese Website" abdecken. Eine Positivliste: Was sie nicht kennt, fragt jedes Mal.
 fn harmless(e: &Element) -> bool {
-    let name = tidy(&e.name, 300);
-    !e.submits && !e.sensitive && matches!(e.role.as_str(), "button" | "tab" | "checkbox") && e.kind != "file"
-        && name.chars().any(char::is_alphanumeric) && name.chars().count() <= 60
-        // Andere Schriften können die Wortlisten nicht beurteilen, dazu zählen auch nachgebaute lateinische Buchstaben.
-        && name.chars().all(|c| !c.is_alphabetic() || c <= '\u{24f}')
-        && !weighty(&name)
+    let name = tidy(&e.name, 300).to_lowercase();
+    let mut words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).peekable();
+    !e.submits && !e.sensitive && matches!(e.role.as_str(), "button" | "tab") && words.peek().is_some() && !weighty(&name)
+        && words.all(|w| SAFE.split_whitespace().any(|s| s == w) || w.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn weighty_url(url: &Url) -> bool {
@@ -316,7 +325,7 @@ impl<'a> Gate<'a> {
         }
         if let Some(site) = Site::parse(&page.url) {
             for e in &page.elements {
-                if let Ok(url) = Url::parse(&e.href) { self.links.insert((site.to_string(), bare(url))); }
+                if let Ok(url) = Url::parse(&e.href) { self.links.insert((site.to_string(), url.into())); }
             }
             let text = flat(&page.text);
             if !self.texts.iter().any(|(s, t)| *s == site && t.contains(&text)) { self.texts.push((site, text)) }
@@ -373,7 +382,12 @@ impl<'a> Gate<'a> {
             }
             Action::Select { option, .. } => {
                 if now.role != "select" { return refused("This element has no options to select.") }
-                let option = typeable(option);
+                // Vor der Frage auflösen, damit dort steht, was wirklich gewählt wird.
+                let (all, wanted) = (&now.options, option.trim().to_lowercase());
+                let mut near = all.iter().filter(|o| o.to_lowercase().contains(&wanted));
+                let Some(option) = all.iter().find(|o| o.to_lowercase() == wanted).or_else(|| near.next().filter(|_| near.next().is_none() && !wanted.is_empty())).cloned() else {
+                    return refused("There is no such option. Use the exact text of one of the options.");
+                };
                 (Action::Select { r, option: option.clone() }, "select", option, false)
             }
             _ => (action.clone(), "click", String::new(), now.submits),
@@ -402,8 +416,12 @@ impl<'a> Gate<'a> {
             let again = self.host.inspect(tab, r)?;
             if !same(&now, &again) || self.host.url(tab)? != url { return refused(CHANGED) }
         }
+        // Auch wenn die Eingabe scheitert, kann ein Teil im Feld stehen.
+        if let Action::Type { text, .. } = &clean { self.typed.push((tidy(&now.name, 80), text.clone())) }
         self.act(&clean)?;
-        if self.host.url(tab)? != url { self.typed.clear() } else if let Action::Type { text, .. } = clean { self.typed.push((tidy(&now.name, 80), text)) }
+        // Suchseiten ändern oft nur den Teil hinter `?`, das Formular bleibt dabei stehen.
+        let path = |u: &str| u.split(['?', '#']).next().unwrap_or_default().to_owned();
+        if path(&self.host.url(tab)?) != path(&url) { self.typed.clear() }
         Ok(())
     }
 
@@ -414,7 +432,8 @@ impl<'a> Gate<'a> {
         let (element, known) = match &via {
             // Innerhalb der Website: Der Link stand dort wirklich.
             Via::Model => (String::new(), by_user || address.path() == "/" && address.query().is_none() && address.fragment().is_none()
-                || self.links.contains(&(site.to_string(), bare(address.clone())))),
+                // Genau so, samt `#…`: Die Seite liest auch das, was dahinter steht.
+                || self.links.contains(&(site.to_string(), address.to_string()))),
             Via::Link(e, from) => (tidy(&e.name, 200), from.covers(&site)),
             Via::Redirect => (String::new(), true),
         };
@@ -530,11 +549,6 @@ impl<'a> Gate<'a> {
         });
         from.map_or(String::new(), |(s, _)| format!("{} {s}.", self.lang.pick("Enthält Text von", "Contains text from")))
     }
-}
-
-fn bare(mut url: Url) -> String {
-    url.set_fragment(None);
-    url.into()
 }
 
 fn decoded(url: &Url) -> String {

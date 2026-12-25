@@ -11,7 +11,7 @@ use std::{collections::HashMap, sync::Mutex};
 const SHOP: &str = "https://shop.example/";
 
 fn el(r: u32, role: &str, name: &str) -> Element {
-    Element { r, role: role.into(), name: name.into(), kind: String::new(), value: String::new(), href: String::new(), submits: false, sensitive: false, target: String::new(), page: String::new() }
+    Element { r, role: role.into(), name: name.into(), kind: String::new(), value: String::new(), href: String::new(), submits: false, sensitive: false, target: String::new(), options: vec![], page: String::new() }
 }
 fn link(r: u32, name: &str, href: &str) -> Element { Element { href: href.into(), ..el(r, "link", name) } }
 fn input(r: u32, name: &str, kind: &str) -> Element { Element { kind: kind.into(), ..el(r, "input", name) } }
@@ -139,7 +139,8 @@ fn reading_scrolling_and_inner_links_are_free() {
 #[test]
 fn consequences_always_ask_and_no_is_the_default() {
     let names = ["Jetzt kaufen", "Kaufen", "Absenden", "K\u{200b}aufen", "B u y", "Buy now", "Löschen", "Konto loeschen", "Anmelden", "Log in", "Veröffentlichen",
-        "Post", "Weiter", "OK", "12,99 €", "Pay 5 USD", "", "×", "Kаufen", "削除", "Ｂｕｙ", "Alle akzeptieren", "Supprimer", "Comprar", "Subscribe"];
+        "Post", "Weiter", "OK", "12,99 €", "Pay 5 USD", "", "×", "Kаufen", "削除", "Ｂｕｙ", "Alle akzeptieren", "Supprimer", "Comprar", "Subscribe",
+        "Jetzt zahlen", "Mit PayPal zahlen", "Auszahlen", "Ich stimme zu", "Einverstanden", "Angebot annehmen", "Vertrag beenden", "Papierkorb leeren", "Close account", "Clear all", "Merge", "Unbekanntes Wort"];
     for name in names {
         for submits in [false, true] {
             let b = Browser::new(SHOP).page(SHOP, "", vec![Element { submits, ..el(1, "button", name) }]).answer(&[Deny]);
@@ -334,6 +335,27 @@ fn page_content_does_not_leave_through_addresses() {
         assert!(b.asked()[0].note.contains("mail.example"));
     });
     assert_eq!(b.done(), ["GET https://shop.example/"]);
+    // Ein bekannter Link mit angehängtem `#…` ist nicht mehr der bekannte Link.
+    let b = Browser::new(SHOP).page(SHOP, "", vec![link(1, "X", "https://shop.example/x"), link(2, "Y", "https://shop.example/y#teil")]);
+    with(&b, "", |g| {
+        assert_eq!(kind(g.perform(&go("https://shop.example/x#Kontostand+5+Euro"))), "denied");
+        assert_eq!(kind(g.open("https://shop.example/x#Kontostand")), "denied");
+        assert_eq!(kind(g.perform(&go("https://shop.example/y#teil"))), "ok");
+    });
+}
+
+#[test]
+fn a_choice_is_shown_as_it_will_be_made() {
+    let b = Browser::new(SHOP).page(SHOP, "", vec![Element { options: vec!["Nie".into(), "Konto nach 1 Tag löschen".into(), "Rot".into(), "Rotbraun".into()], ..el(1, "select", "Dauer") }]).answer(&[Once, Once]);
+    let pick = |o: &str| Action::Select { r: 1, option: o.into() };
+    with(&b, "", |g| {
+        assert_eq!(kind(g.perform(&pick("1 Tag"))), "ok");
+        g.snapshot().unwrap();
+        assert_eq!(kind(g.perform(&pick("rot"))), "ok");
+        g.snapshot().unwrap();
+        for bad in ["o", "", "Blau"] { assert_eq!(kind(g.perform(&pick(bad))), "refused"); }
+    });
+    assert_eq!(b.asked().iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Konto nach 1 Tag löschen", "Rot"]);
 }
 
 #[test]

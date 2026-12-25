@@ -63,9 +63,10 @@ if (window.top === window && !__pl.look) (() => {
     const body = doc('body');
     if (!body) return { url: location.href, title: '', text: '', elements: [], more_below: false };
     const frame = /^(NAV|FOOTER|ASIDE|HEADER)$/;
-    const whole = collect(body, undefined, (e) => !(frame.test(tag(e)) || /^(navigation|banner|contentinfo|complementary)$/.test(attr(e, 'role'))));
+    const outer = (e) => frame.test(tag(e)) || /^(navigation|banner|contentinfo|complementary)$/.test(attr(e, 'role'));
+    const whole = collect(body, undefined, (e) => !outer(e));
     let best = '';
-    for (const e of method(Document.prototype, 'querySelectorAll')(document, 'main, [role=main], article')) { const t = collect(e); if (t.length > best.length) best = t; }
+    for (const e of method(Document.prototype, 'querySelectorAll')(document, 'main, [role=main], article')) { const t = collect(e, undefined, (n) => tag(n) === 'HEADER' || !outer(n)); if (t.length > best.length) best = t; }
     const text = best.length > 400 && best.length > whole.length * 0.4 ? best : whole.length > 100 ? whole : collect(body);
     return { url: location.href, title: doc('title'), text: text.slice(0, 400000), elements: [], more_below: false };
   };
@@ -112,6 +113,7 @@ if (window.top === window && !__pl.look) (() => {
     return own.trim() ? resolve(own) : location.href;
   }
 
+  const choice = (o) => squash(o.text).slice(0, 120);
   function describe(e) {
     // Eine Beschriftung wirkt auf ihr Feld, ein Teil eines Knopfes auf den Knopf.
     const label = climb(e, (n) => n instanceof HTMLLabelElement);
@@ -132,10 +134,11 @@ if (window.top === window && !__pl.look) (() => {
     let value = '';
     if (sensitive) value = '';
     else if (what === 'checkbox') value = real.checked || attr(real, 'aria-checked') === 'true' ? 'on' : 'off';
-    else if (real instanceof HTMLSelectElement) value = `${real.selectedOptions[0]?.text ?? ''}; options: ${[...real.options].map((o) => squash(o.text)).join(', ')}`.slice(0, 400);
+    else if (real instanceof HTMLSelectElement) value = `${real.selectedOptions[0]?.text ?? ''}; options: ${[...real.options].slice(0, 60).map(choice).join(', ')}`.slice(0, 400);
     else if (what === 'input') value = editable ? squash(real.textContent).slice(0, 300) : String(real.value ?? '').slice(0, 300);
     return {
       role: what, name, value, href, submits: !!by, sensitive, page: location.href,
+      options: real instanceof HTMLSelectElement && !sensitive ? [...real.options].slice(0, 500).map(choice) : [],
       kind: what === 'link' && has(a, 'download') ? 'download' : isInput(real) ? type(real) : real instanceof HTMLTextAreaElement ? 'textarea' : editable ? 'editable' : '',
       target: by ? target(owner(by), by) : what === 'input' ? target(owner(real)) : '',
     };
@@ -228,9 +231,12 @@ if (window.top === window && !__pl.look) (() => {
   };
   const still = (r) => approved && approved.r === r && approved.e.isConnected && print(describe(approved.e)) === approved.print;
 
+  // Nur ein paar Sekunden scharf: Bleibt das Entschärfen aus, gehört die Seite von selbst wieder dem Nutzer.
+  const fresh = () => !!armed && performance.now() - armed.since < 5000;
+
   // Hält Eingaben auf, die nicht beim freigegebenen Element ankommen. Vom Skript der Seite erzeugte Ereignisse sind ihre Sache.
   pl.watch = (ev) => {
-    if (!armed || !ev.isTrusted) return;
+    if (!fresh() || !ev.isTrusted) return;
     const from = ev.composedPath()[0];
     // Die Eingabetaste löst im Formular selbst einen Klick auf dessen Absende-Knopf aus.
     const form = armed.keys && ev.type === 'click' && isEl(from) && submitter(from) && owner(from);
@@ -243,15 +249,15 @@ if (window.top === window && !__pl.look) (() => {
     if (!still(r)) return { err: 'changed' };
     const p = point(approved.e);
     if (!p) return { err: 'covered' };
-    armed = { r, e: approved.e, ...p };
+    armed = { r, e: approved.e, since: performance.now(), ...p };
     return p;
   };
   // Nach dem Drücken: Nur wenn der Druck beim richtigen Element ankam, wird losgelassen.
-  pl.pressed = () => ({ ok: !!armed && armed.down && !armed.bad && still(armed.r) && reaches(deepest(armed.x, armed.y), armed.e) });
+  pl.pressed = () => ({ ok: fresh() && armed.down && !armed.bad && still(armed.r) && reaches(deepest(armed.x, armed.y), armed.e) });
   pl.disarm = () => { const a = armed; armed = null; return { bad: !!a?.bad }; };
 
   const fire = (e) => { for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true, composed: true })); };
-  pl.focus = (r) => {
+  pl.write = (r, text) => {
     if (!still(r)) return { err: 'changed' };
     const e = approved.e instanceof HTMLLabelElement ? control(approved.e) : approved.e;
     if (pl.secret(e, nameOf(e)) || describe(e).role !== 'input') return { err: 'forbidden' };
@@ -260,22 +266,33 @@ if (window.top === window && !__pl.look) (() => {
     if (pl.active() !== e) return { err: 'focus' };
     if (e.isContentEditable === true && !isInput(e)) getSelection().selectAllChildren(e); else e.select();
     if (!still(r)) return { err: 'changed' };
-    armed = { r, e, keys: true };
-    return { ok: true };
+    // Im selben Atemzug wie die Prüfung, sonst könnte die Seite den Fokus vorher in einen fremden Rahmen schieben.
+    armed = { r, e, keys: true, since: performance.now() };
+    const before = held(e);
+    document.execCommand(text ? 'insertText' : 'delete', false, text);
+    return pl.active() !== e ? { err: 'focus' } : armed?.bad || (text && held(e) === before && before !== text) ? { err: 'rejected' } : { ok: true };
   };
+  const held = (e) => (isInput(e) || e instanceof HTMLTextAreaElement ? e.value : e.textContent);
   pl.set = (r, value) => {
     if (!still(r)) return { err: 'changed' };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(approved.e, value);
     fire(approved.e);
     return { ok: approved.e.value === value };
   };
-  pl.clear = () => { document.execCommand('delete'); return { ok: true }; };
-  // Vor der Eingabetaste noch einmal: gleiches Feld, gleicher Fokus, gleiches Ziel.
-  pl.ready = (r) => ({ ok: still(r) && !!armed && !armed.bad && pl.active() === armed.e });
+  // Absenden. Die echte Eingabetaste (`key`) gibt es nur auf Seiten ohne Rahmen, sonst könnte sie in einem fremden landen.
+  pl.enter = (r) => {
+    if (!still(r) || !fresh() || armed.bad || pl.active() !== armed.e) return { err: 'focus' };
+    if (window.length === 0) return { key: true };
+    const e = armed.e, form = owner(e);
+    if (form) {
+      const button = [...getter(HTMLFormElement.prototype, 'elements')(form)].find(submitter);
+      HTMLFormElement.prototype.requestSubmit.call(form, button ?? null);
+    } else for (const t of ['keydown', 'keypress', 'keyup']) e.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }));
+    return { ok: true };
+  };
   pl.choose = (r, wanted) => {
     if (!still(r) || !(approved.e instanceof HTMLSelectElement)) return { err: 'changed' };
-    const all = [...approved.e.options], w = squash(wanted).toLowerCase(), t = (o) => squash(o.text).toLowerCase();
-    const o = all.find((o) => t(o) === w) ?? all.find((o) => o.value.toLowerCase() === w) ?? (all.filter((o) => t(o).includes(w)).length === 1 ? all.find((o) => t(o).includes(w)) : null);
+    const o = [...approved.e.options].find((o) => choice(o) === wanted);
     if (!o || o.disabled) return { err: 'option' };
     approved.e.selectedIndex = o.index;
     fire(approved.e);
@@ -285,7 +302,9 @@ if (window.top === window && !__pl.look) (() => {
 
   // ---- Ruhe
   let changed = performance.now();
-  new MutationObserver(() => { changed = performance.now(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  const watcher = new MutationObserver(() => { changed = performance.now(); });
+  pl.gone.addEventListener('abort', () => watcher.disconnect());
+  watcher.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   pl.quiet = () => ({ ready: doc('readyState') !== 'loading', done: doc('readyState') === 'complete', idle: performance.now() - changed });
 
   // ---- Zur Textstelle springen
@@ -315,7 +334,7 @@ if (window.top === window && !__pl.look) (() => {
   };
 
   // ---- Markierten Text ersetzen
-  pl.restore = () => {
+  pl.replace = (text) => {
     const s = pl.sel;
     if (!s?.editable || !s.node?.isConnected || pl.secret(s.node)) return { err: 'selection' };
     if (s.range) {
@@ -323,11 +342,11 @@ if (window.top === window && !__pl.look) (() => {
       const g = getSelection();
       g.removeAllRanges();
       g.addRange(s.range);
-      return g.toString() === s.text ? { ok: true } : { err: 'selection' };
+      return g.toString() === s.text && document.execCommand('insertText', false, text) ? { ok: true } : { err: 'selection' };
     }
     if (s.node.value.slice(s.from, s.to) !== s.text) return { err: 'selection' };
     s.node.focus();
     s.node.setSelectionRange(s.from, s.to);
-    return pl.active() === s.node ? { ok: true } : { err: 'selection' };
+    return pl.active() === s.node && document.execCommand('insertText', false, text) ? { ok: true } : { err: 'selection' };
   };
 })();

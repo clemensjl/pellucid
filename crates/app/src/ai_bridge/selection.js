@@ -4,7 +4,7 @@
   if (globalThis.__pl || window.top !== window) return;
   const stop = new AbortController();
   const listen = (type, f) => window.addEventListener(type, f, { capture: true, passive: type === 'scroll', signal: stop.signal });
-  const pl = (globalThis.__pl = { off: () => { stop.abort(); delete globalThis.__pl; }, listen });
+  const pl = (globalThis.__pl = { off: () => { stop.abort(); delete globalThis.__pl; }, listen, gone: stop.signal });
 
   // Elemente nur über die Prototypen lesen: `<input name="action">` überdeckt sonst `form.action`.
   const getter = (P, k) => { const f = Object.getOwnPropertyDescriptor(P, k).get; return (o) => f.call(o); };

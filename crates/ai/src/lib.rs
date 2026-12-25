@@ -119,6 +119,9 @@ pub struct Element {
     /// Wohin das Formular schickt, zu dem das Element gehört.
     #[serde(default)]
     pub target: String,
+    /// Sichtbare Namen der Möglichkeiten eines Auswahlfelds.
+    #[serde(default)]
+    pub options: Vec<String>,
     /// Adresse des Dokuments, in dem das Element gerade steht.
     #[serde(default)]
     pub page: String,

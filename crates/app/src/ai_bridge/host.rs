@@ -70,6 +70,14 @@ impl Watch {
     }
 }
 
+impl Watch {
+    pub fn fence(&self, allowed: Option<&[Site]>) {
+        let mut m = self.state.lock().unwrap();
+        m.fence = allowed.map(<[_]>::to_vec);
+        m.blocked = None;
+    }
+}
+
 /// Ruft eine DevTools-Methode auf. Nur auf dem Fenster-Thread.
 pub fn devtools(web: &ICoreWebView2, method: &str, params: &Value, done: impl FnOnce(std::result::Result<String, String>) + 'static) {
     let (method, params) = (wide(method), wide(&params.to_string()));
@@ -83,6 +91,9 @@ pub fn devtools(web: &ICoreWebView2, method: &str, params: &Value, done: impl Fn
 
 impl Host {
     pub fn new(cancel: Cancel) -> Self { Self { cancel, cleanup: false } }
+
+    /// Zum Wegräumen nach einer Aktion, wirkt auch nach Stopp.
+    fn release() -> Host { Host { cancel: Cancel::default(), cleanup: true } }
 
     fn wait<T>(&self, rx: Receiver<T>, limit: Duration) -> Result<T> {
         let start = Instant::now();
@@ -124,7 +135,9 @@ impl Host {
 
     /// Wertet einen Ausdruck in der eigenen Welt der Seite aus.
     fn world(&self, tab: u32, expression: &str) -> Result<Value> {
-        let source = format!("{SELECTION}\n{PAGE}\n({expression})");
+        self.run(tab, &format!("{SELECTION}\n{PAGE}\n({expression})"))
+    }
+    fn run(&self, tab: u32, source: &str) -> Result<Value> {
         let mut last = other("The page is not ready.");
         for _ in 0..4 {
             let once = || {
@@ -153,6 +166,7 @@ impl Host {
             Some("changed") => "The element changed. Nothing was done.",
             Some("forbidden") => "This field is off limits. The user has to fill it.",
             Some("focus") => "The page does not let this field be focused.",
+            Some("rejected") => "The field did not accept the text. Nothing was sent.",
             Some("option") => "There is no such option.",
             Some("missing") => "Die Stelle ist auf der Seite nicht mehr zu finden.",
             Some("selection") => "Die Markierung gibt es nicht mehr.",
@@ -224,27 +238,24 @@ impl Host {
         })();
         let good = matches!(result, Ok(true)) && !self.cancel.stopped();
         if good {
-            self.mouse(tab, "mouseReleased", x, y)?;
+            let released = self.mouse(tab, "mouseReleased", x, y);
+            released.and(self.disarm(tab))
         } else {
             // Daneben loslassen, auch nach Stopp, sonst bliebe die Taste in der Seite gedrückt.
-            let release = Host { cancel: Cancel::default(), cleanup: true };
-            _ = release.mouse(tab, "mouseReleased", -10.0, -10.0);
-            _ = release.world(tab, "__pl.disarm()");
-            return Err(result.err().unwrap_or(other("The page changed under the click. Nothing was clicked.")));
+            _ = Self::release().mouse(tab, "mouseReleased", -10.0, -10.0);
+            _ = Self::release().world(tab, "__pl.disarm()");
+            Err(result.err().unwrap_or(other("The page changed under the click. Nothing was clicked.")))
         }
-        self.disarm(tab)
     }
 
     fn write_into(&self, tab: u32, r: u32, text: &str, submit: bool) -> Result<()> {
         let quoted = Value::from(text).to_string();
         let result = (|| {
-            if self.hand(tab, &format!("__pl.focus({r})"))?["set"] == true {
+            if self.hand(tab, &format!("__pl.write({r}, {quoted})"))?["set"] == true {
                 if self.hand(tab, &format!("__pl.set({r}, {quoted})"))?["ok"] != true { return Err(other("The field did not accept this value. Dates need the form 2026-12-31, times 14:30.")) }
                 return Ok(());
             }
-            if text.is_empty() { self.hand(tab, "__pl.clear()")?; } else { self.call(tab, "Input.insertText", json!({"text": text}))?; }
-            if self.hand(tab, &format!("__pl.ready({r})"))?["ok"] != true { return Err(other("The page moved the focus away. The text may be incomplete and was not sent.")) }
-            if submit {
+            if submit && self.hand(tab, &format!("__pl.enter({r})"))?["key"] == true {
                 let key = |kind: &str, text: &str| json!({"type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": text});
                 self.call_for(90, tab, "Input.dispatchKeyEvent", key("keyDown", "\r"))?;
                 self.call(tab, "Input.dispatchKeyEvent", key("keyUp", ""))?;
@@ -256,7 +267,7 @@ impl Host {
 
     /// Ist die Seite nach der Eingabe schon eine andere, kam sie an.
     fn disarm(&self, tab: u32) -> Result<()> {
-        match self.world(tab, "__pl.disarm()") {
+        match Self::release().world(tab, "__pl.disarm()") {
             Ok(v) if v["bad"] == true => Err(other("The page changed under the input. It was stopped.")),
             _ => self.cancel.check(),
         }
@@ -269,10 +280,10 @@ impl Host {
     }
     /// Ersetzt den Text, den der Nutzer in einem Feld markiert hat.
     pub fn replace(&self, tab: u32, text: &str) -> Result<()> {
-        self.hand(tab, "__pl.restore()")?;
-        self.call(tab, "Input.insertText", json!({"text": text})).map(|_| ())
+        self.hand(tab, &format!("__pl.replace({})", Value::from(text))).map(|_| ())
     }
-    pub fn quit_page(&self, tab: u32) { _ = self.world(tab, "__pl.off()"); }
+    /// Nimmt das Skript aus der Seite, ohne dafür neues zu laden.
+    pub fn quit_page(&self, tab: u32) { _ = self.run(tab, "globalThis.__pl?.off()"); }
 
     fn snap(&self, tab: u32, call: &str) -> Result<Snapshot> {
         self.ready(tab)?;
@@ -303,11 +314,8 @@ impl PageHost for Host {
             self.ui(move |b| if b.tab(tab).is_some_and(|t| t.internal()) { b.go(tab, "about:blank") })?;
             self.ready(tab)?;
         }
-        let watch = self.watch(tab)?;
-        let mut m = watch.state.lock().unwrap();
-        m.fence = allowed.map(<[_]>::to_vec);
-        m.blocked = None;
-        Ok(())
+        if allowed.is_some() { self.watch(tab)? } else { Self::release().watch(tab)? }.fence(allowed);
+        self.cancel.check()
     }
     fn act(&self, tab: u32, action: &Action) -> Result<()> {
         let watch = self.watch(tab)?;
