@@ -582,7 +582,7 @@ pub fn forget_places(b: &mut Browser) { files::forget_places(b) }
 // ---- Die Anzeige
 
 /// Was die Anzeige direkt an den Prozess schicken darf. Alles andere entscheidet `receive`.
-const THROUGH: &[&str] = &["want", "text", "rects", "hits", "target", "outline", "find", "turn", "apply", "rebuild", "plain", "password"];
+const THROUGH: &[&str] = &["want", "text", "rects", "hits", "target", "outline", "find", "turn", "apply", "rebuild", "plain", "password", "ping"];
 
 pub fn attach(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;

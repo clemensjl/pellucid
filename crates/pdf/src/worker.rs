@@ -63,7 +63,18 @@ impl Tile {
 }
 
 #[derive(Default)]
-struct Inbox { orders: VecDeque<Value>, tiles: VecDeque<Tile>, drawing: Option<u64>, gone: bool }
+struct Inbox {
+    orders: VecDeque<Value>,
+    tiles: VecDeque<Tile>,
+    drawing: Option<u64>,
+    /// Zuletzt gemeldete Bilder. Die Meldung ist vielleicht noch unterwegs, dann stehen sie wieder auf der Wunschliste.
+    /// Noch einmal zeichnen darf man sie nicht: Die Anzeige kopiert gerade aus demselben Speicher.
+    done: VecDeque<u64>,
+    gone: bool,
+}
+impl Inbox {
+    fn finished(&mut self, k: u64) { self.done.push_front(k); self.done.truncate(256); }
+}
 #[derive(Default)]
 struct Shared { inbox: Mutex<Inbox>, bell: Condvar, stale: AtomicBool }
 
@@ -112,12 +123,14 @@ pub fn run(args: &[String]) {
             let Ok(mut v) = serde_json::from_slice::<Value>(&data) else { continue };
             let Ok(mut inbox) = s.inbox.lock() else { return };
             if v["cmd"] == "want" {
-                let wanted: VecDeque<Tile> = serde_json::from_value(v["tiles"].take()).unwrap_or_default();
+                let mut wanted: VecDeque<Tile> = serde_json::from_value(v["tiles"].take()).unwrap_or_default();
+                wanted.retain(|t| !inbox.done.contains(&t.k));
                 let now = inbox.drawing;
                 let old = std::mem::replace(&mut inbox.tiles, wanted);
                 if now.is_some() && !inbox.tiles.iter().any(|t| Some(t.k) == now) { s.stale.store(true, Ordering::Relaxed) }
                 inbox.tiles.retain(|t| Some(t.k) != now);
                 let dropped: Vec<u64> = old.iter().filter(|t| !inbox.tiles.iter().any(|n| n.k == t.k)).map(|t| t.k).collect();
+                for k in &dropped { inbox.finished(*k) }
                 drop(inbox);
                 if !dropped.is_empty() { o.page(json!({"ev": "drop", "k": dropped})) }
             } else { inbox.orders.push_back(v) }
@@ -281,7 +294,7 @@ impl Worker {
             let mut pause = Pause { version: 1, now: paused, param: &self.shared.stale as *const _ as Ptr };
             e.draw(t.p, t.full, t.at, t.size, unsafe { self.pixels.add(t.o) }, &mut pause)
         });
-        let stale = self.shared.inbox.lock().is_ok_and(|mut i| { i.drawing = None; self.shared.stale.swap(false, Ordering::Relaxed) });
+        let stale = self.shared.inbox.lock().is_ok_and(|mut i| { i.drawing = None; i.finished(t.k); self.shared.stale.swap(false, Ordering::Relaxed) });
         // Angehalten oder nicht: Erst jetzt darf der Platz neu vergeben werden.
         if stale { self.out.page(json!({"ev": "drop", "k": [t.k]})) } else { self.out.page(json!({"ev": "tile", "k": t.k, "ok": good})) }
     }
@@ -321,6 +334,8 @@ impl Worker {
         };
         let there = page < 0 || !e.early() || e.page_there(page);
         let answer = match cmd {
+            // Antwortet erst, wenn das Bild davor fertig ist.
+            "ping" => json!(true),
             "sizes" => return self.out.page(json!({"ev": "sizes", "sizes": e.sizes()})),
             "turn" => {
                 e.turn = v["turn"].as_i64().unwrap_or(0).rem_euclid(4) as i32;

@@ -62,6 +62,8 @@ function canvas(w, h) {
   const c = pool.length > 24 ? pool.shift() : document.createElement('canvas');
   c.width = w; c.height = h;
   c.setAttribute('aria-hidden', 'true');
+  // Setzt sich die Grafikkarte zurück, ist das Bild weg. Dann kommt es neu.
+  c.addEventListener('contextrestored', () => { const x = c.tile; if (x?.canvas === c) { x.canvas = null; c.remove(); soon(); } });
   return c;
 }
 function recycle(c) { c.remove(); if (pool.length < 32) pool.push(c); }
@@ -97,7 +99,7 @@ function paint(tile, offset) {
   c.getContext('2d', { alpha: false }).putImageData(new ImageData(new Uint8ClampedArray(memory, offset, tile.w * tile.h * 4), tile.w, tile.h), 0, 0);
   const d = devicePixelRatio;
   c.style.cssText = `left:${tile.x / d}px;top:${tile.y / d}px;width:${tile.w / d}px;height:${tile.h / d}px`;
-  tile.canvas = c;
+  tile.canvas = c; c.tile = tile; tile.failed = 0;
   l.el.append(c);
   if (!S.painted) { S.painted = true; performance.mark('pdf-first'); later(); }
 }
@@ -117,7 +119,7 @@ function came(k, good) {
   const tile = f.tile;
   if (tile) tile.key = 0;
   if (good !== null && tile && f.gen === generation) {
-    if (!good) tile.failed = true;
+    if (!good) tile.failed = (tile.failed ?? 0) + 1;
     else if (tile.extra) {
       extras.delete(tile.extra);
       const c = document.createElement('canvas');
@@ -131,7 +133,7 @@ function came(k, good) {
 
 /** Schickt die Wunschliste: Was fehlt, das Wichtigste zuerst. Was nicht mehr draufsteht, zeichnet der Prozess nicht mehr. */
 function order(list) {
-  if (!S.ready || !memory) return;
+  if (!S.ready || !memory || recovering) return;
   const want = [];
   for (const tile of list) {
     if (!tile.key) {
@@ -280,7 +282,7 @@ export function draw() {
       for (let c = c0; c <= c1; c++) {
         const tile = near ? tileAt(l, c, r) : l.tiles.get(r * l.cols + c);
         if (!tile) continue;
-        if (tile.canvas || tile.failed) {
+        if (tile.canvas || tile.failed > 2) {
           // Weit weg: Speicher zurück.
           if (tile.canvas && !near && (end < -high * 1.2 || y > high * 2.4)) { recycle(tile.canvas); tile.canvas = null; }
           continue;
@@ -295,7 +297,33 @@ export function draw() {
   const byWay = (a, b) => a[0] - b[0];
   const all = [...list.sort(byWay), ...ahead.sort(byWay)].map((x) => x[1]);
   if (S.painted && all.length < 8) for (const e of extras) { if (all.length > 12) break; all.push(e.tile ??= { extra: e, page: e.page, full: [e.w, e.h], x: 0, y: 0, w: e.w, h: e.h, key: 0 }); }
-  order(all.filter((x) => !x.failed));
+  order(all.filter((x) => !(x.failed > 2)));
+  watch(list.map((x) => x[1]));
+}
+/** Fehlt lange etwas Sichtbares und meldet sich der Prozess nicht, obwohl er antwortet, ist die Bestellung verloren. Dann beginnt sie von vorn.
+ *  Wer nur langsam zeichnet, antwortet erst nach dem Bild und wird darum nicht gestört. */
+let watching = 0, heardAt = 0, recovering = false, missing = [];
+function watch(list) {
+  missing = list;
+  if (!list.length || !S.ready || S.early) { return; }
+  watching ||= setTimeout(async () => {
+    // Im Hintergrund zeichnet niemand die Liste neu, darum hier noch einmal nachsehen.
+    const quiet = () => performance.now() - heardAt > 1200 && missing.some((x) => !x.canvas && !x.l.gone);
+    try {
+      if (!quiet()) return;
+      await ask('ping');
+      await new Promise((r) => setTimeout(r, 400));
+      if (!quiet()) return;
+      recovering = true;
+      forgetTiles();
+      post({ cmd: 'want', tiles: [] });
+      await ask('ping');
+      // Alles davor ist beantwortet. Was jetzt noch als unterwegs gilt, kommt nicht mehr.
+      for (const f of flying.values()) free.push(f.slot);
+      flying.clear();
+      performance.mark('pdf-recovered');
+    } catch { /* Prozess weg, dafür gibt es eine eigene Meldung */ } finally { recovering = false; watching = 0; soon(); }
+  }, 1500);
 }
 
 /** Eine Seite hat sich geändert. Das alte Bild bleibt, bis das neue da ist. */
@@ -463,8 +491,8 @@ const events = {
     scroller.scrollTop = topOf(i) + inside;
     soon();
   },
-  tile(m) { came(m.k, m.ok); soon(); },
-  drop(m) { for (const k of m.k) came(k, null); soon(); },
+  tile(m) { heardAt = performance.now(); came(m.k, m.ok); soon(); },
+  drop(m) { heardAt = performance.now(); for (const k of m.k) came(k, null); soon(); },
   loading(m) { if (!S.pages.length) tell(t('pdf.loading.n', { n: (m.have / 1e6).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }) })); },
   cut() { say(t('pdf.cut')); },
   password: (m) => password(m.again),
