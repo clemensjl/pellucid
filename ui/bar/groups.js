@@ -136,7 +136,9 @@ export function rename(id) {
     if (back) call('app.focus', { to: 'page' });
   };
   input.oninput = fit;
-  input.onblur = () => done(true, false);
+  // Holt `app.focus` die Tastatur in die Leiste, verliert das Fenster sie dabei kurz. Das Feld behält sie.
+  const born = performance.now();
+  input.onblur = () => { if (document.activeElement !== input || performance.now() - born > 300) done(true, false); };
   input.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
