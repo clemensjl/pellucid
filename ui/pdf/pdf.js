@@ -546,6 +546,9 @@ app.addEventListener('sharedbufferreceived', (e) => {
   soon();
 });
 
+// Ein PDF auf die Seiten ziehen öffnet es daneben. Den Pfad liest Pellucid, hier kommt er nicht an.
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); app.postMessageWithAdditionalObjects({ cmd: 'dropped' }, e.dataTransfer.files); } });
 document.addEventListener('pointerdown', () => document.body.classList.remove('keys'), { passive: true });
 let wasWide = 0;
 scroller.addEventListener('scroll', () => { if (scroller.clientWidth === wasWide) aside(); soon(); }, { passive: true });

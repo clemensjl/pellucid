@@ -246,7 +246,8 @@ impl View {
                     let Some(args) = args else { return Ok(()) };
                     if text(|p| args.Source(p)).starts_with(assets::ORIGIN) {
                         let json = text(|p| args.WebMessageAsJson(p));
-                        ui_thread::later(move |b| crate::ipc::receive(b, &json, from_overlay));
+                        let files = crate::open_file::dropped(&args);
+                        ui_thread::later(move |b| if files.is_empty() { crate::ipc::receive(b, &json, from_overlay) } else { crate::open_file::open_dropped(b, &files) });
                     }
                     Ok(())
                 })),

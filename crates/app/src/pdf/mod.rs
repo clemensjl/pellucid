@@ -622,8 +622,8 @@ pub fn attach(b: &Browser, tab: u32, view: &View) -> Result<()> {
         web.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             let Some(id) = viewer_id(&text(|p| args.Source(p))) else { return Ok(()) };
-            let json = text(|p| args.WebMessageAsJson(p));
-            ui_thread::later(move |b| receive(b, tab, id, json));
+            let (json, files) = (text(|p| args.WebMessageAsJson(p)), crate::open_file::dropped(&args));
+            ui_thread::later(move |b| if files.is_empty() { receive(b, tab, id, json) } else if same(b, tab, id).is_some() { crate::open_file::open_dropped(b, &files) });
             Ok(())
         })), &mut token)?;
     }

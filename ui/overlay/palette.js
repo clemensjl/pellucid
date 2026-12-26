@@ -42,6 +42,7 @@ function commands(d, t) {
   const page = (name) => ({ cmd: 'tab.new', args: { url: `pellucid:${name}` } }), set = (key, value) => ({ cmd: 'settings.set', args: { key, value } });
   return [
     ['new', t('menu.new'), 'plus', `${ctrl}+T`, 'new tab öffnen', { cmd: 'tab.new' }],
+    ['open', t('menu.open'), 'open', `${ctrl}+O`, 'open file datei pdf laden', { cmd: 'app.open_file' }],
     ['close', t('tab.close'), 'close', `${ctrl}+W`, 'close', { name: 'close' }],
     d.closed && ['reopen', t('tab.reopen'), 'undo', `${ctrl}+${shift}+T`, 'reopen geschlossen wiederherstellen', { name: 'reopen' }],
     web && ['duplicate', t('pal.duplicate'), 'copy', '', 'duplicate kopieren', { cmd: 'tab.duplicate', args: { id: tab.id } }],

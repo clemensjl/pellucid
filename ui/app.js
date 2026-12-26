@@ -138,7 +138,7 @@ function menu(focusFirst) {
   const ctrl = t('key.ctrl');
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
-    new: () => call('tab.new'), reopen: () => call('tab.reopen'),
+    new: () => call('tab.new'), open: () => call('app.open_file'), reopen: () => call('tab.reopen'),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
@@ -148,6 +148,7 @@ function menu(focusFirst) {
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
+      { id: 'open', label: t('menu.open'), icon: 'open', hint: `${ctrl}+O` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
@@ -192,6 +193,9 @@ function wire() {
   $('corner').onpointerdown = (e) => { if (e.button === 0) call('win.resize_top', { corner: true }); };
   names();
 }
+// Eine Datei auf die Leiste oder in den leeren Tab ziehen. Den Pfad liest nur Pellucid, diese Seite erfährt ihn nie.
+addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); window.chrome.webview.postMessageWithAdditionalObjects({ cmd: 'app.dropped' }, e.dataTransfer.files); } });
 addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea')) return;
   e.preventDefault();

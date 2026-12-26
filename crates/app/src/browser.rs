@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, open_file, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -1099,6 +1099,7 @@ impl Browser {
             "next" => pick(self, (i + 1) % n),
             "previous" => pick(self, (i + n - 1) % n),
             "last" => pick(self, n - 1),
+            "open_file" => open_file::ask(self, None),
             "address" => self.focus_address(),
             "fullscreen" => self.toggle_fullscreen(),
             "window_menu" => caption::ask_menu(self.hwnd, false),
@@ -1159,6 +1160,7 @@ impl Browser {
                 update::painted(self);
             }
             "app.focus" => self.focus(args["to"] == "bar"),
+            "app.open_file" => open_file::ask(self, None),
             "app.quit" => self.quit(),
             "app.is_default" | "app.default_browser" | "tab.mute" => return page::command(self, cmd, args, reply),
             "tab.new" => {
@@ -1234,6 +1236,7 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
     const TABS: [&str; 8] = ["tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7", "tab8"];
     Some(match (ctrl, shift, alt, VIRTUAL_KEY(key)) {
         (true, false, false, VK_T) => "new",
+        (true, false, false, VK_O) => "open_file",
         (true, false, false, VK_W) | (true, false, false, VK_F4) => "close",
         (true, true, false, VK_T) => "reopen",
         (true, false, false, VK_TAB) | (true, false, false, VK_NEXT) => "next",
@@ -1281,6 +1284,7 @@ mod tests {
         assert_eq!(key(VK_I, true, true), Some("page.devtools"));
         assert_eq!(key(VK_K, true, false), Some("palette"));
         assert_eq!(key(VK_K, true, true), Some("palette"));
+        assert_eq!((key(VK_O, true, false), key(VK_O, false, false)), (Some("open_file"), None));
         assert_eq!(key(VK_0, false, false), None);
     }
     #[test]
