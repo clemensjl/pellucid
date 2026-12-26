@@ -2,6 +2,7 @@
 //! Hier hängt beides zusammen: Woher die Datei kommt, wer sie zeigt und was die Anzeige darf. Siehe `docs/pdf.md`.
 //!
 //! Die Anzeige liegt im Tab der Website, aber auf einer eigenen Adresse. Nur von dort nimmt `watch_messages` Befehle an.
+mod drafts;
 mod files;
 mod http;
 mod net;
@@ -90,12 +91,17 @@ pub struct Doc {
     /// Wohin es geht, sobald die Frage nach den Änderungen beantwortet ist.
     next: Option<String>,
     password: Option<String>,
-    extra: Vec<(u32, Arc<Stream>)>,
+    extra: Vec<(u32, Arc<Stream>, PathBuf)>,
     napping: bool,
     /// Die Datei gibt es nicht mehr. Die Anzeige sagt das.
     lost: bool,
     /// Die gespeicherte Fassung, sobald es eine gibt. Ihr gehört der Tab dann.
     file: Option<PathBuf>,
+    /// Nach einem Entwurf ist gefragt. Vorher schreibt niemand darüber.
+    offered: bool,
+    /// Auf der Platte liegt ein Entwurf dieses Dokuments.
+    draft: bool,
+    draft_due: bool,
 }
 
 #[derive(Default)]
@@ -159,7 +165,7 @@ fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -
     b.pdf.past.insert(id, (tab, url.into(), only_here));
     b.pdf.docs.insert(tab, Doc {
         id, url: url.into(), name, only_here, source: None, worker: None, run: 0, buffer: None, booted: false, asked: false, shown: false, ready: false, queue: vec![],
-        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None,
+        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None, offered: false, draft: false, draft_due: false,
     });
     id
 }
@@ -322,7 +328,7 @@ fn start_worker(d: &mut Doc, worker: Worker, ops: &Value, turn: i64) {
         },
         None => {}
     }
-    order["extra"] = d.extra.iter().map(|(n, s)| json!({"file": n, "handle": worker.give_memory(s.handle(), false)})).collect();
+    order["extra"] = d.extra.iter().map(|(n, s, _)| json!({"file": n, "handle": worker.give_memory(s.handle(), false)})).collect();
     worker.send(&order);
     d.worker = Some(worker);
 }
@@ -518,6 +524,7 @@ pub fn may_quit(b: &mut Browser) -> bool {
 /// Ab jetzt gehört der Tab der gespeicherten Datei: Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem weiter,
 /// was er schon hat, darum bleibt auch das Rückgängigmachen.
 fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf) {
+    drafts::forget(b, tab);
     let (url, name) = (crate::browser::resolve(&path.to_string_lossy(), ""), path.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let Some(d) = same(b, tab, id) else { return };
     (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some(path));
@@ -597,7 +604,7 @@ pub fn jump(b: &mut Browser, tab: u32, quote: &str) -> bool {
     event(b, tab, json!({"ev": "jump", "text": quote}));
     true
 }
-pub fn forget_places(b: &mut Browser) { files::forget_places(b) }
+pub fn forget_places(b: &mut Browser) { files::forget_places(b); drafts::forget_all(b) }
 
 // ---- Die Anzeige
 
@@ -688,6 +695,7 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             if again && !fallen && d.file.is_some() { d.dirty = false; reload(b, tab); return }
             if !fallen { (d.dirty, d.typing, d.kept) = (false, false, 0); d.steps.clear() }
             let ops = d.steps.iter().filter_map(Value::as_array).flatten().cloned().collect();
+            if !fallen { drafts::forget(b, tab) }
             boot(b, tab);
             if again { respawn(b, tab, id, ops, 0) }
         }
@@ -698,7 +706,10 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             d.steps.truncate(v["keep"].as_u64().unwrap_or(0) as usize);
             d.steps.extend(v["add"].as_array().into_iter().flatten().cloned());
             (d.kept, d.dirty, d.typing) = (v["kept"].as_i64().unwrap_or(0), v["dirty"] == true, v["typing"] == true);
+            drafts::changed(b, tab, id);
         }
+        "draft" => drafts::offer(b, tab, id, v["id"].clone()),
+        "no_draft" => drafts::forget(b, tab),
         "signs" => {
             let list = files::signs(b);
             tell(b, tab, json!({"id": v["id"], "ok": list}).to_string());
@@ -734,6 +745,7 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         "leave" => {
             (d.dirty, d.typing) = (false, false);
             let next = d.next.take();
+            drafts::forget(b, tab);
             match (v["why"].as_str(), next) {
                 (Some("quit"), _) => b.quit(),
                 (Some("then"), _) => if let Some((_, then)) = b.pdf.then.take_if(|t| t.0 == tab) { then(b) },

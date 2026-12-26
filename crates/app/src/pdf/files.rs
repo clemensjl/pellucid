@@ -1,4 +1,5 @@
 //! Speichern, Anhängen, Merken. Alles, was Platte oder Dialog braucht, läuft neben dem Fenster-Thread.
+use pellucid_pdf::stream::Stream;
 use serde_json::{Value, json};
 use std::{fs::{File, OpenOptions}, io::Write, os::windows::fs::{FileExt, OpenOptionsExt}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use windows::{
@@ -6,7 +7,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use super::{SERVED, Source, ask, belongs, event, is_head, same, saved};
+use super::{Doc, SERVED, Source, ask, belongs, event, is_head, same, saved};
 use crate::{background, browser::Browser, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
@@ -40,7 +41,7 @@ fn write_book(b: &Browser) {
     });
 }
 /// Gemerkt wird unter einer Prüfsumme, damit die Datei keinen zweiten Verlauf ergibt.
-fn key(url: &str) -> String { pellucid_pdf::library::sha256(url.split('#').next().unwrap_or_default().as_bytes()).chars().take(24).collect() }
+pub fn key(url: &str) -> String { pellucid_pdf::library::sha256(url.split('#').next().unwrap_or_default().as_bytes()).chars().take(24).collect() }
 
 pub fn place(b: &Browser, tab: u32) -> Value {
     let Some(d) = b.pdf.docs.get(&tab) else { return Value::Null };
@@ -181,10 +182,10 @@ impl Drop for Raw {
 /// Reste vom letzten Programmlauf, etwa nach einem Absturz. Einmal, vor dem ersten eigenen.
 pub fn sweep(dir: &Path) {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| for f in std::fs::read_dir(dir.join("pdf")).into_iter().flatten().flatten() {
+    ONCE.call_once(|| { super::drafts::sweep(dir); for f in std::fs::read_dir(dir.join("pdf")).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().into_owned();
         if name.starts_with("raw-") || name.starts_with("~raw-") { _ = std::fs::remove_file(f.path()) }
-    });
+    } });
 }
 
 fn copy(source: &Source, out: &mut File) -> std::io::Result<()> {
@@ -281,19 +282,27 @@ pub fn raw(b: &mut Browser, tab: u32, id: u64, edited: bool, then: impl FnOnce(&
     });
 }
 
+/// Ein ganzes PDF im Speicher.
+pub fn whole(path: &Path) -> Option<Arc<Stream>> {
+    std::fs::metadata(path).ok().filter(|m| m.len() < 500 << 20)?;
+    let mut s = Stream::new().ok()?;
+    s.push(&std::fs::read(path).ok()?).then(|| { s.finish(true); Arc::new(s) })
+}
+pub fn attach(d: &mut Doc, nr: u32, stream: Arc<Stream>, path: PathBuf) {
+    if let Some(w) = &d.worker { w.send(&json!({"cmd": "file", "file": nr, "handle": w.give_memory(stream.handle(), false)})) }
+    d.extra.push((nr, stream, path));
+}
 /// Ein weiteres PDF zum Anhängen. Es geht als Speicher an den Prozess, der selbst keine Datei öffnen kann.
 pub fn append(b: &mut Browser, tab: u32, id: u64) {
     let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Append PDF" });
     background(move || {
         let Some(path) = dialog(owner, None, title) else { return };
-        let bytes = std::fs::metadata(&path).ok().filter(|m| m.len() < 500 << 20).and_then(|_| std::fs::read(&path).ok());
-        let stream = bytes.and_then(|b| { let mut s = pellucid_pdf::stream::Stream::new().ok()?; s.push(&b).then(|| { s.finish(true); Arc::new(s) }) });
+        let stream = whole(&path);
         ui_thread::remote(move |b| {
             let Some(stream) = stream else { return event(b, tab, json!({"ev": "file"})) };
             let Some(d) = same(b, tab, id) else { return };
             let nr = d.extra.len() as u32 + 1;
-            if let Some(w) = &d.worker { w.send(&json!({"cmd": "file", "file": nr, "handle": w.give_memory(stream.handle(), false)})) }
-            d.extra.push((nr, stream));
+            attach(d, nr, stream, path);
             event(b, tab, json!({"ev": "file", "file": nr}));
         });
     });

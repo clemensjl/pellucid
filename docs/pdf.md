@@ -24,6 +24,8 @@ Die Oberfläche bestellt Kacheln (`want`), der Prozess zeichnet sie in gemeinsam
 
 Ändert sich die Größe oft, etwa beim Ziehen eines Teilers, werden vorhandene Bilder nur skaliert. Scharf gezeichnet wird 90 ms nach der letzten Änderung.
 
+Eine fertige Kachel zeichnet der Prozess nie ein zweites Mal in denselben Speicher, auch wenn sie noch auf der nächsten Wunschliste steht. Die Anzeige kopiert dort vielleicht gerade heraus und bekäme eine halb leere Seite.
+
 ## Bearbeiten
 
 Jede Änderung ist ein Auftrag an den Prozess (`apply`, Liste in `engine::Op`) und steht in der Oberfläche im Verlauf. Rückgängig spielt alles bis auf den letzten Auftrag neu ein (`rebuild`), ebenso nach einem Absturz oder wenn der Tab geschlafen hat. Pellucid hält jeden Schritt mit (`steps`), damit er auch den Absturz der Anzeige selbst übersteht. Die Datei bleibt unberührt.
@@ -31,6 +33,10 @@ Jede Änderung ist ein Auftrag an den Prozess (`apply`, Liste in `engine::Op`) u
 Gespeichert wird in eine Zwischendatei daneben. Der Prozess bekommt nur ein Schreibrecht darauf, das ihm Pellucid danach wieder nimmt. Dann muss sie sich allein öffnen lassen, wird geprüft und umbenannt. Bis dahin wartet jede weitere Änderung, und Beenden oder Herunterfahren wartet auch. Unterschriften liegen in `<Daten>/pdf.json`.
 
 Danach gehört der Tab der gespeicherten Datei (`belongs`): Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem Original und den Schritten weiter, darum geht Rückgängig auch noch nach dem Speichern. Eine unveränderte Kopie aus dem Netz ändert am Tab nichts. Fehlt die Datei später, sagt die Anzeige das und nennt den Ort (`lost`).
+
+**Entwürfe** (`drafts.rs`): Spätestens zwei Sekunden nach einer Änderung stehen die Schritte, die der gespeicherten Fassung fehlen, in `<data>/pdf/draft-<Prüfsumme der Adresse>.json`. Endet Pellucid hart, fragt die Anzeige beim nächsten Öffnen einmal, ob sie sie wiederherstellen soll. Der Entwurf gilt nur für genau dieselbe Datei (Länge und Prüfsumme beider Enden, auch bei angehängten PDFs). Er verschwindet nach Speichern, Verwerfen, Zurücknehmen, mit dem Verlauf und nach 30 Tagen. Er enthält, was jemand eingetippt hat, unverschlüsselt, aber weder Adresse noch Passwort. Keinen gibt es für PDFs aus einem Formular oder aus `blob:` und für einen Stand, der hinter die gespeicherte Fassung zurückgenommen wurde. Private Fenster schalten ihn an einer Stelle ab: `drafts::allowed`.
+
+**Anfassen** (`pick.js`): Eine gewählte Anmerkung trägt einen Rahmen, der auf der Seite liegt und mit ihr scrollt. Ziehen, Pfeiltasten und Plus/Minus ergeben den Auftrag `shift {page, index, at, by, k}`. Der Index bleibt dabei gleich. Eine Unterschrift ist eine Zeichnung mit dem Betreff `Signature`. Getippte Namen und Bilder werden zu waagrechten Linien, darum gilt für alle derselbe Weg.
 
 ## Schutz
 
