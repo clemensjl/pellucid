@@ -1,19 +1,39 @@
 // Menü aus einer Liste: {id, label, icon?, dot?, url?, hint?, check?, off?}, {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
-import { icon, siteIcon } from '../bar/icons.js';
+// `sub`: Untermenü, das den Platz des Menüs einnimmt. Eine Liste wie oben oder ein Name aus SUBS.
+import { icon, siteIcon, hostOf } from '../bar/icons.js';
 import { el } from './dom.js';
 
+const SUBS = {
+  closed: async ({ call, t }) => (await call('tab.closed')).slice(0, 10).map((c) => ({
+    id: `closed:${c.id}`, label: c.whole ? c.name || t('group.unnamed') : c.title || hostOf(c.url),
+    ...(c.whole ? { dot: c.color, hint: c.count === 1 ? t('group.tab') : t('group.tabs', { n: c.count }) } : { url: c.url, favicon: c.favicon }),
+  })),
+};
+
 export function render(root, data, ctx) {
+  // Bis die Liste da ist, bleibt das Menü stehen. Ist es inzwischen zu, kommt sie zu spät.
+  const open = async (item) => {
+    const here = root.firstChild;
+    const items = typeof item.sub === 'string' ? await SUBS[item.sub](ctx).catch(() => null) : item.sub;
+    if (!items || root.firstChild !== here) return;
+    draw(root, { items: [{ back: true, label: item.label }, { sep: true }, ...items], focusFirst: 1 }, ctx, open, () => { draw(root, data, ctx, open, null, item.id); ctx.place(); });
+    ctx.place();
+  };
+  return draw(root, data, ctx, open);
+}
+
+function draw(root, data, ctx, open, up, at) {
   const list = el('div', { class: 'm-list', role: 'menu', tabindex: '-1' });
-  const pick = (item, newTab) => { if (!item.off) ctx.pick({ id: item.id, newTab }); };
+  const pick = (item, newTab) => { if (item.off) return; if (item.back) up(); else if (item.sub) open(item); else ctx.pick({ id: item.id, newTab }); };
   for (const item of data.items) {
     if (item.sep) { list.append(el('div', { class: 'm-sep', role: 'separator' })); continue; }
     if (item.row === 'zoom') { list.append(zoom(item, ctx)); continue; }
     if (item.row === 'colors') { list.append(colors(item, ctx)); continue; }
     const node = el('button', {
-      class: 'm-item', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined,
+      class: 'm-item', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined, 'aria-haspopup': item.sub ? 'menu' : undefined, 'aria-label': item.back ? ctx.t('menu.back', { name: item.label }) : undefined, 'data-id': item.id,
       onclick: (e) => pick(item, e.ctrlKey), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
-    }, item.url ? siteIcon('', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
-    if (!item.url && !item.icon && !item.dot) node.firstChild.style.visibility = 'hidden';
+    }, item.back ? icon('back') : item.url ? siteIcon(item.favicon ?? '', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.sub ? icon('forward') : item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
+    if (!item.url && !item.icon && !item.dot && !item.back) node.firstChild.style.visibility = 'hidden';
     list.append(node);
   }
   root.replaceChildren(list);
@@ -29,6 +49,8 @@ export function render(root, data, ctx) {
     else if (e.key === 'ArrowUp' || e.key === 'Tab') go(side ? all.findIndex((b) => side.contains(b)) - 1 : i < 0 ? -1 : i - 1);
     else if (e.key === 'ArrowRight' && side) go(i + 1);
     else if (e.key === 'ArrowLeft' && side) go(i - 1);
+    else if (e.key === 'ArrowRight' && document.activeElement?.ariaHasPopup === 'menu') document.activeElement.click();
+    else if (e.key === 'ArrowLeft' && up) up();
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(-1);
     else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey) {
@@ -38,7 +60,8 @@ export function render(root, data, ctx) {
     } else return;
     e.preventDefault();
   };
-  (data.focusFirst ? stops()[0] : list).focus();
+  const first = at ? list.querySelector(`[data-id="${CSS.escape(at)}"]`) : data.focusFirst && stops()[data.focusFirst === true ? 0 : data.focusFirst];
+  (first || list).focus();
   return { h: list.scrollHeight };
 }
 

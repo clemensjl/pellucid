@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-use crate::{background, browser::{Browser, encode}, ipc::Reply, page, private};
+use crate::{background, browser::{Browser, encode}, groups, ipc::Reply, page, private};
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd {
@@ -36,6 +36,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             });
         }
         _ => {
+            if cmd == "history.clear" && let Some(since) = args["since"].as_u64() { groups::forget_closed(b, since) }
             let (store, cmd, args) = (b.store.clone(), cmd.to_owned(), args.clone());
             background(move || {
                 // Zuerst dorthin, wo es bleibt. Klappt das nicht, soll auch hier nichts Gespeichertes stehen.

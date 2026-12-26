@@ -1,6 +1,6 @@
 import { h, empty, toast, ask, debounce } from './kit.js';
 import { range } from './clear.js';
-import { frame, group, dayName, pageRow, lift } from './list.js';
+import { frame, group, dayName, pageRow, closedRow, lift } from './list.js';
 import { state as line } from './rows.js';
 
 const PAGE = 100;
@@ -10,9 +10,23 @@ export function render(root, ctx) {
   let query = '', turn = 0, offset = 0, last = null, live = 0, deleting;
   const end = h('div', { style: 'height:1px' });
   const body = frame(root, ctx, {
-    title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); }, 120),
+    title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); closed(); }, 120),
     act: !ctx.state.private && h('button.pg-btn', { onclick: clear }, t('history.clear')),
   });
+  // Was in diesem Fenster zuging, steht über dem Verlauf. Beim Suchen stört es.
+  const recent = h('div');
+  body.before(recent);
+  let few = 5, drawn = 0;
+  async function closed() {
+    const mine = ++drawn, list = query ? [] : await call('tab.closed').catch(() => []);
+    if (mine !== drawn) return;
+    if (!list.length) return recent.replaceChildren();
+    const day = group(t('history.closed'));
+    day.rows.append(...list.slice(0, few).map((c) => closedRow(ctx, c)), ...(list.length > few ? [h('button.pg-btn', { onclick: () => { const at = few; few = Infinity; closed().then(() => recent.querySelectorAll('.pg-item-main')[at]?.focus()); } }, t('history.closed_all'))] : []));
+    recent.replaceChildren(day.el);
+  }
+  ctx.on('tabs', debounce(closed, 80));
+  closed();
   const watch = new IntersectionObserver(([e]) => e.isIntersecting && load(), { root, rootMargin: '600px' });
   ctx.end(() => watch.disconnect());
 

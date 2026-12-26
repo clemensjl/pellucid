@@ -145,12 +145,13 @@ function menu(focusFirst) {
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
-    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
+    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : id.startsWith('closed:') ? call('tab.reopen', { closed: Number(id.slice(7)) }) : acts[id]?.()),
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'private', label: t('menu.private'), icon: 'private', hint: `${ctrl}+${t('key.shift')}+N` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      { id: 'closed', label: t('menu.closed'), icon: 'clock', sub: 'closed', off: !state.closed },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
@@ -362,7 +363,7 @@ const byId = (id) => state.tabs.find((x) => x.id === id);
 on('tabs', (d) => {
   const old = new Map(state.tabs.map((x) => [x.id, x]));
   state.tabs = d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x));
-  Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split });
+  Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split, closed: d.closed });
   for (const id of popups.keys()) if (!byId(id)) popups.delete(id);
   draw();
 });

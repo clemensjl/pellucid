@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, groups, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -661,6 +661,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], since: u64, done: impl FnOnce(
     let kinds = CLEAR.iter().filter(|(name, _)| what.contains(name)).fold(0, |all, (_, kind)| all | kind);
     if what.contains(&"history") {
         pdf::forget_places(b, since);
+        groups::forget_closed(b, since);
         b.page.downloads.forget(since);
         save(b);
     }

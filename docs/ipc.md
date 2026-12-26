@@ -10,14 +10,15 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, win, extensions, blocked_total, private}`, `extensions` wie bei `ext.list`. `private`: Das ist ein privates Fenster |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, closed, win, extensions, blocked_total, private}`, `extensions` wie bei `ext.list`. `private`: Das ist ein privates Fenster |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
 | `app.private` | | öffnet ein privates Fenster, siehe „Privates Fenster“ |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
-| `tab.reopen` | `group?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe |
+| `tab.reopen` | `group?, closed?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe, mit `closed` genau diesen Eintrag aus `tab.closed` |
+| `tab.closed` | | die 25 zuletzt geschlossenen Tabs und Gruppen, Neueste zuerst: `[{id, time, url, title, favicon, count, whole, name, color}]`. `whole`: eine ganze Gruppe, `name` und `color` gehören ihr. Gilt, bis das Fenster zu ist. `history.clear` und `data.clear` mit `history` nehmen heraus, was im Zeitraum zuging |
 | `tab.focus` | | gibt die Tastatur an die Webseite zurück |
 | `tab.move` | `id, index, group?` | `index` zählt ohne den Tab selbst. Ohne `group` gehört er zur Gruppe, wenn er zwischen zwei ihrer Tabs landet |
 | `split.open` | `tab, beside, side?` | stellt `tab` neben `beside`, `side`: "left" oder "right" (Vorgabe), und macht ihn aktiv. Gehört einer schon zu einem Paar, löst sich dieses |
@@ -101,7 +102,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `bookmarks` (ein privates Fenster hat eines gesetzt oder gelöscht), `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside, split, closed}` (`closed`: wie viel sich wieder öffnen lässt), `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `bookmarks` (ein privates Fenster hat eines gesetzt oder gelöscht), `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
 
 `split`: `[{left, right, share}]`, Tabs, die nebeneinander offen sind. Sie stehen in der Leiste beisammen und in derselben Gruppe, außer einer ist angeheftet. `tab.move` bewegt beide. `active` ist immer genau ein Tab, der andere ist nur zu sehen. In Rust gilt darum: Ob eine Seite zu sehen ist, sagt `b.visible(id)` und nicht `b.active == id`, wo sie liegt, sagt `b.area_of(id)` und nicht `b.page_area()`. In der Oberfläche sagen das `visible()` und `seat(id)` aus `ui/bar/split.js`. Im gespeicherten Tab steht der Partner als `beside {tab, share}`, `tab` ist die Stelle in der Liste.

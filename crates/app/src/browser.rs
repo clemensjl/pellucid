@@ -324,7 +324,7 @@ impl Browser {
     }
     /// Alles, was die Tab-Leiste zeigt.
     fn strip(&self) -> Value {
-        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
+        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json(), "closed": self.closed.len()})
     }
     /// Tabs oder Gruppen haben sich geändert.
     pub fn changed(&self) {
@@ -1187,6 +1187,8 @@ impl Browser {
             "tab.select" => self.select(id),
             "tab.focus" => self.focus_page(),
             "tab.close" => self.close(id),
+            "tab.closed" => return reply.send(Ok(groups::closed(self))),
+            "tab.reopen" if args["closed"].is_u64() => groups::reopen_entry(self, args["closed"].as_u64().unwrap_or(0) as u32),
             "tab.reopen" => groups::reopen(self, args["group"].as_u64().map(|v| v as u32)),
             "tab.move" => if self.tab(id).is_some() {
                 let index = args["index"].as_u64().unwrap_or(0) as usize;
