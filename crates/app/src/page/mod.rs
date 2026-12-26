@@ -338,6 +338,7 @@ pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 pub fn settings_changed(b: &Browser) {
     // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
     for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
+    for v in b.tabs.iter().filter_map(|t| t.view.as_ref()) { save_forms(&v.web, b.settings["save_passwords"] != false) }
 }
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
@@ -649,7 +650,16 @@ pub fn view_source(b: &mut Browser, id: u32) {
     b.open(&format!("view-source:{url}"), Some(id), false);
 }
 
-/// Cookies und Cache im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
+/// Ob WebView2 Passwörter und Formulardaten speichert. Schon gespeicherte Passwörter füllt es auch ohne aus.
+pub fn save_forms(web: &ICoreWebView2, on: bool) {
+    unsafe {
+        let Ok(s) = web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()) else { return };
+        _ = s.SetIsPasswordAutosaveEnabled(on);
+        _ = s.SetIsGeneralAutofillEnabled(on);
+    }
+}
+
+/// Cookies, Cache, Passwörter und Formulardaten im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
 pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
     let mut kinds = 0;
     for w in what {
@@ -657,6 +667,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
             "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
             "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
             "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
+            "passwords" => COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0,
             _ => 0,
         };
     }

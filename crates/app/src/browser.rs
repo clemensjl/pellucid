@@ -611,10 +611,7 @@ impl Browser {
         unsafe {
             let s = web.Settings()?;
             s.SetIsStatusBarEnabled(false)?;
-            if let Ok(s) = s.cast::<ICoreWebView2Settings4>() {
-                s.SetIsPasswordAutosaveEnabled(true)?;
-                s.SetIsGeneralAutofillEnabled(true)?;
-            }
+            page::save_forms(web, self.settings["save_passwords"] != false);
             web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |web, args| {
                 let mut fresh = BOOL(1);
                 if let Some(a) = args { a.IsNewDocument(&mut fresh)? }

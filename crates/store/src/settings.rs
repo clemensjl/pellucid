@@ -20,7 +20,7 @@ fn defaults() -> Value {
         "setup_done": false, "variant": "lite", "language": "auto", "theme": "auto",
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
-        "preload": true, "turbo": false, "reader": false, "reader_look": {},
+        "preload": true, "save_passwords": true, "turbo": false, "reader": false, "reader_look": {},
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
     })
 }
@@ -41,7 +41,7 @@ pub fn complete(stored: Option<Value>) -> Value {
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
-        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "turbo" | "reader" => value.is_boolean(),
+        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "save_passwords" | "turbo" | "reader" => value.is_boolean(),
         "variant" => one_of(&["lite", "ai"]),
         "language" => one_of(&["auto", "de", "en"]),
         "theme" => one_of(&["auto", "light", "dark"]),

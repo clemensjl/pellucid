@@ -14,7 +14,7 @@
     groups: [], aside: [], split: [],
     tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
     active: 1,
-    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, preload: true, turbo: q.has('turbo'), reader: false, reader_look: {}, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
+    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, preload: true, save_passwords: true, turbo: q.has('turbo'), reader: false, reader_look: {}, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
   };
   if (q.has('many')) for (let i = 4; i < 34; i++) s.tabs.push(tab(i, `https://beispiel${i}.at/`, `Beispielseite Nummer ${i}`));
   if (q.has('tab')) { s.tabs[0] = tab(1, q.get('tab'), q.get('tab')); }

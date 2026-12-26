@@ -153,6 +153,9 @@ fn settings_session_and_counter_survive() {
     assert!(store.set("shield", json!("true")).is_err());
     let extras = store.settings();
     assert_eq!((&extras["preload"], &extras["turbo"], &extras["reader"]), (&json!(true), &json!(false), &json!(false)));
+    // Wer nie etwas umgestellt hat, behält gespeicherte Passwörter.
+    assert_eq!(extras["save_passwords"], true);
+    assert_eq!(store.set("save_passwords", json!(false)).unwrap()["save_passwords"], false);
     assert!(store.set("reader_look", json!({"size": 20, "theme": "sepia", "rate": 1.2})).is_ok());
     assert!(store.set("reader_look", json!({"size": 200})).is_err());
     assert!(store.set("reader_look", json!({"css": "x"})).is_err());
