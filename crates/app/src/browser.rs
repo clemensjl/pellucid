@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -40,7 +40,7 @@ pub struct Tab {
     /// Frische View, die noch nichts gezeichnet hat. Sie liegt neben dem Fenster, sonst blitzt sie weiß auf.
     veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
-    moves: u32,
+    pub moves: u32,
 }
 
 impl Tab {
@@ -73,6 +73,7 @@ pub struct Browser {
     pub update: update::State,
     pub extensions: Extensions,
     pub mini: mini::Mini,
+    pub full: full::Full,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -171,7 +172,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true || update::restarted() {
@@ -380,7 +381,7 @@ impl Browser {
             if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
             self.page_fullscreen(false);
         }
-        if before != id { self.hand_over(before) }
+        if before != id { full::settle(self); self.hand_over(before) }
         self.arrange();
         mini::release(self, id);
         if before != id { ai_bridge::switched(self, before) }
@@ -516,6 +517,7 @@ impl Browser {
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
         self.watch_keys(&view);
         page::attach(self, id, &view);
+        full::attach(id, &view);
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
         view.show(false);
@@ -598,7 +600,7 @@ impl Browser {
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
                 ui_thread::later(move |b| {
                     if on.as_bool() && ai_bridge::no_fullscreen(b, id) { b.leave_page_fullscreen(id) }
-                    else if b.active == id { b.page_fullscreen(on.as_bool()) }
+                    else if b.active == id { b.page_wants_fullscreen(on.as_bool()) }
                 });
                 Ok(())
             })), &mut token)?;
@@ -754,6 +756,7 @@ impl Browser {
     /// Platz der Webseite in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
+        if let Some((w, h)) = full::ahead(self) { return RECT { left: 0, top: (self.top * s).round() as i32, right: w, bottom: (self.top * s).round() as i32 + h } }
         if self.full_page { return c }
         RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
     }
@@ -774,7 +777,7 @@ impl Browser {
         for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
-        if active { mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
+        if active { mini::main_back(self) } else { self.overlay.hide(); full::settle(self); mini::main_left(self) }
         self.emit("focus", json!(active));
     }
     pub fn theme_changed(&mut self) {
@@ -793,9 +796,28 @@ impl Browser {
         self.theme_changed();
     }
 
+    /// Die Seite selbst wechselt, das geht als eine Bewegung. Alles andere, was ein Vollbild beendet, schaltet direkt um.
+    fn page_wants_fullscreen(&mut self, on: bool) {
+        let moves = self.full_page != on && if on { self.restore_placement.is_none() } else { self.full_for_page };
+        if !moves { return self.page_fullscreen(on) }
+        self.full_page = false;
+        if !(if on { full::enter(self) } else { full::leave(self) }) {
+            self.full_page = !on;
+            return self.page_fullscreen(on);
+        }
+        (self.full_page, self.full_for_page) = (on, true);
+    }
+    pub fn page_is_full(&self) -> bool { self.full_page }
+    /// Liegt die Seite des aktiven Tabs im Hauptfenster? Sie kann auch fehlen oder im Mini-Player stecken.
+    pub fn shows_page(&self) -> bool { self.tab(self.active).is_some_and(|t| !t.veiled && t.view.as_ref().is_some_and(|v| v.parent() == self.hwnd)) }
+    /// Platz der Leisten, siehe `top` und `right`.
+    pub fn room(&self) -> (f64, f64) { (self.top, self.right) }
+    pub fn set_room(&mut self, room: (f64, f64)) { (self.top, self.right) = room }
+
     /// Video im Vollbild. War das Fenster schon vorher mit F11 im Vollbild, bleibt es danach dabei.
     fn page_fullscreen(&mut self, on: bool) {
         if std::mem::replace(&mut self.full_page, on) == on { return }
+        full::cut(self);
         if on { self.full_for_page = self.restore_placement.is_none() }
         if on == self.restore_placement.is_some() || !self.full_for_page {
             self.arrange();
@@ -814,22 +836,20 @@ impl Browser {
     }
     /// F11. Was der Nutzer selbst wählt, macht das Ende eines Videos nicht rückgängig.
     fn toggle_fullscreen(&mut self) {
+        full::settle(self);
         self.full_for_page = false;
         self.fullscreen(self.restore_placement.is_none());
     }
 
-    fn fullscreen(&mut self, on: bool) {
+    pub fn fullscreen(&mut self, on: bool) {
         if on == self.restore_placement.is_some() { return }
         unsafe {
-            use windows::Win32::Graphics::Gdi::*;
             let style = GetWindowLongW(self.hwnd, GWL_STYLE) as u32;
             if on {
                 let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
                 _ = GetWindowPlacement(self.hwnd, &mut place);
                 self.restore_placement = Some(place);
-                let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-                _ = GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
-                let m = info.rcMonitor;
+                let m = window::monitor(self.hwnd);
                 SetWindowLongW(self.hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW.0) as i32);
                 _ = SetWindowPos(self.hwnd, Some(HWND_TOP), m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED);
             } else if let Some(place) = self.restore_placement.take() {

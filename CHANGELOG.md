@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.2.1
+
+**Besser**
+- Ein Video wächst in einer Bewegung ins Vollbild und wieder zurück. Vorher war dazwischen kurz die umgebaute Seite zu sehen.
+- War das Fenster maximiert, füllt das Vollbild jetzt den ganzen Bildschirm. Unten fehlten acht Bildpunkte.
+
 ## 0.2.0
 
 **Neu**

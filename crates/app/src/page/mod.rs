@@ -285,6 +285,8 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                         if let Some(ui) = &b.ui { _ = ui.web.Reload() }
                         return;
                     }
+                    // Von ihr kommt kein fertiges Bild mehr.
+                    if tab == b.active { crate::full::settle(b) }
                     permissions::left(b, tab);
                     b.patch(tab, |t| (t.loading, t.audible) = (false, false));
                     b.emit("page.failed", json!({"tab": tab}));

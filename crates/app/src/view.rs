@@ -128,7 +128,12 @@ impl View {
     pub fn painted(&self, first: bool, done: impl FnOnce(&mut Browser, bool) + 'static) {
         const NEXT: &str = "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))";
         const FIRST: &str = "new Promise((r) => new PerformanceObserver((l, o) => { o.disconnect(); requestAnimationFrame(() => r(1)) }).observe({ type: 'paint', buffered: true }))";
-        let params = serde_json::json!({"expression": if first { FIRST } else { NEXT }, "awaitPromise": true, "returnByValue": true});
+        self.promise(if first { FIRST } else { NEXT }, done);
+    }
+
+    /// Wie `eval`, wartet aber auf das Versprechen, das `js` ergibt. `false`, wenn es scheitert.
+    pub fn promise(&self, js: &str, done: impl FnOnce(&mut Browser, bool) + 'static) {
+        let params = serde_json::json!({"expression": js, "awaitPromise": true, "returnByValue": true});
         let (method, params) = (wide("Runtime.evaluate"), wide(&params.to_string()));
         let mut done = Some(done);
         let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
