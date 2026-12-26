@@ -411,7 +411,8 @@ export function relayout() { S.pages.forEach((p, i) => { p.nr = i; }); layout();
 // ---- Meldungen
 
 const notice = $('notice');
-export function say(text) { const e = $('say'); e.textContent = text; e.classList.toggle('on', !!text); clearTimeout(say.t); say.t = setTimeout(() => e.classList.remove('on'), 5000); }
+/** `long`: bleibt stehen, bis etwas anderes kommt. */
+export function say(text, long = false) { const e = $('say'); e.textContent = text; e.classList.toggle('on', !!text); clearTimeout(say.t); if (!long) say.t = setTimeout(() => e.classList.remove('on'), 5000); }
 function tell(title, text, buttons = []) {
   const h = document.createElement('h1'), p = document.createElement('p'), row = document.createElement('div');
   h.textContent = title; p.textContent = text ?? '';

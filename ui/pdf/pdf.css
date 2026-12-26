@@ -7,6 +7,8 @@ body { display: grid; grid-template-rows: 44px 1fr; background: light-dark(#dfe3
 .group { display: flex; align-items: center; gap: 2px; min-width: 0 }
 #right { justify-content: flex-end }
 .tool { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-s); color: var(--ink-2); flex: none }
+.tool.worded { width: auto; display: flex; gap: 6px; padding: 0 10px 0 8px; font-size: var(--t-s) }
+.tool[aria-busy="true"] { opacity: .5 }
 .tool.text { width: auto; padding: 0 12px }
 #percent { min-width: 58px; height: 34px; border-radius: var(--r-s); font-size: var(--t-s); font-variant-numeric: tabular-nums; color: var(--ink-2) }
 .tool:active, #percent:active { background: var(--press) }
@@ -139,4 +141,5 @@ select.field option { color: var(--ink) }
   .menu { top: 88px }
   #side { position: absolute; inset: 0 auto 0 0; z-index: 2; box-shadow: var(--lift) }
 }
+@media (max-width: 1000px) { .tool.worded { width: 34px; padding: 0; justify-content: center } .tool.worded span { display: none } }
 @media (max-width: 460px) { #pages #count { display: none } #percent { min-width: 48px } .tool { width: 32px } }
