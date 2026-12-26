@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "pellucid"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64",
  "ed25519-compact",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "pellucid-ai"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64",
  "getrandom 0.3.4",
@@ -581,7 +581,7 @@ dependencies = [
 
 [[package]]
 name = "pellucid-pdf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "serde",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "pellucid-shield"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "adblock",
  "base64",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "pellucid-store"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "memchr",
  "rusqlite",

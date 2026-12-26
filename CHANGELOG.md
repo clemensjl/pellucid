@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.3.0
+
+**Neu**
+- Tab-Gruppen mit Namen und Farbe, zum Einklappen. Eine Gruppe, die du gerade nicht brauchst, legst du weg und holst sie später zurück. Weggelegt belegt sie keinen Arbeitsspeicher.
+- Zwei Seiten nebeneinander: Zieh einen Tab an den Rand der Seite. Den Teiler dazwischen kannst du verschieben.
+- Schnellsuche mit Strg+K: Tabs, Verlauf, Lesezeichen, Downloads, Einstellungen und Befehle in einem Feld. Tippfehler stören sie nicht.
+- PDFs öffnet Pellucid selbst: lesen, suchen, markieren, zeichnen, Notizen, Formulare ausfüllen, unterschreiben, Seiten ordnen.
+- Lesemodus für Artikel, auf Wunsch mit Vorlesen. In den Einstellungen unter „Extras“, anfangs aus.
+- Turbo beim Spielen: Läuft ein Spiel im Vollbild, schlafen die Tabs, und Pellucid gibt Arbeitsspeicher frei. Anfangs aus.
+
+**Besser**
+- Links laden schon, während du auf sie zeigst. Abschaltbar.
+- Die Vorschläge in der Adressleiste finden auch, was du mit Tippfehlern oder in anderer Reihenfolge eingibst.
+
 ## 0.2.1
 
 **Besser**

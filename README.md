@@ -5,13 +5,17 @@ Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet sc
 
 *English version below.*
 
-> Version 0.2, frisch gebaut. Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch zu jung.
+> Version 0.3, noch jung. Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch nicht reif genug.
 
 ![Vorschläge beim Tippen](docs/bilder/vorschlaege.png)
 
 ## Was er kann
 
 - **Surfen:** Tabs oben, Adresse und Suche in einem Feld, Vorschläge aus Verlauf, Lesezeichen und Suchmaschine. Neue Fenster gehen immer als Tab auf. Tabs im Hintergrund schlafen ein und geben Arbeitsspeicher frei.
+- **Ordnung:** Tabs in Gruppen sammeln, einklappen oder weglegen und später zurückholen. Zwei Seiten nebeneinander zeigen, dafür einen Tab an den Rand ziehen.
+- **Schnellsuche:** Strg+K sucht in Tabs, Verlauf, Lesezeichen, Downloads, Einstellungen und Befehlen.
+- **PDF:** lesen, durchsuchen, markieren, zeichnen, Formulare ausfüllen und unterschreiben. Gezeichnet wird das PDF in einem abgeschotteten Prozess ohne Zugriff auf Netz und Dateien.
+- **Extras:** Links laden vor, während du auf sie zeigst. Lesemodus mit Vorlesen und Turbo beim Spielen schaltest du bei Bedarf ein.
 - **Werbung und Tracker:** Braves Filter-Engine mit EasyList, EasyPrivacy und den uBlock-Listen. Je Website abschaltbar.
 - **Erweiterungen:** aus dem Chrome Web Store oder aus einem Ordner. Nicht jede läuft vollständig, siehe unten.
 - **Mini-Player:** Verlässt du einen Tab mit laufendem Video, läuft es in einem kleinen Fenster weiter. Abschaltbar.
@@ -78,7 +82,9 @@ Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgeliefert
 
 Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, your ChatGPT plan, the Claude Code program installed on your PC, or a local model.
 
-This is version 0.2. Chrome extensions can be installed, but not all of them work fully: there are no side panels, no extension shortcuts, no screenshots and no Manifest V2. An extension with access to all websites can read everything there, as in any browser. Bookmarks and history can be imported from Chrome- and Firefox-based browsers, passwords and cookies cannot. There is no sync yet, and ad blocking inside YouTube videos is not guaranteed. When you leave a tab with a playing video, it continues in a small window, which you can turn off.
+This is version 0.3. Tabs can be grouped, put away and brought back, two pages can sit side by side, and Ctrl+K searches tabs, history, bookmarks, settings and commands. PDFs open in a built-in viewer that can highlight, draw, fill in forms and sign. A reading mode and a gaming mode that frees memory are optional.
+
+Chrome extensions can be installed, but not all of them work fully: there are no side panels, no extension shortcuts, no screenshots and no Manifest V2. An extension with access to all websites can read everything there, as in any browser. Bookmarks and history can be imported from Chrome- and Firefox-based browsers, passwords and cookies cannot. There is no sync yet, and ad blocking inside YouTube videos is not guaranteed. When you leave a tab with a playing video, it continues in a small window, which you can turn off.
 
 **Install:** download `pellucid.exe` from the [release page](https://github.com/clemensjl/pellucid/releases/latest) and start it. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. If you got the file from that page, choose **More info**, then **Run anyway**. Pellucid then offers to set itself up, no administrator password needed. It looks for updates on GitHub, which you can turn off, and installs them only when you click.
 
