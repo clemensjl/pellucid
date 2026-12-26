@@ -18,6 +18,8 @@ const LIGHT = [6.7, 8.6, 10, 11.6, 13.6, 16.8];
 export function run(root, ctx) {
   const { t, state } = ctx;
   let variant = '', step = 0, hour = LIGHT[0], ends = [], ready = false;
+  // Der Anbieter gehört zur Wahl davor. So steht die Zahl der Schritte von Anfang an fest.
+  const number = (name) => ['welcome', 'variant', 'import', 'extras', 'ready'].indexOf(name === 'provider' ? 'variant' : name) + 1;
   const ways = () => ['welcome', 'variant', ...(variant === 'ai' ? ['provider'] : []), 'import', 'extras', 'ready'];
   const own = { ...ctx, state, end: (f) => ends.push(f), on: (e, f) => { const off = ctx.on(e, f); if (off) ends.push(off); return off; } };
   // Das Bild läuft über mehrere Schritte und meldet sich selbst ab.
@@ -74,11 +76,12 @@ export function run(root, ctx) {
         };
       },
       variant() {
-        const pick = (v) => h('button.pg-way', { 'aria-current': variant === v ? 'true' : null, onclick: async (e) => {
+        // Der Name der Kachel ist ihre Aufschrift. Sonst liest ein Bildschirmleser den ganzen Text als Namen vor.
+        const pick = (v) => h('button.pg-way', { 'aria-labelledby': `way-${v}`, 'aria-describedby': `way-${v}-text way-${v}-list`, 'aria-current': variant === v ? 'true' : null, onclick: async (e) => {
           const b = e.currentTarget;
           try { await busy(b.querySelector('.pg-way-go'), t('setup.saving'), () => save(ctx, 'variant', v)); variant = v; go(2); } catch (err) { error(err); }
-        } }, sketch(v), h('strong', {}, t(`setup.${v}`)), h('span.pg-way-text', {}, t(`setup.${v}_text`)),
-        h('span.pg-way-list', {}, [1, 2, 3].map((n) => h('span', {}, t(`setup.${v}_${n}`)))), h('span.pg-way-go', {}, t(`setup.${v}_go`)));
+        } }, sketch(v), h('strong', {}, t(`setup.${v}`)), h('span.pg-way-text', { id: `way-${v}-text` }, t(`setup.${v}_text`)),
+        h('span.pg-way-list', { id: `way-${v}-list` }, [1, 2, 3].map((n) => h('span', {}, t(`setup.${v}_${n}`)))), h('span.pg-way-go', { id: `way-${v}` }, t(`setup.${v}_go`)));
         return { title: t('setup.variant'), text: t('setup.variant_text'), body: h('div.pg-ways', {}, pick('lite'), pick('ai')) };
       },
       provider() {
@@ -96,9 +99,9 @@ export function run(root, ctx) {
         return { title: t('setup.import'), text: t('setup.import_text'), body: importer(own, { open: true, onstate: set }), next };
       },
       extras() {
-        const next = h('button.pg-btn', { onclick: () => go(step + 1) }, t('setup.skip'));
-        const touched = () => { next.classList.add('main'); next.replaceChildren(t('setup.next')); };
-        return { title: t('setup.extras'), text: t('setup.extras_text'), body: extras(own, { onchange: touched, onerror: error }), next };
+        // Die Schalter gelten so, wie sie stehen. Hier gibt es nichts zu überspringen.
+        const next = h('button.pg-btn.main', { onclick: () => go(step + 1) }, t('setup.next'));
+        return { title: t('setup.extras'), text: t('setup.extras_text'), body: extras(own, { onerror: error }), next };
       },
       ready() {
         const next = h('button.pg-btn.main', { onclick: () => finish(next) }, t('setup.finish'));
@@ -117,7 +120,7 @@ export function run(root, ctx) {
       const title = h('h1', { id: 'pg-setup-title', tabIndex: -1 }, s.title);
       const err = h('div.pg-setup-err', { role: 'alert' });
       const back = step > 0 && h('button.pg-link', { onclick: () => go(step - 1) }, t('setup.back'));
-      const count = step > 0 && h('span.pg-setup-count', {}, variant ? t('setup.count', { n: step + 1, all: all.length }) : t('setup.count_open', { n: step + 1 }));
+      const count = step > 0 && h('span.pg-setup-count', {}, t('setup.count', { n: number(name), all: 5 }));
       page.setAttribute('aria-labelledby', 'pg-setup-title');
       page.dataset.step = name;
       if (s.wide) {
