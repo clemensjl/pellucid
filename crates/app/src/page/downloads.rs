@@ -27,6 +27,8 @@ pub struct Downloads {
     /// Zuletzt an WebView2 gegebener Ordner.
     folder: RefCell<Option<PathBuf>>,
     asking: bool,
+    /// Von vorn begonnene: der Hilfstab und der alte Eintrag, den der neue Download ersetzt.
+    again: Vec<(u32, u64)>,
     /// Hier ist die Rückfrage von WebView2 offen, siehe `check`.
     pub reviewing: Option<ICoreWebView2_9>,
 }
@@ -35,6 +37,16 @@ struct Asked { id: u64, tab: u32, empty: bool, path: PathBuf, args: ICoreWebView
 
 /// Einstellung `download_ask`. Als Schalter außerhalb, weil WebView2 die Antwort sofort will.
 static ASK: AtomicBool = AtomicBool::new(false);
+/// Was gerade über „… speichern unter“ im Rechtsklickmenü läuft. Dort hat WebView2 schon nach dem Ort gefragt.
+static PLACED: Mutex<String> = Mutex::new(String::new());
+pub fn placed(url: &str) { *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = url.into() }
+/// Gilt für genau diese Adresse und nur einmal.
+fn take_placed(url: &str) -> bool {
+    let mut placed = PLACED.lock().unwrap_or_else(|e| e.into_inner());
+    let same = !url.is_empty() && *placed == url;
+    if same { placed.clear() }
+    same
+}
 
 struct Download {
     id: u64,
@@ -184,7 +196,8 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
             if uninvited { args.SetCancel(true)? }
             // Ein Tab, der nur für diesen Download aufging, hat nie eine Seite gezeigt.
             let empty = web.is_some_and(|w| matches!(text(|p| w.Source(p)).as_str(), "" | "about:blank"));
-            if !uninvited && ASK.load(Ordering::Relaxed) {
+            let placed = take_placed(&text(|p| op.Uri(p)));
+            if !uninvited && !placed && ASK.load(Ordering::Relaxed) {
                 let deferral = args.GetDeferral()?;
                 ui_thread::later(move |b| choose(b, Asked { id: 0, tab, empty, path, args, op, deferral }));
             } else {
@@ -229,6 +242,7 @@ fn choose(b: &mut Browser, mut asked: Asked) {
                 Some(path) => started(b, a.tab, a.op, path, a.empty),
                 // Nie begonnen, also auch nichts für die Liste.
                 None => {
+                    b.page.downloads.again.retain(|(tab, _)| *tab != a.tab);
                     drop_empty(b, a.tab, a.empty);
                     release(b);
                 }
@@ -261,8 +275,9 @@ fn target(b: &Browser) -> PathBuf {
 
 fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool) {
     let list = &mut b.page.downloads;
-    list.next += 1;
-    let id = list.next;
+    // Der neue Anlauf übernimmt Nummer und Platz des alten Eintrags.
+    let old = list.again.iter().position(|a| a.0 == tab).map(|i| list.again.remove(i).1).and_then(|old| list.list.iter().position(|d| d.id == old));
+    let id = if let Some(at) = old { list.list.remove(at).id } else { list.next += 1; list.next };
     let mut url = text(|p| unsafe { op.Uri(p) });
     // Eingebettete Dateien tragen ihren ganzen Inhalt in der Adresse.
     if url.starts_with("data:") { url = "data:".into() }
@@ -426,7 +441,10 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     }
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
     // Ohne Nummer: der Ordner, in dem Downloads landen.
-    if cmd == "download.folder" && args["id"].is_null() { return background(move || reply.send(open_folder().map(|_| Value::Null))) }
+    if cmd == "download.folder" && args["id"].is_null() {
+        let dir = target(b);
+        return background(move || reply.send(open_folder(&dir).map(|_| Value::Null)));
+    }
     let id = args["id"].as_u64().unwrap_or(0);
     if cmd == "download.restore" {
         let d = &mut b.page.downloads;
@@ -471,14 +489,15 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     reply.send(Ok(b.page.downloads.json()));
 }
 
-/// Lässt sich eine Übertragung nicht fortsetzen, beginnt sie von vorn. Der alte Eintrag verschwindet.
+/// Lässt sich eine Übertragung nicht fortsetzen, beginnt sie von vorn. Der alte Eintrag bleibt, bis der neue Download wirklich läuft.
 fn restart(b: &mut Browser, id: u64) -> std::result::Result<(), &'static str> {
     let url = b.page.downloads.find(id).map(|d| d.url.clone()).unwrap_or_default();
     if !url.starts_with("https://") && !url.starts_with("http://") { return Err("err.dl_again") }
     // Wie ein Klick auf den Link: Ein leerer Hilfstab lädt und schließt sich, sobald der Download steht.
-    b.page.downloads.list.retain(|d| d.id != id);
     let from = b.active;
-    b.open(&url, Some(from), true);
+    let tab = b.open(&url, Some(from), true);
+    b.page.downloads.again.retain(|(_, old)| *old != id);
+    b.page.downloads.again.push((tab, id));
     Ok(())
 }
 
@@ -501,14 +520,12 @@ fn open(path: &Path) -> std::result::Result<(), String> {
     }
 }
 
-fn open_folder() -> std::result::Result<(), String> {
-    let done = with_com(|| unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
-        let result = ShellExecuteW(None, w!("open"), PCWSTR(path.0), None, None, SW_SHOWNORMAL).0 as isize;
-        CoTaskMemFree(Some(path.0 as _));
-        (result > 32).then_some(())
-    });
-    done.ok_or("Der Ordner ist nicht mehr da".into())
+fn open_folder(dir: &Path) -> std::result::Result<(), String> {
+    // Ein gewählter Ordner entsteht sonst erst mit dem ersten Download.
+    _ = std::fs::create_dir_all(dir);
+    let path = wide_path(dir);
+    let result = with_com(|| unsafe { ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL) }.0 as isize);
+    if result > 32 { Ok(()) } else { Err("err.dl_folder".into()) }
 }
 
 fn reveal(path: &Path) -> std::result::Result<(), String> {
@@ -530,5 +547,20 @@ fn with_com<T>(f: impl FnOnce() -> T) -> T {
         let result = f();
         if ready { CoUninitialize() }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_by_menu_is_not_asked_twice() {
+        placed("https://a.at/bild.png");
+        assert!(!take_placed("https://a.at/anderes.png"));
+        assert!(take_placed("https://a.at/bild.png"));
+        assert!(!take_placed("https://a.at/bild.png"), "gilt nur einmal");
+        placed("");
+        assert!(!take_placed(""));
     }
 }

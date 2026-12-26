@@ -9,7 +9,7 @@ use windows::{
     core::{BOOL, Interface, Result},
 };
 
-use super::{entries::{self, Act, Item, Media, Seen}, spelling};
+use super::{downloads, entries::{self, Act, Item, Media, Seen}, spelling};
 use crate::{ai_bridge, browser::{Browser, language, search_url}, extensions, groups, ipc::{self, Reply}, mini, pdf, private, split, ui_thread, view::text, window};
 
 /// So lange wartet das Menü auf Vorschläge der Rechtschreibprüfung. Danach kommt es ohne: Einträge, die nachträglich
@@ -112,7 +112,8 @@ fn seen(b: &Browser, from: From, target: &ICoreWebView2ContextMenuTarget) -> Res
                 _ => Media::None,
             },
             link: if flag(&|v| target.HasLinkUri(v)) { text(|p| target.LinkUri(p)) } else { String::new() },
-            source: if flag(&|v| target.HasSourceUri(v)) { text(|p| target.SourceUri(p)) } else { String::new() },
+            // `HasSourceUri` sagt auch bei Bildern mit Adresse nein, darum gleich die Adresse selbst.
+            source: text(|p| target.SourceUri(p)),
             selected: if flag(&|v| target.HasSelection(v)) { text(|p| target.SelectionText(p)) } else { String::new() },
             editable: flag(&|v| target.IsEditable(v)),
             german: b.german(), tab: id.is_some(),
@@ -223,7 +224,14 @@ pub fn closed(b: &mut Browser, nr: &str) {
     if let Some(web) = o.calm.filter(|_| o.from != From::Overlay) { ai_bridge::devtools(&web, "Emulation.setFocusEmulationEnabled", &json!({"enabled": false}), |_| {}) }
     if let Some((args, deferral)) = o.event {
         unsafe {
-            if let Some(Act::Command(id)) = o.picked { _ = args.SetSelectedCommandId(id) }
+            if let Some(Act::Command(id)) = o.picked {
+                match o.seen.items.iter().find(|i| i.command == id).map(|i| i.name.as_str()) {
+                    Some("saveLinkAs") => downloads::placed(&o.seen.link),
+                    Some("saveImageAs" | "saveMediaAs") => downloads::placed(&o.seen.source),
+                    _ => {}
+                }
+                _ = args.SetSelectedCommandId(id);
+            }
             _ = deferral.Complete();
         }
     }

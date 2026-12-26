@@ -1123,6 +1123,12 @@ impl Browser {
                         }
                     }
                     args.SetHandled(true)?;
+                    if name == "private" {
+                        let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                        args.PhysicalKeyStatus(&mut status)?;
+                        // Gehalten soll nicht ein Fenster nach dem anderen aufgehen.
+                        if status.WasKeyDown.as_bool() { return Ok(()) }
+                    }
                     let name = if name == "palette" && tab.is_some() { "palette.page" } else { name };
                     ui_thread::later(move |b| b.shortcut(name));
                 }

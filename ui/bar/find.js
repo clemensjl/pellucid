@@ -4,7 +4,7 @@
 import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
 import { icon } from './icons.js';
-import { activeTab } from './state.js';
+import { activeTab, internal } from './state.js';
 import { seat } from './split.js';
 
 const box = document.getElementById('address');
@@ -13,7 +13,8 @@ let root = null, over = null, last = '', ask = 0, tell = () => {};
 // F3 in der Seite springt weiter, ohne dass die Leiste gefragt hat.
 on('find', (r) => { if (root) tell(r); });
 // Auf einer neuen Seite gilt die alte Suche nicht mehr.
-on('tab', (d) => { if (over?.tab === d.id && d.loading && plain(d.url) !== over.url) close(); });
+// Eigene Seiten und Fehlerseiten zeichnet die Oberfläche selbst, sie räumen dabei den Platz leer.
+on('tab', (d) => { if (over?.tab === d.id && (d.loading && plain(d.url) !== over.url || internal(d) || !!d.error !== over.error)) close(); });
 on('win', (d) => { if (over && d.page_fullscreen) close(); });
 const plain = (url) => url.split('#')[0];
 function room() {
@@ -62,7 +63,7 @@ export async function open() {
     e.preventDefault();
   });
   root.append(icon('search'), input, count, button('up', 'find.prev', () => look(-1)), button('down', 'find.next', () => look(1)), button('close', 'find.close', () => close(true)));
-  over = pdf ? null : { tab: tab.id, url: plain(tab.url), sizes: new ResizeObserver(room) };
+  over = pdf ? null : { tab: tab.id, url: plain(tab.url), error: !!tab.error, sizes: new ResizeObserver(room) };
   if (over) {
     root.className = 'over';
     root.style.top = `${TOP}px`;
