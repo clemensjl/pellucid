@@ -4,7 +4,9 @@
 Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussbericht genannt, nichts wird umbenannt.
 
 ## Tab-Objekt
-`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
+`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, safety, blocked, asleep}`
+
+`safety`: `secure`, `mixed` (Teile unverschlüsselt), `open` (HTTP), `warning` (Warnung vor falschem Zertifikat), `accepted` (falsches Zertifikat, trotzdem geöffnet) oder leer: unbekannt, eigene Seite, dieser PC. `secure` heißt `safety == "secure"`. Ein Schloss gibt es nur dafür
 `group`: Kennung der Tab-Gruppe oder 0. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
@@ -69,6 +71,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |

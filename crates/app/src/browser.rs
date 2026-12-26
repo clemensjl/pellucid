@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -29,7 +29,9 @@ pub struct Tab {
     pub muted: bool,
     pub back: bool,
     pub forward: bool,
-    pub secure: bool,
+    /// Was Chromium über die Verbindung sagt, und ob es das seit dem letzten Seitenwechsel schon getan hat.
+    pub link: safety::Link,
+    pub link_told: bool,
     pub blocked: u32,
     pub opener: Option<u32>,
     pub view: Option<View>,
@@ -48,10 +50,11 @@ pub struct Tab {
 impl Tab {
     pub fn internal(&self) -> bool { self.url.starts_with("pellucid:") }
     pub fn json(&self) -> Value {
+        let safety = safety::name(&self.url, self.link);
         json!({
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
-            "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
+            "back": self.back, "forward": self.forward, "secure": safety == "secure", "safety": safety, "blocked": self.blocked,
             "asleep": (self.view.is_none() || self.napping) && !self.internal(), "group": self.group,
         })
     }
@@ -370,7 +373,7 @@ impl Browser {
         });
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
-            pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
+            pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
             opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
@@ -622,7 +625,7 @@ impl Browser {
                 Ok(())
             })), &mut token)?;
             web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0 }));
+                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.link_told = false }));
                 Ok(())
             })), &mut token)?;
             web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, args| {
@@ -781,6 +784,7 @@ impl Browser {
     /// `fresh`: neues Dokument. Sonst hat die Seite nur ihre Adresse gewechselt, wie YouTube beim nächsten Video.
     fn navigated(&mut self, id: u32, url: String, fresh: bool) {
         let url = pdf::navigated(self, id, url);
+        if fresh { safety::arrived(self, id) }
         let page = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
         let Some(tab) = self.tab_mut(id) else { return };
         if page(&tab.url) != page(&url) {
@@ -799,7 +803,6 @@ impl Browser {
         self.page_says(id, |t| {
             // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
             if t.url.strip_prefix("view-source:") == Some(&url) { return }
-            t.secure = url.starts_with("https://");
             t.url = url;
         });
         mini::navigated(self, id);

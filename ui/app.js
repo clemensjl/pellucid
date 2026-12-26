@@ -125,7 +125,7 @@ function shieldPanel(at, align) {
   if (address.editing() && at !== $('shield')) return;
   float.toggle('shield', {
     at, align, w: 304, h: 420,
-    data: { id: tab.id, url: tab.url, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
+    data: { id: tab.id, url: tab.url, safety: tab.safety, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
     onPick: (d) => d.settings && ctx.newTab('pellucid:settings'),
   });
 }

@@ -3,6 +3,7 @@ pub mod default_app;
 mod downloads;
 mod menu;
 mod permissions;
+pub mod safety;
 mod sleep;
 
 use serde_json::{Value, json};
@@ -158,6 +159,7 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = watch(b, tab, view) { eprintln!("Seite: {e}") }
     if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
+    if let Err(e) = safety::watch(tab, &view.web) { eprintln!("Verbindung: {e}") }
     if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
     if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
 }
@@ -602,6 +604,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.distrust" => return safety::distrust(b, id, reply),
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
