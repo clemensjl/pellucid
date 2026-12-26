@@ -3,6 +3,8 @@
 `call(cmd, args)` → Promise, `on(event, f)`. Beides in `ui/ipc.js`. Maße immer in CSS-Pixeln.
 Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussbericht genannt, nichts wird umbenannt.
 
+Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust schickt dafür `err.<kennung>`, Angaben dazu je in einer eigenen Zeile; `ui/ipc.js` macht mit `ui/error-words.js` den Satz in der Sprache der Oberfläche daraus, auch bei `error.message` in Ereignissen. `name` und `detail` bei `ai.providers` sind roh, dafür gibt es `inWords()`. Eine neue Kennung braucht Deutsch und Englisch, ein Test prüft das. Erweiterungen, Übernahme und Update haben eigene kurze Kennungen.
+
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, safety, blocked, asleep}`
 
@@ -159,7 +161,7 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
 `plain: true` heißt: Der Nutzer hat bestätigt, dass der Schlüssel unverschlüsselt an eine http-Adresse außerhalb dieses PCs gehen darf. Ohne das antworten `ai.models`, `ai.test` und `ai.key` dort mit einem Fehler. `ai.key` merkt sich die Bestätigung zusammen mit dem Schlüssel und seiner Adresse.
-`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit „Gestoppt“.
+`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit `err.stopped`.
 
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site, form}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.

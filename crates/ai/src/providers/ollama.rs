@@ -105,7 +105,7 @@ impl Provider for Ollama {
             Ok(stop.is_some())
         }).map_err(|failure| {
             if failure.message.contains("does not support tools") {
-                error("other", "Dieses Modell kann keine Werkzeuge bedienen. Nimm ein anderes, zum Beispiel qwen3.")
+                error("other", "err.ai_tools")
             } else { failure }
         })?;
         let Some(stop) = stop else { return Err(self.0.lost()) };
@@ -125,9 +125,9 @@ impl Provider for Ollama {
 pub fn state(limit: Duration) -> (&'static str, String) {
     let ollama = Ollama::new(&address());
     match ollama.0.get("/api/tags", limit) {
-        Ok(list) if list["models"].as_array().is_some_and(Vec::is_empty) => ("ready", "Noch kein Modell geladen. Hol dir eines mit „ollama pull qwen3“.".into()),
+        Ok(list) if list["models"].as_array().is_some_and(Vec::is_empty) => ("ready", "err.ollama_empty".into()),
         Ok(_) => ("ready", String::new()),
-        Err(_) if process::find("ollama").is_some() => ("offline", "Ollama ist installiert, läuft aber nicht. Starte es über das Startmenü.".into()),
-        Err(_) => ("missing", "Ollama ist nicht installiert. Du bekommst es auf ollama.com.".into()),
+        Err(_) if process::find("ollama").is_some() => ("offline", "err.ollama_off".into()),
+        Err(_) => ("missing", "err.ollama_missing".into()),
     }
 }

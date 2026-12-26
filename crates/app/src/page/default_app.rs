@@ -101,7 +101,7 @@ fn register(root: &str, exe: &str) -> Result<(), String> {
         let result = unsafe {
             RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), REG_SZ.0, Some(data.as_ptr() as _), data.len() as u32 * 2)
         };
-        if result != ERROR_SUCCESS { return Err(format!("Windows hat die Anmeldung abgelehnt ({})", result.0)) }
+        if result != ERROR_SUCCESS { return Err(format!("err.default\n{}", result.0)) }
     }
     Ok(())
 }

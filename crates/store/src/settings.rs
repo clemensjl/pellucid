@@ -61,7 +61,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
     if ok {
         Ok(value)
     } else {
-        Err(format!("Ungültiger Wert für {key}"))
+        Err(format!("err.value\n{key}"))
     }
 }
 
@@ -82,9 +82,9 @@ fn text(value: &Value, max: usize) -> Option<&str> {
 }
 
 fn ai(value: Value) -> Result<Value> {
-    let bad = |what: &str| format!("Ungültiger Wert für ai.{what}");
+    let bad = |what: &str| format!("err.value\nai.{what}");
     let Value::Object(given) = value else {
-        return Err("Ungültiger Wert für ai".into());
+        return Err("err.value\nai".into());
     };
     let mut out = defaults()["ai"].clone();
     for (key, value) in given {

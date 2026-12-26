@@ -130,7 +130,7 @@ impl Provider for Anthropic {
         match events.stop.as_str() {
             "refusal" => Err(refused()),
             "schema_enforcement_failed" => Err(super::broken_call()),
-            "model_context_window_exceeded" => Err(error("other", "Das Gespräch ist zu lang für dieses Modell. Fang ein neues Gespräch an.")),
+            "model_context_window_exceeded" => Err(error("other", "err.too_long")),
             stop => finish(events.text, events.calls, stop == "max_tokens"),
         }
     }

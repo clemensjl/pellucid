@@ -40,7 +40,7 @@ const ALL: [(&str, &str, &str); 8] = [
     ("openrouter", "OpenRouter", "key"),
     ("ollama", "Ollama", "none"),
     ("lmstudio", "LM Studio", "none"),
-    ("compatible", "Eigener Server", "key"),
+    ("compatible", "err.own_server", "key"),
 ];
 
 /// Länger darf kein einzelner Anbieter `list` aufhalten.
@@ -85,11 +85,11 @@ fn probe(id: &str, base_url: &str, cancel: &Cancel) -> (&'static str, String) {
     match id {
         "claude_code" => match claude_code::state(PROBE, cancel) {
             // Sonst zahlt der Nutzer ahnungslos doppelt.
-            ("ready", _) if std::env::var_os("ANTHROPIC_API_KEY").is_some() => ("ready", "Achtung: In Windows ist ANTHROPIC_API_KEY gesetzt. Claude Code rechnet darüber ab statt über dein Abo.".into()),
+            ("ready", _) if std::env::var_os("ANTHROPIC_API_KEY").is_some() => ("ready", "err.cc_paid".into()),
             state => state,
         },
         "codex" if chatgpt::ChatGpt::new().signed_in() => ("ready", String::new()),
-        "codex" => ("signed_out", "Melde dich mit deinem ChatGPT-Konto an.".into()),
+        "codex" => ("signed_out", "err.gpt_first".into()),
         "ollama" => ollama::state(PROBE),
         "lmstudio" => chat::state_lmstudio(PROBE),
         "compatible" => match stored(id, base_url) {
@@ -98,7 +98,7 @@ fn probe(id: &str, base_url: &str, cancel: &Cancel) -> (&'static str, String) {
         },
         _ => match keys::read(id) {
             Ok(Some(_)) => ("ready", String::new()),
-            Ok(None) => ("no_key", "Trag einen API-Schlüssel ein.".into()),
+            Ok(None) => ("no_key", "err.key_enter".into()),
             Err(error) => ("no_key", error.message),
         },
     }
@@ -122,7 +122,7 @@ const PLAIN: &str = "\nplain";
 /// Könnte unterwegs jemand mitlesen?
 fn exposed(base: &str) -> bool { base.starts_with("http://") && !http::is_local(base) }
 fn readable() -> Error {
-    error("auth", "Der Schlüssel ginge unverschlüsselt durchs Netz, jeder unterwegs könnte ihn mitlesen. Nimm eine https-Adresse, oder gib den Schlüssel in den Einstellungen unter KI neu ein und bestätige es dort.")
+    error("auth", "err.key_plain")
 }
 fn for_address(key: Option<Key>, base_url: &str) -> Result<Option<Key>> {
     let base = chat::normalize(base_url)?;
@@ -141,7 +141,7 @@ pub fn open(id: &str, base_url: &str, candidate: &str, plain: bool) -> Result<Ar
     if id == "compatible" && !candidate.is_empty() && !plain && exposed(&chat::normalize(base_url)?) { return Err(readable()) }
     let find = || if candidate.is_empty() { stored(id, base_url) } else { Ok(Some(Key::new(candidate))) };
     let key = |name: &str| find()?
-        .ok_or_else(|| error("auth", format!("Für {name} ist kein Schlüssel hinterlegt. Trag ihn in den Einstellungen unter KI ein.")));
+        .ok_or_else(|| error("auth", format!("err.key_missing\n{name}")));
     Ok(match id {
         "anthropic" => Arc::new(anthropic::Anthropic::new(anthropic::BASE, key("Anthropic")?)),
         "openai" => Arc::new(openai::OpenAi::new(openai::BASE, key("OpenAI")?)),
@@ -152,7 +152,7 @@ pub fn open(id: &str, base_url: &str, candidate: &str, plain: bool) -> Result<Ar
         "claude_code" => Arc::new(claude_code::ClaudeCode::find()?),
         // Ohne Anmeldung sagt die erste Anfrage, wo man sich anmeldet.
         "codex" => Arc::new(chatgpt::ChatGpt::new()),
-        _ => return Err(error("other", "Diesen KI-Anbieter kennt Pellucid nicht. Wähl in den Einstellungen einen anderen.")),
+        _ => return Err(error("other", "err.ai_unknown")),
     })
 }
 
@@ -160,7 +160,7 @@ pub fn open(id: &str, base_url: &str, candidate: &str, plain: bool) -> Result<Ar
 fn clean(key: &str) -> Result<&str> {
     let key = key.trim();
     if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err(error("auth", "Der Schlüssel enthält Leerzeichen oder Sonderzeichen. Kopier ihn noch einmal vollständig."));
+        return Err(error("auth", "err.key_broken"));
     }
     Ok(key)
 }
@@ -169,7 +169,7 @@ fn clean(key: &str) -> Result<&str> {
 /// Der von `compatible` gilt danach nur für `base_url`.
 pub fn set_key(id: &str, key: &str, base_url: &str, plain: bool) -> Result<()> {
     if !matches!(id, "anthropic" | "openai" | "openrouter" | "compatible" | "lmstudio") {
-        return Err(error("other", "Dieser Anbieter braucht keinen Schlüssel."));
+        return Err(error("other", "err.key_unneeded"));
     }
     let key = clean(key)?;
     if id != "compatible" || key.is_empty() { return keys::write(id, key) }
@@ -179,13 +179,13 @@ pub fn set_key(id: &str, key: &str, base_url: &str, plain: bool) -> Result<()> {
 /// „Sign in with ChatGPT“ für `codex`. `open` öffnet die übergebene Adresse in einem Tab; die Funktion
 /// blockiert, bis der Nutzer dort fertig ist oder `cancel` greift.
 pub fn sign_in(id: &str, open: &dyn Fn(&str), cancel: &Cancel) -> Result<()> {
-    if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
+    if id != "codex" { return Err(error("other", "err.ai_no_login")); }
     chatgpt::ChatGpt::new().sign_in(None, open, cancel)
 }
 
 /// Widerruft die Anmeldung aus `sign_in`.
 pub fn sign_out(id: &str) -> Result<()> {
-    if id != "codex" { return Err(error("other", "Bei diesem Anbieter meldest du dich nicht in Pellucid an.")); }
+    if id != "codex" { return Err(error("other", "err.ai_no_login")); }
     chatgpt::ChatGpt::new().sign_out()
 }
 
@@ -194,7 +194,7 @@ pub fn sign_out(id: &str) -> Result<()> {
 fn error(kind: &'static str, message: impl Into<String>) -> Error {
     Error { kind, message: message.into() }
 }
-fn stopped() -> Error { error("stopped", "Abgebrochen.") }
+fn stopped() -> Error { error("stopped", "err.stopped") }
 
 /// Zufällige Kennung, für Angreifer nicht vorhersagbar.
 fn nonce() -> String {
@@ -224,22 +224,22 @@ fn arguments(raw: &str) -> Result<Value> {
     }
 }
 fn broken_call() -> Error {
-    error("other", "Das Modell hat einen unlesbaren Werkzeugaufruf geschickt. Versuch es noch einmal oder nimm ein größeres Modell.")
+    error("other", "err.ai_call")
 }
 fn refused() -> Error {
-    error("other", "Das Modell hat diese Anfrage abgelehnt. Formulier sie anders oder nimm ein anderes Modell.")
+    error("other", "err.ai_refused")
 }
 
 /// Abschluss einer Antwort. Abgeschnittener Text ist brauchbar, ein abgeschnittener Werkzeugaufruf nicht.
 fn finish(text: String, calls: Vec<Part>, cut: bool) -> Result<Vec<Part>> {
     if cut && (!calls.is_empty() || text.trim().is_empty()) {
-        return Err(error("other", "Die Antwort wurde zu lang und ist abgeschnitten. Stell eine kleinere Frage oder nimm ein anderes Modell."));
+        return Err(error("other", "err.ai_cut"));
     }
     let mut parts = Vec::new();
     if !text.trim().is_empty() { parts.push(Part::Text(text)); }
     parts.extend(calls);
     if parts.is_empty() {
-        return Err(error("other", "Das Modell hat nichts geantwortet. Versuch es noch einmal."));
+        return Err(error("other", "err.ai_silent"));
     }
     Ok(parts)
 }

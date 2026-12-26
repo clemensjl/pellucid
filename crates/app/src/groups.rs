@@ -225,7 +225,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let tabs = split::whole(b, &tabs);
     match cmd {
         "group.new" => {
-            let Some(first) = tabs.first().copied() else { return reply.send(Err("Kein Tab".into())) };
+            let Some(first) = tabs.first().copied() else { return reply.send(Err("err.tab_gone".into())) };
             let color = args["color"].as_str().and_then(color).map_or_else(|| b.groups.free_color(), Into::into);
             let id = b.groups.add(name(args["name"].as_str().unwrap_or_default()), color, false);
             join(b, &tabs, id);
@@ -236,7 +236,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             return reply.send(Ok(json!(id)));
         }
         "group.add" => {
-            if b.groups.find(id).is_none() { return reply.send(Err("Die Gruppe gibt es nicht mehr".into())) }
+            if b.groups.find(id).is_none() { return reply.send(Err("err.group_gone".into())) }
             // Angehängt wird hinten.
             let end = b.tabs.iter().filter(|t| !tabs.contains(&t.id)).take_while(|t| t.group != id).count() + b.tabs.iter().filter(|t| t.group == id && !tabs.contains(&t.id)).count();
             join(b, &tabs, id);

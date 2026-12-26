@@ -315,7 +315,7 @@ impl Shield {
     /// Holt neue Listen. `true`, wenn sich etwas geändert hat. Hintergrund-Thread.
     pub fn update(&self) -> Result<bool, String> {
         let _work = self.work.lock().unwrap();
-        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&self.dir).map_err(disk)?;
         let mut state = self.state();
         if state.checked < lists::seed_time() { state = State::default() }
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -335,11 +335,11 @@ impl Shield {
                 Ok(Some((etag, text))) => {
                     let mut gz = GzEncoder::new(vec![], Compression::fast());
                     let saved = gz.write_all(text.as_bytes()).and_then(|_| gz.finish()).and_then(|d| write(&self.list_path(list.id), &d));
-                    saved.map_err(|e| e.to_string())?;
+                    saved.map_err(disk)?;
                     state.lists.insert(list.id.into(), etag);
                     changed = true;
                 }
-                Err(e) => failed = Some(format!("{}: {e}", list.id)),
+                Err(e) => failed = Some(e),
             }
         }
         if changed {
@@ -348,7 +348,7 @@ impl Shield {
             if !ready.sane() {
                 self.clean(&State::default(), &path);
                 _ = fs::remove_file(self.dir.join("state.json"));
-                return Err("Die neuen Listen sind unbrauchbar, die bisherigen bleiben.".into());
+                return Err("err.lists_bad".into());
             }
             self.swap(ready);
             self.clean(&state, &path);
@@ -356,7 +356,7 @@ impl Shield {
         // Nur eine vollständige Prüfung zählt, sonst kommt der nächste Versuch früher.
         if failed.is_none() { state.checked = now() } else { state.checked = state.checked.max(lists::seed_time()) }
         self.updated.store(state.checked, Relaxed);
-        write(&self.dir.join("state.json"), &serde_json::to_vec(&state).unwrap_or_default()).map_err(|e| e.to_string())?;
+        write(&self.dir.join("state.json"), &serde_json::to_vec(&state).unwrap_or_default()).map_err(disk)?;
         failed.map_or(Ok(changed), Err)
     }
 
@@ -406,19 +406,22 @@ fn covers(site: &str, host: &str) -> bool {
     host.strip_suffix(site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
+fn disk(e: std::io::Error) -> String { format!("err.lists_save\n{e}") }
+fn net(e: ureq::Error) -> String { eprintln!("Listen: {e}"); "err.lists_net".into() }
+
 /// `None`: unverändert.
 fn fetch(agent: &ureq::Agent, list: &lists::List, etag: Option<&str>) -> Result<Option<(String, String)>, String> {
     let mut request = agent.get(list.url);
     if let Some(etag) = etag.filter(|e| !e.is_empty()) { request = request.header("If-None-Match", etag) }
-    let mut response = request.call().map_err(|e| e.to_string())?;
+    let mut response = request.call().map_err(net)?;
     match response.status().as_u16() {
         304 => return Ok(None),
         200 => {}
-        code => return Err(format!("Antwort {code}")),
+        code => return Err(format!("err.lists_answer\n{code}")),
     }
     let etag = response.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    let text = response.body_mut().with_config().limit(16 << 20).read_to_string().map_err(|e| e.to_string())?;
-    if !list.plausible(&text) { return Err("keine Filterliste".into()) }
+    let text = response.body_mut().with_config().limit(16 << 20).read_to_string().map_err(net)?;
+    if !list.plausible(&text) { return Err("err.lists_format".into()) }
     Ok(Some((etag, text)))
 }
 

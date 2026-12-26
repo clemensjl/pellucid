@@ -82,7 +82,7 @@ fn top_sites(rows: Vec<(String, String, i64)>, limit: usize) -> Value {
         .collect()
 }
 fn err(e: rusqlite::Error) -> String {
-    format!("Datenbankfehler: {e}")
+    format!("err.db\n{e}")
 }
 
 /// Der Teil, den auch der Schreib-Thread für den Blockzähler braucht.
@@ -453,7 +453,7 @@ impl Store {
                 let on = args["on"].as_bool().ok_or("on fehlt")?;
                 let db = self.db();
                 if on {
-                    let url = url.ok_or("Diese Adresse lässt sich nicht merken")?;
+                    let url = url.ok_or("err.address")?;
                     // Ohne Ordner im Aufruf bleibt der bisherige.
                     db.execute(
                         "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)

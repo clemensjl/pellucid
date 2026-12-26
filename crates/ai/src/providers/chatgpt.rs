@@ -29,8 +29,8 @@ impl Attempt {
     }
 }
 
-fn signed_out() -> Error { error("auth", "Du bist nicht mit ChatGPT angemeldet. Melde dich in den Einstellungen unter KI an.") }
-fn sign_in_failed(why: &str) -> Error { error("auth", format!("Die Anmeldung bei ChatGPT hat nicht geklappt: {why} Versuch es noch einmal.")) }
+fn signed_out() -> Error { error("auth", "err.gpt_out") }
+fn sign_in_failed(why: &str) -> Error { error("auth", format!("err.gpt_failed\n{why}")) }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs()) }
 
 /// Wer den Datensatz ändert, hält diese Sperre vom Lesen bis zum Schreiben. Sonst schriebe eine laufende
@@ -70,8 +70,8 @@ impl ChatGpt {
             record
         };
         let listener = TcpListener::bind("127.0.0.1:0").and_then(|listener| { listener.set_nonblocking(true)?; Ok(listener) })
-            .map_err(|_| sign_in_failed("Pellucid konnte keine lokale Adresse für die Rückkehr öffnen."))?;
-        let port = listener.local_addr().map_err(|_| sign_in_failed("Es gibt keine lokale Adresse für die Rückkehr."))?.port();
+            .map_err(|_| sign_in_failed("err.gpt_port"))?;
+        let port = listener.local_addr().map_err(|_| sign_in_failed("err.gpt_no_port"))?.port();
         let redirect = format!("http://127.0.0.1:{port}/auth/callback");
         let known = record["client_id"].as_str().map(str::to_owned);
         let challenge = crypto::encode(&crypto::sha256(attempt.verifier.as_bytes()));
@@ -91,33 +91,33 @@ impl ChatGpt {
         let back = wait(&listener, &attempt.state, cancel)?;
         let field = |name: &str| back.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
         match field("error") {
-            Some("access_denied") => return Err(error("auth", "Du hast die Anmeldung bei ChatGPT abgebrochen.")),
-            Some(_) => return Err(sign_in_failed("OpenAI hat sie abgelehnt.")),
+            Some("access_denied") => return Err(error("auth", "err.gpt_cancelled")),
+            Some(_) => return Err(sign_in_failed("err.gpt_refused")),
             None => {}
         }
-        if field("iss").is_some_and(|issuer| issuer != AUTH) { return Err(sign_in_failed("Die Antwort kam nicht von OpenAI.")); }
+        if field("iss").is_some_and(|issuer| issuer != AUTH) { return Err(sign_in_failed("err.gpt_stranger")); }
         let client = match (&known, field("client_id")) {
-            (Some(known), Some(new)) if known != new => return Err(sign_in_failed("OpenAI hat eine fremde Kennung geschickt.")),
+            (Some(known), Some(new)) if known != new => return Err(sign_in_failed("err.gpt_foreign")),
             (Some(known), _) => known.clone(),
             (None, Some(new)) if new != REGISTER => new.to_owned(),
-            _ => return Err(sign_in_failed("OpenAI hat Pellucid keine Kennung gegeben.")),
+            _ => return Err(sign_in_failed("err.gpt_no_id")),
         };
-        let code = field("code").ok_or_else(|| sign_in_failed("Die Antwort war unvollständig."))?;
+        let code = field("code").ok_or_else(|| sign_in_failed("err.gpt_incomplete"))?;
         let (status, tokens) = form("OpenAI", &format!("{}/api/accounts/oauth/token", self.auth), &[
             ("grant_type", "authorization_code"), ("client_id", &client), ("code", code), ("code_verifier", &attempt.verifier),
             ("redirect_uri", &redirect), ("resource", RESOURCE),
         ], TIMEOUT)?;
-        if status != 200 { return Err(sign_in_failed("OpenAI hat den Code nicht angenommen.")); }
+        if status != 200 { return Err(sign_in_failed("err.gpt_code")); }
         let keyring = Endpoint { name: "OpenAI", base: self.auth.clone(), headers: Vec::new(), key: None }.get("/.well-known/jwks.json", TIMEOUT)?;
         let claims = tokens["id_token"].as_str().and_then(|token| claims(token, &keyring, &client, &attempt.nonce, now()))
-            .ok_or_else(|| sign_in_failed("Der Ausweis von OpenAI war ungültig."))?;
+            .ok_or_else(|| sign_in_failed("err.gpt_token"))?;
         // Die Anmeldung im Browser dauert Minuten. Inzwischen kann abgebrochen, abgemeldet oder erneuert worden sein.
         let _alone = alone();
         if cancel.stopped() { return Err(stopped()); }
         let mut record = self.load()?;
-        if record["client_id"].as_str() != known.as_deref() { return Err(sign_in_failed("Die gespeicherte Anmeldung hat sich inzwischen geändert.")); }
+        if record["client_id"].as_str() != known.as_deref() { return Err(sign_in_failed("err.gpt_changed")); }
         if record["subject"].as_str().is_some_and(|known| claims["sub"] != known) {
-            return Err(error("auth", "Das ist ein anderes ChatGPT-Konto als bisher. Melde dich in Pellucid zuerst ab, dann mit dem neuen Konto an."));
+            return Err(error("auth", "err.gpt_other"));
         }
         // Die Kennung bleibt auch ohne Erlaubnis, sonst legt jeder Versuch eine neue an.
         record["client_id"] = json!(client);
@@ -126,14 +126,14 @@ impl ChatGpt {
         record["declined"] = json!(declined);
         self.save(&record)?;
         if declined {
-            return Err(error("auth", "Pellucid darf dein ChatGPT-Abo nicht nutzen. Erlaub es bei der Anmeldung oder nimm einen API-Schlüssel."));
+            return Err(error("auth", "err.gpt_plan"));
         }
         self.keep(record, &tokens)
     }
 
     /// Übernimmt ein vollständiges Token-Paket in den Datensatz.
     fn keep(&self, mut record: Value, tokens: &Value) -> Result<()> {
-        if !tokens["access_token"].is_string() || !tokens["refresh_token"].is_string() { return Err(sign_in_failed("OpenAI hat keinen Zugang geschickt.")); }
+        if !tokens["access_token"].is_string() || !tokens["refresh_token"].is_string() { return Err(sign_in_failed("err.gpt_access")); }
         for name in ["access_token", "refresh_token", "id_token"] {
             if tokens[name].is_string() { record[name] = tokens[name].clone(); }
         }
@@ -153,7 +153,7 @@ impl ChatGpt {
         // Nur die Kennung dieses Rechners bleibt.
         self.save(&json!({"host": record["host"]}))?;
         if revoked { Ok(()) } else {
-            Err(error("offline", "Du bist in Pellucid abgemeldet, OpenAI war aber nicht erreichbar. Trenn Pellucid zusätzlich in den Einstellungen von ChatGPT."))
+            Err(error("offline", "err.gpt_revoke"))
         }
     }
 
@@ -179,9 +179,9 @@ impl ChatGpt {
         if matches!(code, "invalid_grant" | "invalid_refresh_token" | "token_expired" | "refresh_token_expired" | "refresh_token_invalidated" | "refresh_token_reused") {
             for name in ["access_token", "refresh_token"] { record[name] = Value::Null; }
             self.save(&record)?;
-            return Err(error("auth", "Deine Anmeldung bei ChatGPT ist abgelaufen. Melde dich in den Einstellungen unter KI neu an."));
+            return Err(error("auth", "err.gpt_expired"));
         }
-        Err(error("offline", "Die Anmeldung bei ChatGPT ließ sich nicht erneuern. Prüf deine Internetverbindung und versuch es noch einmal."))
+        Err(error("offline", "err.gpt_renew"))
     }
 
     fn api(&self) -> Result<OpenAi> { Ok(OpenAi::plan(&self.api, self.token()?)) }
@@ -189,8 +189,8 @@ impl ChatGpt {
 
 /// Aus „Schlüssel falsch“ wird hier „Anmeldung ungültig“.
 fn translate(failure: Error) -> Error {
-    if failure.kind == "auth" && failure.message.contains("Trag in den Einstellungen") {
-        return error("auth", "ChatGPT nimmt deine Anmeldung nicht mehr an. Melde dich in den Einstellungen unter KI neu an.");
+    if failure.kind == "auth" && failure.message.starts_with("err.api_key\n") {
+        return error("auth", "err.gpt_invalid");
     }
     failure
 }
@@ -238,16 +238,16 @@ fn wait(listener: &TcpListener, state: &str, cancel: &Cancel) -> Result<Vec<(Str
         if cancel.stopped() { return Err(stopped()); }
         let Ok((mut stream, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(50)); continue };
         let back = callback(&stream).filter(|back| back.iter().any(|(name, value)| name == "state" && value == state));
-        let (status, words) = match &back {
-            Some(back) if back.iter().any(|(name, _)| name == "error") => ("200 OK", "Die Anmeldung wurde abgebrochen. Du kannst diese Seite schließen."),
-            Some(_) => ("200 OK", "Fertig. Pellucid macht gleich von selbst weiter."),
-            None => ("404 Not Found", "Hier gibt es nichts."),
+        let (status, [german, english]) = match &back {
+            Some(back) if back.iter().any(|(name, _)| name == "error") => ("200 OK", ["Die Anmeldung wurde abgebrochen. Du kannst diese Seite schließen.", "Sign-in was cancelled. You can close this page."]),
+            Some(_) => ("200 OK", ["Fertig. Pellucid macht gleich von selbst weiter.", "Done. Pellucid continues by itself in a moment."]),
+            None => ("404 Not Found", ["Hier gibt es nichts.", "There is nothing here."]),
         };
-        let page = format!("<!doctype html><html lang=de><meta charset=utf-8><title>Pellucid</title><p>{words}</p></html>");
+        let page = format!("<!doctype html><html lang=de><meta charset=utf-8><title>Pellucid</title><p>{german}</p><p lang=en>{english}</p></html>");
         let _ = write!(stream, "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\ncache-control: no-store\r\nreferrer-policy: no-referrer\r\nconnection: close\r\n\r\n{page}", page.len());
         if let Some(back) = back { return Ok(back); }
     }
-    Err(sign_in_failed("Es hat zu lange gedauert."))
+    Err(sign_in_failed("err.gpt_slow"))
 }
 
 /// Die Angaben aus `GET /auth/callback?…`.

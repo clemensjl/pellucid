@@ -135,7 +135,7 @@ impl OpenAi {
             "invalid_prompt" | "context_length_exceeded" => 400,
             "insufficient_quota" => 402,
             "subscription_sharing_usage_limit_exceeded" => 429,
-            "" => return error("offline", "OpenAI hat die Antwort abgebrochen. Versuch es noch einmal."),
+            "" => return error("offline", "err.api_stopped"),
             _ => 500,
         };
         self.server.status(status, &json!({"error": detail}).to_string())

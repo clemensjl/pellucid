@@ -87,7 +87,7 @@ pub fn arrived(b: &mut Browser, tab: u32) {
 
 /// Nimmt „Trotzdem weiter“ zurück. WebView2 kennt das nur für alle Websites zusammen, darum laden alle betroffenen Tabs neu.
 pub fn distrust(b: &mut Browser, tab: u32, reply: Reply) {
-    let Some(web) = b.tab(tab).and_then(|t| t.view.as_ref()).and_then(|v| v.web.cast::<ICoreWebView2_14>().ok()) else { return reply.send(Err("Kein Tab".into())) };
+    let Some(web) = b.tab(tab).and_then(|t| t.view.as_ref()).and_then(|v| v.web.cast::<ICoreWebView2_14>().ok()) else { return reply.send(Err("err.tab_gone".into())) };
     let handler = ClearServerCertificateErrorActionsCompletedHandler::create(Box::new(move |result| {
         ui_thread::later(move |b| {
             if let Err(e) = result { return reply.send(Err(e.message())) }
