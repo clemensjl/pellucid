@@ -17,6 +17,8 @@ impl Reply {
             if self.overlay { b.overlay.send(&msg) } else { b.send_ui(&msg) }
         });
     }
+    /// Für Befehle, die Rust selbst auslöst: Auf die Antwort wartet niemand.
+    pub fn none() -> Self { Self { id: Value::Null, overlay: false } }
     pub fn ok(self) { self.send(Ok(Value::Null)) }
 }
 

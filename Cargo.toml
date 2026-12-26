@@ -2,6 +2,11 @@
 resolver = "3"
 members = ["crates/*"]
 
+[workspace.package]
+# Niedrigste geprüfte Fassung: `str::floor_char_boundary` gibt es ab 1.91.
+rust-version = "1.91"
+repository = "https://github.com/clemensjl/pellucid"
+
 [profile.dev]
 opt-level = 1
 

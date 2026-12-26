@@ -44,7 +44,7 @@ impl Key {
 }
 
 /// `"C:\…\x.exe" --flag` oder `C:\…\x.exe`.
-fn exe_of(command: &str) -> Option<PathBuf> {
+pub fn exe_of(command: &str) -> Option<PathBuf> {
     let path = match command.trim().strip_prefix('"') {
         Some(rest) => rest.split('"').next()?,
         None => command.get(..command.to_ascii_lowercase().find(".exe")? + 4)?.trim(),

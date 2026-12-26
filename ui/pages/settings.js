@@ -30,7 +30,7 @@ export function render(root, ctx) {
         row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
         row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet brave opera vivaldi arc safari zephium lesezeichen bookmarks verlauf history import datei file html passwort password umziehen' }),
         row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
-          await set('language', v); setLanguage(v, navigator.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
+          await set('language', v); setLanguage(v, state.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
         }), { words: 'sprache language deutsch english' }),
       ]],
       ['look', [
@@ -41,7 +41,8 @@ export function render(root, ctx) {
       ['guard', [
         flip('shield', 'shield'),
         lists(),
-        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
+        flip('passwords', 'save_passwords', true, 'passwort kennwort password formular adresse autofill ausfüllen speichern save'),
+        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history passwort password berechtigungen kamera permissions löschen delete' }),
       ]],
       ['tabs', [
         flip('mini', 'mini_player'),
@@ -54,6 +55,7 @@ export function render(root, ctx) {
       ]],
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
         h('p.pg-about-name', {}, h('img', { src: '/logo.svg', alt: '', width: 32, height: 32 }), h('span', {}, h('strong', {}, state.brand), ` ${state.version}`)), h('p.pg-note.pg-text', {}, t('set.about_text')),
+        h('details', {}, h('summary.pg-note', {}, t('set.about_more')), h('p.pg-note.pg-text', {}, t('set.about_tech'))),
         h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...updates(ctx)]],
     ];
   }
@@ -76,7 +78,7 @@ export function render(root, ctx) {
   }
 
   async function clear() {
-    const kinds = ['history', 'cookies', 'cache'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
+    const kinds = ['history', 'cookies', 'cache', 'passwords', 'permissions'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
     const ok = await ask({
       title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('set.clear_no'),
       body: h('div', {}, kinds.map((k, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${k}`)), h('small', {}, t(`set.clear_${k}_text`))))),

@@ -38,7 +38,8 @@ export function render(root, ctx) {
 
   function draw() {
     const hits = shown();
-    if (!hits.length) return body.replaceChildren(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : empty('folder', t('downloads.empty'), t('downloads.empty_text')));
+    if (!hits.length) return body.replaceChildren(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : h('div', {}, empty('folder', t('downloads.empty'), t('downloads.empty_text')),
+      h('div', { style: 'text-align:center;margin-top:-52px' }, h('button.pg-btn', { onclick: () => run('download.folder') }, t('downloads.open_folder')))));
     const live = (d) => d.state === 'running' || d.state === 'paused';
     const parts = Map.groupBy(hits, (d) => (live(d) ? t('downloads.running') : d.time ? dayName(d.time, t) : t('downloads.earlier')));
     const first = t('downloads.running');

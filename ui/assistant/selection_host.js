@@ -45,7 +45,8 @@ export function hostSelection(ctx, column) {
     preview = false;
     if (shown) { shown = ''; call('overlay.hide').catch(() => {}); }
   }
-  async function show() {
+  /** `start`: gleich damit loslegen, gewählt im Rechtsklickmenü. */
+  async function show(start) {
     const s = current;
     if (!s) return;
     const target = await column.provider();
@@ -56,7 +57,7 @@ export function hostSelection(ctx, column) {
     const at = { x: Math.round(s.x), y: Math.round(s.y + 8), w: 340, h: 44 };
     const { settings, state } = ctx;
     const ui = { language: settings.language, system: state.language, theme: document.documentElement.dataset.theme };
-    call('overlay.show', { kind: 'selection', nr: shown, ...at, ui, data: { ...at, nr: shown, editable: !!s.editable, text: s.text, target, bounds: { w: innerWidth, h: innerHeight } } }).catch(() => {});
+    call('overlay.show', { kind: 'selection', nr: shown, ...at, ui, data: { ...at, nr: shown, editable: !!s.editable, text: s.text, target, start, bounds: { w: innerWidth, h: innerHeight } } }).catch(() => {});
   }
 
   on('ai.selection', (s) => {
@@ -76,7 +77,14 @@ export function hostSelection(ctx, column) {
     if (s.editable && s.text.length > LONGEST) return;
     // Bei offener Spalte ist der Text dort schon angehängt, die Leiste wäre doppelt.
     if (!wanted() || text.length < 2 || (column.columnOpen() && !s.editable)) return;
-    timer = setTimeout(show, 280);
+    timer = setTimeout(() => show(), 280);
+  });
+  // Aus dem Rechtsklickmenü. Eingabefelder bietet es nicht an, dort regelt das die Leiste mit ihrem Schutz für Geheimes.
+  on('ai.menu', (d) => {
+    clearTimeout(timer);
+    if (shown) hide();
+    current = { tab: d.tab, text: d.text.slice(0, LONGEST), editable: false, x: d.x, y: d.y };
+    if (d.do === 'ask') column.ask({ tab: d.tab, text: current.text }); else show(d.do);
   });
   on('tabs', (d) => { const s = shown ? held : current;
     if (s && d.active !== s.tab) { current = null; hide(); } });

@@ -1,5 +1,7 @@
 # Erweiterungen
 
+*English: How Pellucid adds Chrome extensions on top of WebView2: installing and updating them, what they may access, and what does not work. Written in German; the main limits are listed in the [README](../README.md).*
+
 WebView2 führt Chrome-Erweiterungen aus, bringt aber weder Store noch Knöpfe, Popups oder Updates mit. Das steht in `crates/app/src/extensions/`. Alles hier ist an Laufzeit 159 geprüft.
 
 ## Entscheidungen

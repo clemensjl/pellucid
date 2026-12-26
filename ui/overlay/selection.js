@@ -134,6 +134,7 @@ export function render(root, data) {
   // Die Schrift und das eigene Stylesheet sind beim ersten Mal noch unterwegs.
   requestAnimationFrame(place);
   document.head.querySelector('link[href$="selection.css"]')?.addEventListener('load', place);
+  if ((data.editable ? WRITE : READ).includes(data.start)) start(data.start);
   const { w, h } = size();
   last = '';
   return { w, h };

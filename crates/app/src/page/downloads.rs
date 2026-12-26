@@ -5,7 +5,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
-        UI::{Shell::{Common::ITEMIDLIST, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
+        UI::{Shell::{Common::ITEMIDLIST, FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
     },
     core::{BOOL, IUnknown, Interface, PCWSTR, Result, w},
 };
@@ -329,6 +329,8 @@ fn review(b: &mut Browser) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
+    // Ohne Nummer: der Ordner, in dem Downloads landen.
+    if cmd == "download.folder" && args["id"].is_null() { return background(move || reply.send(open_folder().map(|_| Value::Null))) }
     let id = args["id"].as_u64().unwrap_or(0);
     if cmd == "download.restore" {
         let d = &mut b.page.downloads;
@@ -336,11 +338,11 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         super::save(b);
         return reply.send(Ok(b.page.downloads.json()));
     }
-    let Some(d) = b.page.downloads.find(id) else { return reply.send(Err("Diesen Download gibt es nicht mehr".into())) };
+    let Some(d) = b.page.downloads.find(id) else { return reply.send(Err("err.dl_gone".into())) };
     let op = d.live.as_ref().map(|l| l.0.clone());
     match cmd {
         "download.open" | "download.folder" => {
-            if cmd == "download.open" && d.state != "done" { return reply.send(Err("Der Download ist noch nicht fertig".into())) }
+            if cmd == "download.open" && d.state != "done" { return reply.send(Err("err.dl_running".into())) }
             let (path, folder) = (d.path.clone(), cmd == "download.folder");
             return background(move || reply.send(if folder { reveal(&path) } else { open(&path) }.map(|_| Value::Null)));
         }
@@ -376,7 +378,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 /// Lässt sich eine Übertragung nicht fortsetzen, beginnt sie von vorn. Der alte Eintrag verschwindet.
 fn restart(b: &mut Browser, id: u64) -> std::result::Result<(), &'static str> {
     let url = b.page.downloads.find(id).map(|d| d.url.clone()).unwrap_or_default();
-    if !url.starts_with("https://") && !url.starts_with("http://") { return Err("Bitte auf der Website neu herunterladen") }
+    if !url.starts_with("https://") && !url.starts_with("http://") { return Err("err.dl_again") }
     // Wie ein Klick auf den Link: Ein leerer Hilfstab lädt und schließt sich, sobald der Download steht.
     b.page.downloads.list.retain(|d| d.id != id);
     let from = b.active;
@@ -388,7 +390,7 @@ fn wide_path(path: &Path) -> Vec<u16> { path.as_os_str().encode_wide().chain([0]
 
 /// Nur auf ausdrücklichen Klick. Bei Programmen fragt Windows über die Herkunftsmarke der Datei selbst nach.
 fn open(path: &Path) -> std::result::Result<(), String> {
-    if !path.is_file() { return Err("Die Datei wurde verschoben oder gelöscht".into()) }
+    if !path.is_file() { return Err("err.dl_moved".into()) }
     let file = wide_path(path);
     let folder = wide_path(path.parent().unwrap_or(path));
     let result = with_com(|| unsafe { ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), None, PCWSTR(folder.as_ptr()), SW_SHOWNORMAL) }.0 as isize);
@@ -399,8 +401,18 @@ fn open(path: &Path) -> std::result::Result<(), String> {
             with_com(|| unsafe { ShellExecuteW(None, w!("openas"), PCWSTR(file.as_ptr()), None, None, SW_SHOWNORMAL) });
             Ok(())
         }
-        _ => Err("Windows konnte die Datei nicht öffnen".into()),
+        _ => Err("err.dl_open".into()),
     }
+}
+
+fn open_folder() -> std::result::Result<(), String> {
+    let done = with_com(|| unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let result = ShellExecuteW(None, w!("open"), PCWSTR(path.0), None, None, SW_SHOWNORMAL).0 as isize;
+        CoTaskMemFree(Some(path.0 as _));
+        (result > 32).then_some(())
+    });
+    done.ok_or("Der Ordner ist nicht mehr da".into())
 }
 
 fn reveal(path: &Path) -> std::result::Result<(), String> {
@@ -413,7 +425,7 @@ fn reveal(path: &Path) -> std::result::Result<(), String> {
         let result = SHOpenFolderAndSelectItems(item, None, 0);
         CoTaskMemFree(Some(item as _));
         result
-    }).map_err(|_| "Der Ordner ist nicht mehr da".into())
+    }).map_err(|_| "err.dl_folder".into())
 }
 
 fn with_com<T>(f: impl FnOnce() -> T) -> T {

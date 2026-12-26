@@ -13,7 +13,7 @@ use std::{
 };
 use windows::{Win32::{Foundation::HWND, UI::WindowsAndMessaging::*}, core::PCWSTR};
 
-use crate::{ai_bridge, background, brand, browser::Browser, import_bridge, ipc::Reply, ui_thread, wide};
+use crate::{ai_bridge, background, brand, browser::Browser, import_bridge, ipc::Reply, single, ui_thread, wide};
 use manifest::Manifest;
 
 /// Nach dem ersten Bild, damit der Start nichts davon merkt.
@@ -55,7 +55,7 @@ impl Place {
 }
 fn place() -> &'static Place { PLACE.get_or_init(|| Place::new(Path::new(""))) }
 
-fn same(a: &Path, b: &Path) -> bool {
+pub fn same(a: &Path, b: &Path) -> bool {
     let plain = |p: &Path| p.to_string_lossy().to_lowercase();
     plain(a) == plain(b) || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
@@ -69,11 +69,17 @@ fn inside(place: &Place) -> bool {
 /// `pellucid.exe --uninstall`
 pub fn uninstall(data: &Path) { setup::uninstall(PLACE.get_or_init(|| Place::new(data)), data) }
 
-/// `true`: Ein anderes Pellucid hat übernommen, dieser Prozess ist fertig. Kostet im Normalfall einen Dateizugriff.
-pub fn before_start(data: &Path, own_data: bool, urls: &[String]) -> bool {
+/// `true`: Ein anderes Pellucid hat übernommen, dieser Prozess ist fertig.
+pub fn offer(data: &Path, own_data: bool, urls: &[String]) -> bool {
     let place = PLACE.get_or_init(|| Place::new(data));
-    if !inside(place) { return (!own_data || place.test) && setup::offer(place, data, urls) }
-    program::attempt(&place.dir) && std::process::Command::new(place.dir.join(program::EXE)).args(std::env::args_os().skip(1)).spawn().is_ok()
+    !inside(place) && (!own_data || place.test) && setup::offer(place, data, urls)
+}
+
+/// `true`: Diese Version ist hier zu oft nicht gestartet, die alte übernimmt. Erst fragen, wenn der Datenordner uns gehört,
+/// sonst zählte jeder weitere Klick aufs Symbol als Fehlstart. Kostet im Normalfall einen Dateizugriff.
+pub fn attempt() -> bool {
+    let place = place();
+    inside(place) && program::attempt(&place.dir) && std::process::Command::new(place.dir.join(program::EXE)).args(std::env::args_os().skip(1)).spawn().is_ok()
 }
 
 /// Nach einem Update kommen die Tabs wieder, auch wenn sie es sonst nicht sollen.
@@ -87,6 +93,7 @@ pub fn after_quit() {
     let Some(exe) = NEXT.lock().ok().and_then(|mut n| n.take()) else { return };
     // Sonst wartet die neue Version beim Start auf die Datenbank.
     import_bridge::wait_end(Duration::from_secs(10));
+    single::release();
     let mut args = vec![RESTARTED.to_owned()];
     let mut own = std::env::args().skip_while(|a| a != "--data-dir").take(2).collect::<Vec<_>>();
     args.append(&mut own);

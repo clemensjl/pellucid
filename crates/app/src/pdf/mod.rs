@@ -529,7 +529,7 @@ fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf) {
     let Some(d) = same(b, tab, id) else { return };
     (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some(path));
     b.pdf.past.insert(id, (tab, url.clone(), false));
-    b.patch(tab, |t| { t.secure = false; t.url = url; t.title = name.clone(); });
+    b.patch(tab, |t| { t.link = Default::default(); t.url = url; t.title = name.clone(); });
     b.visited(tab, name);
 }
 /// Das Speichern ist durch. Hat jemand inzwischen schließen oder beenden wollen, geht das jetzt weiter, aber nur nach einem Erfolg.
@@ -573,6 +573,11 @@ pub fn command(b: &mut Browser, args: &Value, reply: Reply) {
     let known = args["what"].as_str().filter(|w| ["save", "highlight", "note", "draw", "sign", "side"].contains(w));
     if let Some(what) = known && shows(b, tab) { event(b, tab, json!({"ev": "press", "what": what})) }
     reply.ok();
+}
+/// Aus dem Rechtsklickmenü der Anzeige.
+pub fn menu(b: &mut Browser, tab: u32, what: &str) {
+    if !shows(b, tab) { return }
+    event(b, tab, if what == "print" { json!({"ev": "print"}) } else { json!({"ev": "press", "what": what}) });
 }
 pub fn shortcut(b: &mut Browser, tab: u32, name: &str) -> bool {
     let v = match name {

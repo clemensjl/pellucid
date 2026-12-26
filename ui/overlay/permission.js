@@ -2,7 +2,7 @@
 import { icon } from '../bar/icons.js';
 import { el } from './dom.js';
 
-const kinds = { camera: 'camera', microphone: 'mic', location: 'place', notifications: 'bell', clipboard: 'clipboard', downloads: 'download', files: 'file', fonts: 'settings', windows: 'settings', midi: 'settings', sensors: 'settings' };
+export const kinds = { camera: 'camera', microphone: 'mic', location: 'place', notifications: 'bell', clipboard: 'clipboard', downloads: 'download', files: 'file', fonts: 'settings', windows: 'settings', midi: 'settings', sensors: 'settings' };
 export function render(root, data, ctx) {
   const { t } = ctx;
   const known = data.what in kinds;

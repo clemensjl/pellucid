@@ -2,11 +2,11 @@
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
-    Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
+    Win32::{Foundation::{HWND, POINT, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
-use crate::{assets, browser::Browser, ui_thread, wide, window};
+use crate::{assets, browser::Browser, icons, ui_thread, wide, window};
 
 pub struct View {
     host: HWND,
@@ -101,6 +101,13 @@ impl View {
         unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
+    /// Ein Punkt der Seite auf dem Bildschirm. WebView2 nennt ihn in Pixeln ohne die Vergrößerung von Windows.
+    pub fn on_screen(&self, at: POINT) -> POINT {
+        let mut scale = 1.0;
+        if let Ok(c) = self.controller.cast::<ICoreWebView2Controller3>() { unsafe { _ = c.RasterizationScale(&mut scale) } }
+        let px = |v: i32| (f64::from(v) * scale).round() as i32;
+        window::to_screen(self.host, POINT { x: px(at.x), y: px(at.y) })
+    }
     pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
     /// Fläche in den Maßen, die sie jetzt hat, von dieser Ecke aus.
     pub fn place_in(&self, left: i32, top: i32) -> RECT {
@@ -122,6 +129,12 @@ impl View {
             _ = self.controller.SetIsVisible(on);
             _ = ShowWindow(self.host, if on { SW_SHOWNA } else { SW_HIDE });
         }
+    }
+
+    /// Die Seite hält sich für gezeigt, ihr Fenster bleibt verborgen. Das nächste `show` gilt danach auf jeden Fall.
+    pub fn pretend(&self, on: bool) {
+        self.shown.set(None);
+        unsafe { _ = self.controller.SetIsVisible(on) };
     }
 
     /// Meldet die sichtbare Seite noch einmal als gezeigt. Erweiterungen halten den zuletzt gezeigten Tab für den aktiven.
@@ -209,9 +222,10 @@ impl View {
                     let Some(args) = args else { return Ok(()) };
                     let request = args.Request()?;
                     let uri = text(|p| request.Uri(p));
+                    if icons::serve(&uri, &args, &env)? { return Ok(()) }
                     let (body, status, head) = match assets::load(&uri) {
                         Some((bytes, mime)) => (bytes, 200, format!(
-                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
                         )),
                         None => (Default::default(), 404, String::new()),
                     };

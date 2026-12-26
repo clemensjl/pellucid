@@ -91,7 +91,10 @@ pub unsafe extern "system" fn max_button_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 tell(true, false);
                 if down { ui_thread::later(|b| b.toggle_max()) }
             }
-            WM_NCRBUTTONUP => system_menu(GetParent(hwnd).unwrap_or_default(), Some(point(lp))),
+            WM_NCRBUTTONUP => {
+                let at = point(lp);
+                ui_thread::later(move |b| crate::page::menu::caption(b, at));
+            }
             WM_SHOWWINDOW if wp.0 == 0 => tell(false, false),
             _ => return DefWindowProcW(hwnd, msg, wp, lp),
         }
@@ -116,17 +119,10 @@ pub fn drop_native_buttons(hwnd: HWND) {
     }
 }
 
-/// Das Menü hat eine eigene Nachrichtenschleife und darf nie laufen, solange jemand den Browser-Zustand hält.
-pub fn ask_menu(hwnd: HWND, at_mouse: bool) {
-    let mut p = POINT::default();
-    unsafe {
-        _ = if at_mouse && GetCursorPos(&mut p).is_ok() {
-            let at = (p.y as u16 as isize) << 16 | p.x as u16 as isize;
-            PostMessageW(Some(hwnd), WM_NCRBUTTONUP, WPARAM(HTCAPTION as usize), LPARAM(at))
-        } else {
-            PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(32))
-        };
-    }
+/// Fenstermenü von Windows, mit Alt+Leertaste. Es hat eine eigene Nachrichtenschleife und darf nie laufen, solange jemand
+/// den Browser-Zustand hält.
+pub fn ask_menu(hwnd: HWND) {
+    unsafe { _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(32)) };
 }
 
 /// Zeigt das Systemmenü an der Maus, ohne Punkt links unter der Leiste (Alt+Leertaste).

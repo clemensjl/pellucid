@@ -1,11 +1,17 @@
 # Vertrag zwischen Oberfläche und App
 
+*English: The contract between the interface (`ui/`) and the Rust side: every command, event and data shape. Written in German; the names of commands and fields are the ones used in the code.*
+
 `call(cmd, args)` → Promise, `on(event, f)`. Beides in `ui/ipc.js`. Maße immer in CSS-Pixeln.
-Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussbericht genannt, nichts wird umbenannt.
+Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umbenannt.
+
+Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust schickt dafür `err.<kennung>`, Angaben dazu je in einer eigenen Zeile; `ui/ipc.js` macht mit `ui/error-words.js` den Satz in der Sprache der Oberfläche daraus, auch bei `error.message` in Ereignissen. `name` und `detail` bei `ai.providers` sind roh, dafür gibt es `inWords()`. Eine neue Kennung braucht Deutsch und Englisch, ein Test prüft das. Erweiterungen, Übernahme und Update haben eigene kurze Kennungen.
 
 ## Tab-Objekt
-`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
-`group`: Kennung der Tab-Gruppe oder 0. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
+`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, safety, blocked, asleep}`
+
+`safety`: `secure`, `mixed` (Teile unverschlüsselt), `open` (HTTP), `warning` (Warnung vor falschem Zertifikat), `accepted` (falsches Zertifikat, trotzdem geöffnet) oder leer: unbekannt, eigene Seite, dieser PC. `secure` heißt `safety == "secure"`. Ein Schloss gibt es nur dafür
+`group`: Kennung der Tab-Gruppe oder 0. `favicon`: eigene Kopie des Symbols, `/icon/<kennung>.<art>`, oder leer. Die Oberfläche lädt nie etwas von einer Website, ihre CSP lässt es auch nicht zu. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
 | Befehl | Argumente | Antwort |
@@ -36,17 +42,19 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `nav.go` | `text, id?` | Adresse oder Suche |
 | `nav.back/forward/reload/hard/stop` | `id?` | |
 | `win.min/max/close/fullscreen/resize_top` | `corner?` | `resize_top` zieht am oberen Rand, mit `corner` an der rechten oberen Ecke |
-| `win.menu` | | Fenstermenü (Verschieben, Größe, Schließen) an der Maus |
+| `win.menu` | | eigenes Menü der Titelleiste an der Maus. Alt+Leertaste und die Taskleiste öffnen weiter das Fenstermenü von Windows |
 | `layout.set` | `top?, right?, max?` | Höhe der Leisten, Breite der KI-Spalte. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
 | `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
 | `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
 | `overlay.warm`, `overlay.warmed` | `kind, w, h, data, ui` | Fläche einmal verhüllt zeichnen, damit das erste Öffnen nicht ruckelt. `overlay.warmed` meldet das Overlay danach selbst |
 | `overlay.hide`, `overlay.post` (beliebig) | | an das Overlay |
-| `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche |
+| `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche. Gehört `nr` dem Rechtsklickmenü (`menu-7`), bleibt es in Rust (`page/menu.rs`) |
+| `overlay.seen` | | das Rechtsklickmenü ist gezeichnet, nur mit `--timing` |
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
-| `palette.query` | `nr, seq, text` | Antwort über das Ereignis `palette.rows` |
+| `palette.tabs` | | öffnet die Schnellsuche als Liste aller offenen Tabs (`only: "tabs"` in den Daten), in der Reihenfolge der Leiste |
+| `palette.query` | `nr, seq, text, only?` | Antwort über das Ereignis `palette.rows` |
 | `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse (ging er mit seiner Gruppe zu, kommt sie ganz zurück), `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |
 | `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
 | `pdf.do` | `what`: save, highlight, note, draw, sign, side | drückt den Knopf der PDF-Anzeige im vorderen Tab |
@@ -63,14 +71,17 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `import.run` | `id, profiles:[id], what:["bookmarks","history","search"]` | `{bookmarks, history, new_bookmarks, new_history, capped, search, missing:[{what, why}]}`. Meldet unterwegs `import.progress {id, share, bookmarks, history}`. Erkannte Suchmaschine wird übernommen |
 | `import.file` | `title, kind` | wie `import.run`, nur Lesezeichen; öffnet die Windows-Dateiauswahl. Abbruch = Fehler `cancelled` |
 | `import.cancel` | | bricht den laufenden Lauf ab |
-| `data.clear` | `what: ["cookies","cache","history"]` | `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
+| `data.clear` | `what: ["cookies","cache","history","passwords","permissions"]` | `permissions`: gemerkte Antworten auf Anfragen. `passwords`: Passwörter und Formulardaten. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
 | `shield.update` | | `{changed}` |
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
+| `permission.list` | `id?` | was sich die Website im Tab gemerkt hat: `[{what, kind, allow}]`, `what` wie im Ereignis `permission`, `kind` Nummer für `permission.forget` |
+| `permission.forget` | `id?, kind` | nimmt eine gemerkte Antwort zurück, die Website fragt dann wieder |
+| `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den Ordner, in dem Downloads landen. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `ext.list` | | `{list, news}`. Eintrag: `{id, name, description, version, source: "chrome"/"edge"/"folder", origin, on, pinned, action, options, icon, rights, waiting}`. `action`: hat einen Knopf. `rights`: `{all, sites, files, can, technical}` (`sites` mit `*.` davor meint auch Unterdomains, `files` Dateien auf dem PC), den Text dazu macht `ui/extensions-words.js`. `waiting`: neue Fassung, die mehr dürfen will: `{version, more}` oder `null`. `news`: `{kind: "added"/"updated"/"failed", id, name}` oder `null` |
@@ -118,7 +129,7 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `save_passwords` bool (Vorgabe an, auch für Formulardaten), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
@@ -155,7 +166,7 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
 `plain: true` heißt: Der Nutzer hat bestätigt, dass der Schlüssel unverschlüsselt an eine http-Adresse außerhalb dieses PCs gehen darf. Ohne das antworten `ai.models`, `ai.test` und `ai.key` dort mit einem Fehler. `ai.key` merkt sich die Bestätigung zusammen mit dem Schlüssel und seiner Adresse.
-`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit „Gestoppt“.
+`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit `err.stopped`.
 
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site, form}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.
@@ -176,3 +187,9 @@ Oberfläche des Assistenten:
 - `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
 - `overlay.pick {from: "bookmark", url, on}` ohne `nr`: Die Lesezeichen-Fläche hat selbst gespeichert.
 - Leiste an markiertem Text: `ai.*`-Ereignisse kommen nur in der Oberfläche an. `selection_host.js` reicht sie weiter: `overlay.pick {from: "selection", nr, do, …}` und `overlay.post {to: "selection", id, type, …}`. `nr` ist hier ein Text (`sel1`), damit er nie einer Fläche der Leiste gleicht.
+- Rechtsklickmenü: Rust öffnet es selbst mit `overlay.show {kind: "menu", nr: "menu-7", screen: [x, y], still, …}`. `screen` ist der Bildschirmpunkt, an dem es aufklappt, `still` lässt die Einblendung weg. Einträge wie in `ui/overlay/menu.js`, `id` ist die Stelle in der Liste, die Rust sich merkt. Eingabefelder des Overlays bekommen es über `overlay.field {nr, items, x, y}` in die eigene Fläche.
+- `ai.menu {tab, do, text, x, y}` an die Oberfläche: im Rechtsklickmenü gewählt, `do` ist `explain`, `translate` oder `ask`. Nur in der KI-Variante.
+- `error` an einem Tab: `{kind, code}`, wenn sich seine Seite nicht öffnen ließ, sonst `null`. `kind`: dns, offline, timeout, refused, reset, loop, http (mit `code`), file, other. Solange ist die View verborgen und `ui/pages/failed.js` zeichnet an ihrem Platz. Warnungen vor Zertifikaten zählen nicht dazu, die zeigt WebView2.
+- `nav.go` mit `search: true`: `text` ist immer eine Suche, auch wenn er wie eine Adresse aussieht.
+- Fragen der Seiten (`alert`, `confirm`, `prompt`, `beforeunload`, Anmeldung per HTTP) öffnet Rust im Overlay (`kind: "dialog"`, `nr: "dialog-3"`). Antwort: `page.dialog_answer {request, ok, text?, user?, password?, quiet?}` direkt aus dem Overlay, damit Passwörter nie durch die Oberfläche gehen. `dialog {tab, who}` meldet eine offene Frage, `who: null` das Ende; `page.dialog_show {id}` holt sie nach vorn.
+- `overlay.hide {nr?}`: mit `nr` nur, wenn noch diese Fläche offen ist.

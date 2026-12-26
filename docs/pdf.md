@@ -1,5 +1,7 @@
 # PDF-Anzeige
 
+*English: How the built-in PDF viewer works: a sandboxed process running PDFium, the part that fetches and saves files, and the interface. Written in German, including the list of cases to test by hand.*
+
 Eigene Anzeige statt des eingebauten Viewers von WebView2. Drei Teile:
 
 | Teil | Wo | Aufgabe |

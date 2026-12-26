@@ -36,8 +36,8 @@ export function aside(root, page, ctx) {
     let host = '', rest = tab.url;
     try { const u = new URL(tab.url); host = u.host; rest = u.pathname + u.search; } catch { /* eigene Seite */ }
     el.title = tab.url;
-    const open = !tab.url.startsWith('https:');
-    el.replaceChildren(icon(open ? 'warn' : 'lock'), ...(open ? [h('span.pg-aside-open', {}, t('addr.insecure'))] : []), h('strong', {}, h('span', {}, host)), h('span', {}, rest === '/' ? '' : rest));
+    const bad = tab.safety && tab.safety !== 'secure';
+    el.replaceChildren(icon(bad ? 'lockoff' : tab.safety ? 'lock' : 'globe'), ...(bad ? [h('span.pg-aside-open', {}, t('addr.insecure'))] : []), h('strong', {}, h('span', {}, host)), h('span', {}, rest === '/' ? '' : rest));
   }
   function back() {
     if (!bar) return;

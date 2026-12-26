@@ -1,4 +1,6 @@
 # Bekannte Websites für die Adressleiste, selbst zusammengestellt. Reihenfolge = Bekanntheit.
+# Nur für Vorschläge beim Tippen und die Schreibweise der Namen: Die Liste bleibt auf dem PC, nichts daraus wird von selbst aufgerufen.
+# Viele Einträge sind aus Österreich, weil das Projekt dort entsteht. Ergänzungen aus anderen Ländern sind willkommen.
 # Format: host=Name, mit | getrennt. Host ohne "www.".
 google.com=Google|youtube.com=YouTube|facebook.com=Facebook|instagram.com=Instagram|wikipedia.org=Wikipedia|amazon.de=Amazon
 orf.at=ORF|whatsapp.com=WhatsApp|chatgpt.com=ChatGPT|reddit.com=Reddit|x.com=X (Twitter)|tiktok.com=TikTok
