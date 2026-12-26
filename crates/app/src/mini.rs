@@ -7,6 +7,7 @@
 mod frame;
 mod video;
 
+pub use frame::calm;
 use frame::{Motion, Pair, Places, Screen};
 use serde_json::{Value, json};
 use std::{

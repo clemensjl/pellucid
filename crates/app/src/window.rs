@@ -151,6 +151,23 @@ pub fn create_popup(owner: HWND) -> Result<HWND> {
     }
 }
 
+/// Durchsichtige Fläche über allem, auch über der Taskleiste. Maus und Tastatur gehen durch sie hindurch.
+pub fn create_cover(r: &RECT) -> Result<HWND> {
+    unsafe {
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP, HOST, w!(""), WS_POPUP,
+            r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(GetModuleHandleW(None)?.into()), None,
+        )
+    }
+}
+
+/// Der Bildschirm, auf dem das Fenster liegt.
+pub fn monitor(hwnd: HWND) -> RECT {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
+    info.rcMonitor
+}
+
 /// Verhüllt ist ein Fenster für alles außer den Augen da.
 pub fn cloak(hwnd: HWND, on: bool) {
     let on = on as i32;
@@ -202,7 +219,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let top = params.rgrc[0].top;
                 let result = DefWindowProcW(hwnd, msg, wp, lp);
                 params.rgrc[0].top = top;
-                if IsZoomed(hwnd).as_bool() {
+                // Im Vollbild ohne Rahmen ragt nichts über den Bildschirm hinaus, auch wenn das Fenster davor maximiert war.
+                if IsZoomed(hwnd).as_bool() && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 {
                     let dpi = GetDpiForWindow(hwnd);
                     params.rgrc[0].top += GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
                         + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);

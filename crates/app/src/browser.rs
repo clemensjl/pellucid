@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -40,7 +40,7 @@ pub struct Tab {
     /// Frische View, die noch nichts gezeichnet hat. Sie liegt neben dem Fenster, sonst blitzt sie weiß auf.
     pub veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
-    moves: u32,
+    pub moves: u32,
     /// Kennung der Gruppe, 0 ohne.
     pub group: u32,
 }
@@ -82,6 +82,7 @@ pub struct Browser {
     pub preload: preload::State,
     pub turbo: turbo::State,
     pub reader: reader::State,
+    pub full: full::Full,
     pub timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -181,7 +182,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         b.groups.restore_aside(&session);
@@ -424,6 +425,7 @@ impl Browser {
             if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
             self.page_fullscreen(false);
         }
+        if before != id { full::settle(self) }
         let (old, now) = (std::mem::take(&mut self.split.shown), self.visible_tabs());
         let gone: Vec<u32> = old.iter().copied().filter(|t| !now.contains(t)).collect();
         let fresh: Vec<u32> = now.iter().copied().filter(|t| !old.contains(t)).collect();
@@ -585,6 +587,7 @@ impl Browser {
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
         self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
+        full::attach(id, &view);
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
         preload::attach(self, id, &view);
@@ -675,7 +678,7 @@ impl Browser {
                     else if b.visible(id) {
                         // Das Video der anderen Seite bekommt das ganze Fenster, dafür muss sie die aktive sein.
                         if on.as_bool() && b.active != id { b.activate(id) }
-                        if b.active == id { b.page_fullscreen(on.as_bool()) }
+                        if b.active == id { b.page_wants_fullscreen(on.as_bool()) }
                     }
                 });
                 Ok(())
@@ -833,10 +836,10 @@ impl Browser {
         // Im Mini-Player bestimmt der die Größe.
         if view.parent() == self.hwnd { view.bounds(self.area_of(id)) }
     }
-    pub fn page_full(&self) -> bool { self.full_page }
     /// Platz für Webseiten in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
+        if let Some((w, h)) = full::ahead(self) { return RECT { left: 0, top: (self.top * s).round() as i32, right: w, bottom: (self.top * s).round() as i32 + h } }
         if self.full_page { return c }
         RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
     }
@@ -858,7 +861,7 @@ impl Browser {
         for v in self.ui.iter().chain(pages.iter().filter_map(|t| self.tab(*t)?.view.as_ref())) { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
-        if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
+        if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); full::settle(self); mini::main_left(self) }
         self.emit("focus", json!(active));
     }
     pub fn theme_changed(&mut self) {
@@ -880,9 +883,30 @@ impl Browser {
         self.theme_changed();
     }
 
+    /// Die Seite selbst wechselt, das geht als eine Bewegung. Alles andere, was ein Vollbild beendet, schaltet direkt um.
+    fn page_wants_fullscreen(&mut self, on: bool) {
+        let moves = self.full_page != on && if on { self.restore_placement.is_none() } else { self.full_for_page };
+        if !moves { return self.page_fullscreen(on) }
+        self.full_page = false;
+        if !(if on { full::enter(self) } else { full::leave(self) }) {
+            self.full_page = !on;
+            return self.page_fullscreen(on);
+        }
+        (self.full_page, self.full_for_page) = (on, true);
+    }
+    pub fn page_is_full(&self) -> bool { self.full_page }
+    /// Hat eine Seite allein den ganzen Platz? Auf dem Weg ins Vollbild schon, bevor das Fenster so groß ist.
+    pub fn page_full(&self) -> bool { self.full_page || full::ahead(self).is_some() }
+    /// Liegt die Seite des aktiven Tabs im Hauptfenster? Sie kann auch fehlen oder im Mini-Player stecken.
+    pub fn shows_page(&self) -> bool { self.tab(self.active).is_some_and(|t| !t.veiled && t.view.as_ref().is_some_and(|v| v.parent() == self.hwnd)) }
+    /// Platz der Leisten, siehe `top` und `right`.
+    pub fn room(&self) -> (f64, f64) { (self.top, self.right) }
+    pub fn set_room(&mut self, room: (f64, f64)) { (self.top, self.right) = room }
+
     /// Video im Vollbild. War das Fenster schon vorher mit F11 im Vollbild, bleibt es danach dabei.
     fn page_fullscreen(&mut self, on: bool) {
         if std::mem::replace(&mut self.full_page, on) == on { return }
+        full::cut(self);
         if on { self.full_for_page = self.restore_placement.is_none() }
         split::refresh(self);
         if on == self.restore_placement.is_some() || !self.full_for_page {
@@ -902,22 +926,20 @@ impl Browser {
     }
     /// F11. Was der Nutzer selbst wählt, macht das Ende eines Videos nicht rückgängig.
     fn toggle_fullscreen(&mut self) {
+        full::settle(self);
         self.full_for_page = false;
         self.fullscreen(self.restore_placement.is_none());
     }
 
-    fn fullscreen(&mut self, on: bool) {
+    pub fn fullscreen(&mut self, on: bool) {
         if on == self.restore_placement.is_some() { return }
         unsafe {
-            use windows::Win32::Graphics::Gdi::*;
             let style = GetWindowLongW(self.hwnd, GWL_STYLE) as u32;
             if on {
                 let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
                 _ = GetWindowPlacement(self.hwnd, &mut place);
                 self.restore_placement = Some(place);
-                let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-                _ = GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
-                let m = info.rcMonitor;
+                let m = window::monitor(self.hwnd);
                 SetWindowLongW(self.hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW.0) as i32);
                 _ = SetWindowPos(self.hwnd, Some(HWND_TOP), m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED);
             } else if let Some(place) = self.restore_placement.take() {

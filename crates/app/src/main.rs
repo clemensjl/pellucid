@@ -8,6 +8,7 @@ mod browsers;
 mod caption;
 mod data;
 mod extensions;
+mod full;
 mod groups;
 mod import_bridge;
 mod ipc;
