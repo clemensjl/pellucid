@@ -1,12 +1,12 @@
 //! Speichern, Anhängen, Merken. Alles, was Platte oder Dialog braucht, läuft neben dem Fenster-Thread.
 use serde_json::{Value, json};
-use std::{fs::{File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs::{File, OpenOptions}, io::Write, os::windows::fs::{FileExt, OpenOptionsExt}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use windows::{
     Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}},
     core::{HSTRING, PCWSTR, w},
 };
 
-use super::{SERVED, Source, ask, event, same};
+use super::{SERVED, Source, ask, event, is_head, same, saved};
 use crate::{background, browser::Browser, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
@@ -14,12 +14,22 @@ use crate::{background, browser::Browser, ui_thread, wide};
 const PLACES: usize = 300;
 
 pub fn load_book(dir: &Path) -> Value {
-    std::fs::read(dir.join("pdf.json")).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_else(|| json!({}))
+    let file = dir.join("pdf.json");
+    match std::fs::read(&file) {
+        Ok(f) => serde_json::from_slice(&f).ok().filter(Value::is_object).unwrap_or_else(|| {
+            // Unlesbar: beiseite legen statt überschreiben, Unterschriften kommen sonst nicht wieder.
+            _ = std::fs::rename(&file, file.with_extension("json.alt"));
+            json!({})
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        // Gerade gesperrt oder kaputte Platte: nichts merken, damit nichts verloren geht.
+        Err(_) => Value::Bool(false),
+    }
 }
 fn write_book(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
-    let Some(book) = &b.pdf.book else { return };
+    let Some(book) = b.pdf.book.as_ref().filter(|b| b.is_object()) else { return };
     let (file, text, nr) = (b.dir.join("pdf.json"), book.to_string(), NEXT.fetch_add(1, Ordering::Relaxed));
     background(move || {
         let Ok(mut written) = WRITTEN.lock() else { return };
@@ -39,7 +49,7 @@ pub fn place(b: &Browser, tab: u32) -> Value {
 pub fn keep_place(b: &mut Browser, tab: u32, v: &Value) {
     let Some(d) = b.pdf.docs.get(&tab).filter(|d| !d.only_here) else { return };
     let key = key(&d.url);
-    let Some(book) = &mut b.pdf.book else { return };
+    let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) else { return };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     if !book["places"].is_object() { book["places"] = json!({}) }
     book["places"][key] = json!({"page": v["page"], "y": v["y"], "fit": v["fit"], "zoom": v["zoom"], "turn": v["turn"], "dark": v["dark"], "t": now});
@@ -50,17 +60,17 @@ pub fn keep_place(b: &mut Browser, tab: u32, v: &Value) {
     write_book(b);
 }
 pub fn forget_places(b: &mut Browser) {
-    if let Some(book) = &mut b.pdf.book { book["places"] = json!({}); return write_book(b) }
+    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) { book["places"] = json!({}); return write_book(b) }
     let dir = b.dir.clone();
     background(move || {
         let book = load_book(&dir);
-        ui_thread::remote(move |b| { b.pdf.book.get_or_insert(book)["places"] = json!({}); write_book(b) });
+        ui_thread::remote(move |b| if book.is_object() { b.pdf.book = Some(book); forget_places(b) });
     });
 }
 pub fn signs(b: &Browser) -> Value { b.pdf.book.as_ref().map_or(Value::Null, |book| book["signs"].clone()) }
 pub fn keep_signs(b: &mut Browser, list: &Value) {
     if list.as_array().is_none_or(|l| l.len() > 5) || list.to_string().len() > 400_000 { return }
-    if let Some(book) = &mut b.pdf.book { book["signs"] = list.clone(); write_book(b) }
+    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) { book["signs"] = list.clone(); write_book(b) }
 }
 
 // ---- Dialoge
@@ -98,25 +108,83 @@ fn clean(name: &str) -> String {
 // ---- Speichern
 
 /// Daneben schreiben, prüfen, dann erst an den Platz setzen. Bis dahin bleibt eine vorhandene Datei unberührt.
-struct Part { file: File, part: PathBuf, path: PathBuf }
+struct Part { file: Option<File>, part: PathBuf, path: PathBuf }
 impl Part {
     fn new(path: PathBuf) -> std::io::Result<Part> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let part = path.with_file_name(format!("~{name}.{}.part", std::process::id()));
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&part)?;
-        Ok(Part { file, part, path })
-    }
-    fn finish(mut self) -> std::io::Result<PathBuf> {
-        let mut head = [0; 5];
-        let done = self.file.seek(SeekFrom::Start(0)).and_then(|_| self.file.read_exact(&mut head)).and_then(|_| self.file.sync_all());
-        let good = done.and_then(|_| if &head == b"%PDF-" { Ok(()) } else { Err(std::io::ErrorKind::InvalidData.into()) });
-        let Part { file, part, path } = self;
-        drop(file);
-        match good.and_then(|_| std::fs::rename(&part, &path)) {
-            Ok(()) => Ok(path),
-            Err(e) => { _ = std::fs::remove_file(&part); Err(e) }
+        // `create_new`: Was dort schon liegt, gehört jemand anderem.
+        let mut tries = 0;
+        loop {
+            let part = path.with_file_name(format!("~{name}.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            match OpenOptions::new().read(true).write(true).create_new(true).open(&part) {
+                Ok(file) => return Ok(Part { file: Some(file), part, path }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 20 => tries += 1,
+                Err(e) => return Err(e),
+            }
         }
     }
+    fn file(&mut self) -> std::io::Result<&mut File> { self.file.as_mut().ok_or_else(|| std::io::ErrorKind::NotFound.into()) }
+    /// `web`: kam aus dem Netz. Windows merkt sich das wie bei jedem Download.
+    fn finish(mut self, web: bool) -> std::io::Result<PathBuf> {
+        drop(self.file.take());
+        // Ganz für uns allein: Hielte der PDF-Prozess die Datei noch, könnte er sie nach der Prüfung ändern. Ein Virenscanner
+        // hält sie auch, aber nur kurz.
+        let mut tries = 0;
+        let file = loop {
+            match OpenOptions::new().read(true).write(true).share_mode(0).open(&self.part) {
+                Err(e) if e.raw_os_error() == Some(32) && tries < 60 => { tries += 1; std::thread::sleep(Duration::from_millis(50)) }
+                r => break r?,
+            }
+        };
+        let mut head = [0; 1024];
+        let n = file.seek_read(&mut head, 0)?;
+        if !is_head(head.get(..n).unwrap_or_default()) { return Err(std::io::ErrorKind::InvalidData.into()) }
+        file.sync_all()?;
+        drop(file);
+        if web {
+            let mut mark = self.part.clone().into_os_string();
+            mark.push(":Zone.Identifier");
+            // Nicht jedes Laufwerk kann das.
+            _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+        std::fs::rename(&self.part, &self.path)?;
+        self.part.clear();
+        Ok(std::mem::take(&mut self.path))
+    }
+}
+impl Drop for Part {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        if !self.part.as_os_str().is_empty() { _ = std::fs::remove_file(&self.part) }
+    }
+}
+
+/// Ein fertiges PDF auf der Platte, das nur dieser Tab laden kann. Verschwindet mit dem Dokument.
+pub struct Raw(PathBuf);
+impl Raw {
+    pub fn stream(&self) -> Option<IStream> {
+        let path = wide(&self.0.to_string_lossy());
+        unsafe { SHCreateStreamOnFileEx(PCWSTR(path.as_ptr()), (STGM_READ | STGM_SHARE_DENY_NONE).0, 0, false, None) }.ok()
+    }
+}
+impl Drop for Raw {
+    fn drop(&mut self) {
+        let path = std::mem::take(&mut self.0);
+        // Der eingebaute Viewer liest vielleicht noch. Was dann liegen bleibt, holt `sweep` beim nächsten Mal.
+        background(move || for _ in 0..20 {
+            if std::fs::remove_file(&path).is_ok() || !path.exists() { return }
+            std::thread::sleep(Duration::from_secs(3));
+        });
+    }
+}
+/// Reste vom letzten Programmlauf, etwa nach einem Absturz. Einmal, vor dem ersten eigenen.
+pub fn sweep(dir: &Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| for f in std::fs::read_dir(dir.join("pdf")).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if name.starts_with("raw-") || name.starts_with("~raw-") { _ = std::fs::remove_file(f.path()) }
+    });
 }
 
 fn copy(source: &Source, out: &mut File) -> std::io::Result<()> {
@@ -124,9 +192,9 @@ fn copy(source: &Source, out: &mut File) -> std::io::Result<()> {
         Source::File { file, len, .. } => {
             let (mut at, mut piece) = (0, vec![0; 1 << 20]);
             while at < *len {
-                let n = std::os::windows::fs::FileExt::seek_read(file.as_ref(), &mut piece, at)?;
+                let n = file.seek_read(&mut piece, at)?;
                 if n == 0 { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
-                out.write_all(&piece[..n])?;
+                out.write_all(piece.get(..n).unwrap_or_default())?;
                 at += n as u64;
             }
             Ok(())
@@ -139,42 +207,42 @@ fn copy(source: &Source, out: &mut File) -> std::io::Result<()> {
     }
 }
 
-/// Schreibt das Dokument nach `part`. `done` läuft im Hintergrund.
-fn write(b: &mut Browser, tab: u32, id: u64, edited: bool, mut part: Part, done: impl FnOnce(std::io::Result<PathBuf>) + Send + 'static) {
-    let Some(d) = same(b, tab, id) else { return };
-    if !edited {
-        let Some(source) = d.source.clone() else { return };
-        return background(move || done(match copy(&source, &mut part.file) { Ok(()) => part.finish(), Err(e) => { _ = part.finish(); Err(e) } }));
-    }
-    let handle = d.worker.as_ref().map_or(0, |w| w.give_file(&part.file));
-    ask(b, tab, json!({"cmd": "save", "handle": handle}), move |_, v| {
+/// Schreibt das Dokument nach `part`. `done` läuft im Hintergrund und kommt genau einmal.
+fn write(b: &mut Browser, tab: u32, id: u64, edited: bool, mut part: Part, mark: bool, done: impl FnOnce(std::io::Result<PathBuf>) + Send + 'static) {
+    let lost = || std::io::Error::from(std::io::ErrorKind::Other);
+    let Some(source) = same(b, tab, id).and_then(|d| d.source.clone()) else { return background(move || done(Err(lost()))) };
+    let web = mark && matches!(source, Source::Net { .. });
+    if !edited { return background(move || done(part.file().and_then(|f| copy(&source, f)).and_then(|_| part.finish(web)))) }
+    let handle = same(b, tab, id).and_then(|d| Some(d.worker.as_ref()?.give_output(part.file.as_ref()?))).unwrap_or(0);
+    if handle == 0 { return background(move || done(Err(lost()))) }
+    ask(b, tab, json!({"cmd": "save", "handle": handle}), move |b, v| {
+        // Antwortet er, lebt er noch und könnte weiterschreiben. Ohne Antwort ist er zu Ende.
+        if !v.is_null() && let Some(w) = same(b, tab, id).and_then(|d| d.worker.as_ref()) { w.take_back(handle) }
         let good = v["good"] == true;
-        background(move || {
-            let Part { part: temp, .. } = &part;
-            let temp = temp.clone();
-            done(if good { part.finish() } else { drop(part); _ = std::fs::remove_file(temp); Err(std::io::ErrorKind::Other.into()) });
-        });
+        background(move || done(if good { part.finish(web) } else { drop(part); Err(lost()) }));
     });
 }
 
 pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
     let Some(d) = same(b, tab, id) else { return };
+    d.saving = true;
     let edited = v["edited"] == true;
     let name = clean(&d.name);
     let german = b.german();
     let name = if edited { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
     let (owner, title) = (b.hwnd.0 as isize, if german { "PDF speichern" } else { "Save PDF" });
     background(move || {
-        let Some(path) = dialog(owner, Some(&name), title) else { return ui_thread::remote(move |b| event(b, tab, json!({"ev": "saved", "cancelled": true}))) };
+        let Some(path) = dialog(owner, Some(&name), title) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
         let told = move |r: std::io::Result<PathBuf>| {
+            let good = r.is_ok();
             let v = match r {
                 Ok(path) => json!({"ev": "saved", "name": path.file_name().unwrap_or_default().to_string_lossy()}),
                 Err(e) => json!({"ev": "saved", "error": match e.kind() { std::io::ErrorKind::PermissionDenied => "denied", std::io::ErrorKind::StorageFull => "full", std::io::ErrorKind::WouldBlock => "loading", _ => "other" }}),
             };
-            ui_thread::remote(move |b| event(b, tab, v));
+            ui_thread::remote(move |b| { if same(b, tab, id).is_some() { event(b, tab, v) } saved(b, tab, id, good) });
         };
         match Part::new(path) {
-            Ok(part) => ui_thread::remote(move |b| write(b, tab, id, edited, part, told)),
+            Ok(part) => ui_thread::remote(move |b| write(b, tab, id, edited, part, true, told)),
             Err(e) => told(Err(e)),
         }
     });
@@ -182,22 +250,24 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
 
 /// Legt das PDF unter einer Adresse bereit, die nur dieser Tab öffnen kann: zum Drucken und für den eingebauten Viewer.
 pub fn raw(b: &mut Browser, tab: u32, id: u64, edited: bool, then: impl FnOnce(&mut Browser, u32, &str) + Send + 'static) {
-    let part = b.dir.join("pdf").join(format!("raw-{id}.pdf"));
+    b.pdf.next += 1;
+    let nr = b.pdf.next;
+    let part = b.dir.join("pdf").join(format!("raw-{}-{nr}.pdf", std::process::id()));
     let name = same(b, tab, id).map(|d| clean(&d.name)).unwrap_or_default();
     background(move || {
         let ready = move |r: std::io::Result<PathBuf>| {
-            let bytes = r.and_then(|p| { let bytes = std::fs::read(&p); _ = std::fs::remove_file(p); bytes });
+            let raw = r.map(Raw);
             ui_thread::remote(move |b| {
-                let Ok(bytes) = bytes else { return event(b, tab, json!({"ev": "raw"})) };
-                b.pdf.next += 1;
-                let path = format!("raw/{}/{}", b.pdf.next, crate::browser::encode(&name).replace('+', "%20"));
+                if same(b, tab, id).is_none() { return }
+                let Ok(raw) = raw else { return event(b, tab, json!({"ev": "raw"})) };
+                let path = format!("raw/{nr}/{}", crate::browser::encode(&name).replace('+', "%20"));
                 let url = format!("{}{path}", super::ORIGIN);
-                SERVED.with_borrow_mut(|s| if let Some(s) = s.get_mut(&tab).filter(|s| s.id == id) { s.raw = Some((path, Rc::new(bytes))) });
+                SERVED.with_borrow_mut(|s| if let Some(s) = s.get_mut(&tab).filter(|s| s.id == id) { s.raw = Some((path, raw)) });
                 then(b, tab, &url);
             });
         };
         match Part::new(part) {
-            Ok(part) => ui_thread::remote(move |b| write(b, tab, id, edited, part, ready)),
+            Ok(part) => ui_thread::remote(move |b| write(b, tab, id, edited, part, false, ready)),
             Err(e) => ready(Err(e)),
         }
     });
@@ -231,18 +301,26 @@ mod tests {
         let path = dir.join("a.pdf");
         std::fs::write(&path, b"%PDF-alt").unwrap();
         let mut p = Part::new(path.clone()).unwrap();
-        p.file.write_all(b"kaputt").unwrap();
-        assert!(p.finish().is_err() && std::fs::read(&path).unwrap() == b"%PDF-alt" && std::fs::read_dir(&dir).unwrap().count() == 1);
+        p.file().unwrap().write_all(b"kaputt").unwrap();
+        assert!(p.finish(false).is_err() && std::fs::read(&path).unwrap() == b"%PDF-alt" && std::fs::read_dir(&dir).unwrap().count() == 1);
         let mut p = Part::new(path.clone()).unwrap();
-        p.file.write_all(b"%PDF-neu").unwrap();
-        assert!(p.finish().is_ok() && std::fs::read(&path).unwrap() == b"%PDF-neu");
+        p.file().unwrap().write_all(b"%PDF-neu").unwrap();
+        assert!(p.finish(true).is_ok() && std::fs::read(&path).unwrap() == b"%PDF-neu");
+        assert!(std::fs::read_to_string(dir.join("a.pdf:Zone.Identifier")).unwrap().contains("ZoneId=3"));
+        // Ein Handle, das jemand behalten hat, verhindert das Umbenennen. Aufgegeben wird mit dem Drop, ohne Reste.
+        let mut p = Part::new(path.clone()).unwrap();
+        p.file().unwrap().write_all(b"%PDF-boese").unwrap();
+        let kept = p.file().unwrap().try_clone().unwrap();
+        assert!(p.finish(false).is_err() && std::fs::read(&path).unwrap() == b"%PDF-neu");
+        drop(kept);
+        drop((Part::new(path.clone()).unwrap(), Part::new(path.clone()).unwrap()));
         // Über die Datei, die gerade offen ist: Die Anzeige liest weiter die alte.
-        use std::os::windows::fs::OpenOptionsExt;
         let mut open = OpenOptions::new().read(true).share_mode(7).open(&path).unwrap();
         let mut p = Part::new(path.clone()).unwrap();
-        p.file.write_all(b"%PDF-3").unwrap();
+        p.file().unwrap().write_all(b"vorweg %PDF-3").unwrap();
         let mut old = String::new();
-        assert!(p.finish().is_ok() && open.read_to_string(&mut old).is_ok() && old == "%PDF-neu" && std::fs::read(&path).unwrap() == b"%PDF-3");
+        use std::io::Read;
+        assert!(p.finish(false).is_ok() && open.read_to_string(&mut old).is_ok() && old == "%PDF-neu" && std::fs::read(&path).unwrap() == b"vorweg %PDF-3");
         drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), "Dokument.pdf".into()));

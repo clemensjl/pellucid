@@ -208,6 +208,7 @@ impl Browser {
             view::OWN_PROFILE.store(self.extensions.engine, Ordering::Relaxed);
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=user-gesture-required".into());
         }
+        unsafe { options.set_scheme_registrations(vec![Some(pdf::scheme())]) }
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let data = wide(&self.dir.join("web").to_string_lossy());
         let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {

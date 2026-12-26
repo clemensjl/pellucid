@@ -75,7 +75,9 @@ export async function load(p) {
   } catch { /* Prozess weg, kommt beim nächsten Mal */ } finally { p.loading = false; }
 }
 /** Nach einer Änderung an der Seite. */
-export function undress(p) { p.stamp = (p.stamp ?? 0) + 1; p.over?.remove(); p.over = null; p.marks = null; quiet(); }
+/** Ein Feld, das mitsamt der Seite verschwindet, meldet seine Eingabe sonst nie. */
+const finish = (p) => { if (p.over?.contains(document.activeElement)) document.activeElement.blur(); };
+export function undress(p) { finish(p); p.stamp = (p.stamp ?? 0) + 1; p.over?.remove(); p.over = null; p.marks = null; quiet(); }
 
 let pause = 0;
 function quiet() {
@@ -83,7 +85,7 @@ function quiet() {
   pause = setTimeout(() => { for (const p of mounted) if (p.nr >= S.first - 1 && p.nr <= S.last + 1) load(p); }, 60);
 }
 on('shown', (p) => { if (!p.over && !p.loading) quiet(); });
-on('hidden', (p) => { p.over?.remove(); p.over = null; p.marks = null; });
+on('hidden', (p) => { finish(p); p.over?.remove(); p.over = null; p.marks = null; });
 on('opened', quiet);
 on('moved', () => { for (const p of mounted) undress(p); });
 
@@ -221,7 +223,8 @@ on('scaled', soonRemember); on('moved', soonRemember);
 
 let rawDone = () => {};
 on('raw', (m) => rawDone(m.url));
-const raw = () => new Promise((yes) => { rawDone = yes; post({ cmd: 'raw', edited: !!S.edited?.() }); });
+const hold = (job) => (S.hold ? S.hold(job) : job());
+const raw = () => hold(() => new Promise((yes) => { rawDone = yes; post({ cmd: 'raw', edited: !!S.edited?.() }); }));
 export async function print() {
   const url = await raw();
   if (!url) return say(t('pdf.print.fail'));
@@ -232,7 +235,15 @@ export async function print() {
   f.src = url;
   document.body.append(f);
 }
-export function save() { post({ cmd: 'save', edited: !!S.edited?.() }); }
+let savedDone = null;
+/** Bis die Datei fertig ist, wartet jede weitere Änderung. So steckt darin genau das, was als gespeichert gilt. */
+export async function save() {
+  if (savedDone) return;
+  savedDone = () => {};
+  await hold(() => new Promise((yes) => { savedDone = yes; post({ cmd: 'save', edited: !!S.edited?.() }); }));
+  savedDone = null;
+}
+on('saved', () => savedDone?.());
 on('saved', (m) => { if (!m.cancelled) say(m.error ? t(`pdf.save.${m.error}`) : t('pdf.save.done', { name: m.name })); });
 
 // ---- Leiste

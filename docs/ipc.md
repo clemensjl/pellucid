@@ -92,6 +92,12 @@ Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: pl
 Bekommt `mini.look {language, system, site}`, `mini.state {t, from, to, live, buffered, rate, paused, ended, waiting, muted, volume, …}` (Sekunden), `mini.focus` (bool), `mini.leave`, `mini.hidden`.
 Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
 
+## PDF-Anzeige (`ui/pdf/`, im Tab der Website unter `pellucid-pdf://view/`)
+Ein eigener Kanal, kein `call`. Die Anzeige schickt `{cmd, …}`, mit `id` kommt `{id, ok}` oder `{id, err}` zurück. Hintergrund: `docs/pdf.md`.
+- An den PDF-Prozess durchgereicht: `want {tiles}`, `text {page}`, `rects`, `hits`, `target`, `outline`, `find {text, nr}`, `turn {turn}`, `apply {op}`, `rebuild {ops}`, `plain`, `password {text}`.
+- An Pellucid: `boot`, `restart {ops, turn}`, `steps {keep, add, kept, dirty, typing}` (Stand der Änderungen: die ersten `keep` Schritte bleiben, `add` kommt dazu, `kept` davon sind gespeichert), `save {edited}`, `raw {edited}`, `builtin {edited}`, `append`, `signs`, `sign {list}`, `place {page, y, fit, zoom, turn, dark}`, `link {url, quiet}`, `leave {why}`, `search`, `found`, `zoomed`.
+- An die Anzeige, `{ev, …}`: `boot {name, url, language, system, theme, place, steps, kept, total, only_here, local}`, `open`, `sizes`, `tile {k, ok}`, `drop {k}`, `loading {have}`, `cut`, `password {again}`, `failed {why}`, `crashed`, `woken`, `gone`, `found`, `find`, `zoom`, `jump`, `print`, `raw {url}`, `saved {name | error | cancelled}`, `file {file}`, `leave {why: close/go/quit/reload}`.
+
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
 | Befehl | Argumente | Antwort |

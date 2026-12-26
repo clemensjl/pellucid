@@ -379,7 +379,8 @@ function tell(title, text, buttons = []) {
   notice.hidden = false;
 }
 function clearNotice() { notice.hidden = true; notice.replaceChildren(); }
-export const builtin = () => { window.onbeforeunload = null; post({ cmd: 'builtin', edited: !!S.edited?.() }); };
+const edited = () => S.edited?.() ?? !!S.boot?.steps?.length;
+export const builtin = () => { const go = () => { window.onbeforeunload = null; post({ cmd: 'builtin', edited: edited() }); }; if (S.ready && S.hold) S.hold(go); else go(); };
 export function restart() {
   dropAsks();
   flying.clear(); sent = '';
@@ -388,7 +389,7 @@ export function restart() {
   for (const p of S.pages) for (const l of p.layers ?? []) for (const x of l.tiles.values()) x.key = 0;
   for (const e of extras) e.tile = null;
   S.ready = false;
-  post({ cmd: 'restart', ops: S.ops?.() ?? [], turn: S.turn });
+  post({ cmd: 'restart', ops: S.ops?.() ?? S.boot.steps?.flat() ?? [], turn: S.turn });
 }
 function password(again) {
   const form = document.createElement('form'), h = document.createElement('h1'), label = document.createElement('label'), input = document.createElement('input'), err = document.createElement('p'), b = document.createElement('button');
@@ -472,7 +473,7 @@ const events = {
     const key = m.why === 'net' ? 'net' : 'broken';
     tell(t(`pdf.${key}`), t(`pdf.${key}.t`), [[t('pdf.builtin'), builtin]]);
   },
-  crashed() { S.ready = false; dropAsks(); tell(t('pdf.crashed'), t(S.edited?.() ? 'pdf.crashed.t' : 'pdf.crashed.plain'), [[t('pdf.again'), restart], [t('pdf.builtin'), builtin]]); },
+  crashed() { S.ready = false; dropAsks(); tell(t('pdf.crashed'), t(edited() ? 'pdf.crashed.t' : 'pdf.crashed.plain'), [[t('pdf.again'), restart], [t('pdf.builtin'), builtin]]); },
   woken: () => restart(),
   gone: () => { setLanguage('auto', navigator.language); tell(t('pdf.gone'), t('pdf.gone.t')); },
   zoom(m) { step(m.delta); },

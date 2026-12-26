@@ -402,6 +402,11 @@ fn owner(url: &str) -> Option<String> {
     crx::valid_id(id).then(|| id.into())
 }
 
+/// Manifeste der eingeschalteten Erweiterungen. `sets_proxy` liest sie, das gehört nicht auf den Fenster-Thread.
+pub fn manifests(b: &Browser) -> Vec<PathBuf> { b.extensions.list.iter().filter(|e| e.on).map(|e| e.folder.join("manifest.json")).collect() }
+/// Kann eine davon den Weg ins Netz umlenken? Auch ein Recht, um das sie erst später bittet, zählt.
+pub fn sets_proxy(manifests: &[PathBuf]) -> bool { manifests.iter().any(|m| fs::read_to_string(m).is_ok_and(|t| t.contains("\"proxy\""))) }
+
 pub fn same_owner(from: &str, to: &str) -> bool { owner(from).is_some_and(|id| owner(to) == Some(id)) }
 
 const WORKER: &str = "https://pellucid.invalid/";

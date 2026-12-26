@@ -11,8 +11,9 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HLOCAL, LocalFree},
+        Foundation::{CloseHandle, DUPLICATE_CLOSE_SOURCE, DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HLOCAL, LocalFree},
         Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName}, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES},
+        Storage::FileSystem::{FILE_WRITE_DATA, SYNCHRONIZE},
         System::{JobObjects::*, Memory::{FILE_MAP_READ, FILE_MAP_WRITE}, Pipes::CreatePipe, StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS}, Threading::*},
     },
     core::{PCWSTR, PWSTR, Result, w},
@@ -29,7 +30,7 @@ pub enum Message {
     Gone,
 }
 
-pub struct Worker { process: HANDLE, job: HANDLE, orders: Sender<Vec<u8>> }
+pub struct Worker { process: HANDLE, job: HANDLE, orders: Sender<Vec<u8>>, /** Bleibt belegt, solange der Prozess lebt. */ _room: Room }
 // Handles gelten im ganzen Prozess.
 unsafe impl Send for Worker {}
 
@@ -53,19 +54,32 @@ fn desktop() -> Option<&'static [u16]> {
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
-const CONTAINER: PCWSTR = w!("Pellucid.Pdf");
+/// Prozesse im selben Container dürfen einander lesen und steuern. Darum bekommt jeder laufende einen für sich. Die Namen
+/// wiederholen sich, so sammelt sich in Windows nichts an, und nur der erste Start je Name muss ihn anmelden.
+const ROOMS: usize = 64;
+fn room_name(nr: usize) -> Vec<u16> { wide(&format!("Pellucid.Pdf.{nr}")) }
 /// Beim Entfernen von Pellucid.
-pub fn uninstall() { unsafe { _ = DeleteAppContainerProfile(CONTAINER) } }
+pub fn uninstall() { for nr in 0..ROOMS { unsafe { _ = DeleteAppContainerProfile(PCWSTR(room_name(nr).as_ptr())) } } }
 
-/// Kennung des Containers. Einmal je Programmlauf: Gleichzeitige Aufrufe stören sich, dann startet kein Prozess.
-fn container() -> Result<PSID> {
-    static SID: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
-    let mut sid = SID.lock().map_err(|_| windows::core::Error::empty())?;
-    if *sid == 0 {
-        *sid = unsafe { CreateAppContainerProfile(CONTAINER, w!("Pellucid PDF"), w!("Pellucid PDF"), None).or_else(|_| DeriveAppContainerSidFromAppContainerName(CONTAINER)) }?.0 as usize;
+/// Belegter Container, frei mit dem Ende des Prozesses. Gemerkt ist die Kennung, sobald sie einmal geholt ist.
+struct Room(usize);
+struct Places { busy: [bool; ROOMS], sids: [usize; ROOMS] }
+static PLACES: std::sync::Mutex<Places> = std::sync::Mutex::new(Places { busy: [false; ROOMS], sids: [0; ROOMS] });
+impl Room {
+    fn take() -> Result<(Room, PSID)> {
+        // Unter der Sperre: Gleichzeitige Anmeldungen stören sich, dann startet kein Prozess.
+        let mut all = PLACES.lock().map_err(|_| windows::core::Error::empty())?;
+        let nr = all.busy.iter().position(|b| !b).ok_or_else(windows::core::Error::empty)?;
+        if all.sids[nr] == 0 {
+            let name = room_name(nr);
+            let name = PCWSTR(name.as_ptr());
+            all.sids[nr] = unsafe { CreateAppContainerProfile(name, w!("Pellucid PDF"), w!("Pellucid PDF"), None).or_else(|_| DeriveAppContainerSidFromAppContainerName(name)) }?.0 as usize;
+        }
+        all.busy[nr] = true;
+        Ok((Room(nr), PSID(all.sids[nr] as _)))
     }
-    Ok(PSID(*sid as _))
 }
+impl Drop for Room { fn drop(&mut self) { if let Ok(mut all) = PLACES.lock() { all.busy[self.0] = false } } }
 
 const MITIGATIONS: u64 = 1 << 8 | 1 << 12 | 1 << 16 | 1 << 20 | 1 << 24 // zufällige Adressen, Abbruch bei kaputtem Heap, strenge Handles
     | 1 << 32 | 1 << 36 // keine Erweiterungspunkte, kein erzeugter Code
@@ -121,9 +135,9 @@ impl Worker {
         let (child_in, our_out) = pipe()?;
         let (our_in, child_out) = pipe()?;
         let job = job()?;
-        let result = unsafe { Self::start(exe, dll, &child_in, &child_out, job) };
+        let result = Room::take().and_then(|(room, sid)| Ok((unsafe { Self::start(exe, dll, &child_in, &child_out, job, sid) }?, room)));
         drop((child_in, child_out));
-        let process = match result { Ok(p) => p, Err(e) => { unsafe { _ = CloseHandle(job) }; return Err(e) } };
+        let (process, room) = match result { Ok(p) => p, Err(e) => { unsafe { _ = CloseHandle(job) }; return Err(e) } };
 
         let (orders, inbox) = channel::<Vec<u8>>();
         std::thread::spawn(move || {
@@ -134,7 +148,7 @@ impl Worker {
         });
         std::thread::spawn(move || {
             let mut pipe = std::fs::File::from(our_in);
-            while let Some(mut data) = worker::frame(&mut pipe) {
+            while let Some(mut data) = worker::frame(&mut pipe, worker::ANSWER) {
                 if data.is_empty() { break }
                 let kind = data.remove(0);
                 let Ok(text) = String::from_utf8(data) else { break };
@@ -145,13 +159,11 @@ impl Worker {
             }
             tell(Message::Gone);
         });
-        Ok(Worker { process, job, orders })
+        Ok(Worker { process, job, orders, _room: room })
     }
 
-    unsafe fn start(exe: &Path, dll: &Path, input: &OwnedHandle, output: &OwnedHandle, job: HANDLE) -> Result<HANDLE> {
+    unsafe fn start(exe: &Path, dll: &Path, input: &OwnedHandle, output: &OwnedHandle, job: HANDLE, sid: PSID) -> Result<HANDLE> {
         unsafe {
-            // Windows startet nur in Container, die angemeldet sind. Beim zweiten Mal gibt es ihn schon.
-            let sid = container()?;
             let caps = SECURITY_CAPABILITIES { AppContainerSid: sid, ..Default::default() };
             let handles = [HANDLE(input.as_raw_handle()), HANDLE(output.as_raw_handle())];
             let mut a = Attributes::new(5)?;
@@ -181,6 +193,20 @@ impl Worker {
     pub fn send(&self, order: &Value) { self.send_raw(order.to_string()) }
     pub fn send_raw(&self, order: String) { _ = self.orders.send(order.into_bytes()); }
     pub fn pid(&self) -> u32 { unsafe { GetProcessId(self.process) } }
+    #[cfg(test)]
+    pub(crate) fn room(&self) -> String {
+        // Die Kennung aus dem laufenden Prozess, nicht nur unsere Buchführung.
+        use windows::Win32::Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY, TokenAppContainerSid};
+        unsafe {
+            let (mut token, mut n, mut data) = (HANDLE::default(), 0, [0u64; 32]);
+            OpenProcessToken(self.process, TOKEN_QUERY, &mut token).unwrap();
+            GetTokenInformation(token, TokenAppContainerSid, Some(data.as_mut_ptr() as _), 256, &mut n).unwrap();
+            let mut text = PWSTR::null();
+            ConvertSidToStringSidW((*(data.as_ptr() as *const TOKEN_APPCONTAINER_INFORMATION)).TokenAppContainer, &mut text).unwrap();
+            _ = CloseHandle(token);
+            text.to_string().unwrap()
+        }
+    }
     pub fn kill(&self) { unsafe { _ = TerminateJobObject(self.job, 1) } }
 
     fn give_with(&self, handle: HANDLE, access: u32, how: DUPLICATE_HANDLE_OPTIONS) -> u64 {
@@ -190,10 +216,17 @@ impl Worker {
     }
     /// Reicht eine offene Datei weiter, mit genau den Rechten, mit denen sie offen ist.
     pub fn give_file(&self, file: &std::fs::File) -> u64 { self.give_with(HANDLE(file.as_raw_handle()), 0, DUPLICATE_SAME_ACCESS) }
+    /// Reicht eine Datei nur zum Schreiben weiter. Ohne Leserecht lässt sie sich auch nicht als Speicher einblenden, was
+    /// `take_back` überleben würde.
+    pub fn give_output(&self, file: &std::fs::File) -> u64 { self.give_with(HANDLE(file.as_raw_handle()), (FILE_WRITE_DATA | SYNCHRONIZE).0, DUPLICATE_HANDLE_OPTIONS(0)) }
+    /// Nimmt ein weitergereichtes Handle wieder weg. Nur hier wird es geschlossen, sonst träfe es drüben ein neues mit derselben Nummer.
+    pub fn take_back(&self, theirs: u64) {
+        if theirs != 0 { unsafe { _ = DuplicateHandle(self.process, HANDLE(theirs as usize as _), HANDLE::default(), std::ptr::null_mut(), 0, false, DUPLICATE_CLOSE_SOURCE) } }
+    }
     pub fn give_memory(&self, section: HANDLE, write: bool) -> u64 {
         self.give_with(section, if write { FILE_MAP_WRITE.0 } else { FILE_MAP_READ.0 }, DUPLICATE_HANDLE_OPTIONS(0))
     }
 }
 impl Drop for Worker {
-    fn drop(&mut self) { unsafe { self.kill(); _ = CloseHandle(self.job); _ = CloseHandle(self.process); } }
+    fn drop(&mut self) { unsafe { self.kill(); _ = WaitForSingleObject(self.process, 2000); _ = CloseHandle(self.job); _ = CloseHandle(self.process); } }
 }

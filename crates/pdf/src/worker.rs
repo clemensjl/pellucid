@@ -70,7 +70,9 @@ struct Shared { inbox: Mutex<Inbox>, bell: Condvar, stale: AtomicBool }
 struct Out(Mutex<std::fs::File>);
 impl Out {
     fn send(&self, kind: u8, v: &Value) {
-        let text = v.to_string();
+        let mut text = v.to_string();
+        // Zu viel für eine Antwort: dann lieber keine, sonst endete die Verbindung.
+        if text.len() >= ANSWER { if v["id"].is_null() { return } text = json!({"id": v["id"], "err": "big"}).to_string() }
         let mut frame = Vec::with_capacity(text.len() + 5);
         frame.extend_from_slice(&(text.len() as u32 + 1).to_le_bytes());
         frame.push(kind);
@@ -81,11 +83,15 @@ impl Out {
     fn host(&self, v: Value) { self.send(b'H', &v) }
 }
 
-pub(crate) fn frame(pipe: &mut impl Read) -> Option<Vec<u8>> {
+/// So viel nimmt der Browser auf einmal an. Mehr hielte sein Fenster spürbar auf.
+pub(crate) const ANSWER: usize = 16 << 20;
+/// Aufträge kommen vom Browser und dürfen größer sein, etwa viele Zeichnungen auf einmal.
+const ORDER: usize = 256 << 20;
+pub(crate) fn frame(pipe: &mut impl Read, most: usize) -> Option<Vec<u8>> {
     let mut len = [0; 4];
     pipe.read_exact(&mut len).ok()?;
     let len = u32::from_le_bytes(len) as usize;
-    if len > 256 << 20 { return None }
+    if len > most { return None }
     let mut data = vec![0; len];
     pipe.read_exact(&mut data).ok()?;
     Some(data)
@@ -102,7 +108,7 @@ pub fn run(args: &[String]) {
     let (s, o) = (shared.clone(), out.clone());
     // Liest nebenbei, damit ein neuer Wunsch ein Bild anhalten kann, das niemand mehr braucht.
     std::thread::spawn(move || {
-        while let Some(data) = frame(&mut input) {
+        while let Some(data) = frame(&mut input, ORDER) {
             let Ok(mut v) = serde_json::from_slice::<Value>(&data) else { continue };
             let Ok(mut inbox) = s.inbox.lock() else { return };
             if v["cmd"] == "want" {
