@@ -25,6 +25,8 @@ pub struct Overlay {
     back_to_bar: bool,
     /// Zeichnet gerade unsichtbar zur Probe.
     warming: bool,
+    /// Hat die Tastatur schon, das Bild kommt gleich.
+    ahead: bool,
     pub open: bool,
 }
 
@@ -40,7 +42,7 @@ impl Overlay {
                 _ = view.make_ui(&env2, "overlay.html", true);
                 page::watch_overlay(&view.web);
                 view.show(true);
-                b.watch_keys(&view);
+                b.watch_keys(&view, None);
                 b.overlay.view = Some(view);
             }
         });
@@ -97,6 +99,17 @@ impl Overlay {
         window::cloak(hwnd, false);
     }
 
+    /// Wie `show`, aber die Tastatur gehört der Fläche sofort: Wer gleich weitertippt, soll keinen Buchstaben an die Seite verlieren.
+    /// Das Fenster steht dafür schon verhüllt an seinem Platz, sichtbar wird es wie immer mit `place`.
+    pub fn show_ahead(&mut self, main: HWND, args: Value) {
+        self.show(args.clone());
+        let Some(hwnd) = self.hwnd.filter(|_| self.wanted) else { return };
+        self.warmed();
+        window::cloak(hwnd, true);
+        self.place(main, &args);
+        self.ahead = true;
+    }
+
     pub fn place(&mut self, main: HWND, args: &Value) {
         if !self.wanted || (!args["nr"].is_null() && args["nr"] != self.nr) { return }
         self.warmed();
@@ -121,6 +134,7 @@ impl Overlay {
             view.focus();
         }
         self.open = true;
+        if std::mem::take(&mut self.ahead) { window::cloak(hwnd, false) }
     }
 
     pub fn hide(&mut self) {
@@ -129,6 +143,7 @@ impl Overlay {
         let Some(hwnd) = self.hwnd else { return };
         let had_focus = window::is_active(hwnd);
         if std::mem::take(&mut self.open) { unsafe { _ = ShowWindow(hwnd, SW_HIDE) }; }
+        if std::mem::take(&mut self.ahead) { window::cloak(hwnd, false) }
         self.send(r#"{"event":"overlay.hidden"}"#);
         let (nr, to_bar) = (self.nr.take(), self.back_to_bar);
         ui_thread::later(move |b| {
@@ -137,6 +152,11 @@ impl Overlay {
             if had_focus { b.focus(to_bar) }
         });
     }
+
+    /// Liegt gerade diese Fläche da? Gilt nur für solche, deren `nr` mit ihrem Namen beginnt.
+    pub fn showing(&self, name: &str) -> bool { self.wanted && self.nr.as_str().is_some_and(|nr| nr.starts_with(name)) }
+    /// Hat die offene Fläche die Tastatur, dann ihr Rückweg: in die Leiste?
+    pub fn back(&self) -> Option<bool> { (self.open && self.focus).then_some(self.back_to_bar) }
 
     pub fn theme(&self, dark: bool) {
         if let Some(hwnd) = self.hwnd { window::apply_glass(hwnd, dark, true) }

@@ -116,6 +116,10 @@ impl Downloads {
     }
     fn json(&self) -> Value { self.list.iter().map(Download::json).collect() }
     fn find(&mut self, id: u64) -> Option<&mut Download> { self.list.iter_mut().find(|d| d.id == id) }
+    /// `(id, Name, Adresse, fertig)` für die Schnellsuche.
+    pub fn names(&self) -> impl Iterator<Item = (u64, String, String, bool)> {
+        self.list.iter().map(|d| (d.id, d.path.file_name().unwrap_or_default().to_string_lossy().into_owned(), d.url.clone(), d.state == "done"))
+    }
     pub fn running(&self) -> bool { self.list.iter().any(Download::active) }
     pub fn running_in(&self, tab: u32) -> bool {
         self.list.iter().any(|d| d.active() && d.live.as_ref().is_some_and(|l| l.1 == tab))

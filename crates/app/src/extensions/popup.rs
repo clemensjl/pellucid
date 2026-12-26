@@ -64,7 +64,7 @@ pub fn open(b: &mut Browser, id: &str, corner: (f64, f64)) {
         view.navigate(&format!("chrome-extension://{id}/{ACTION_PAGE}"));
         view.bounds(RECT { left: 0, top: 0, right: MIN as i32, bottom: MIN as i32 });
         view.show(true);
-        b.watch_keys(&view);
+        b.watch_keys(&view, None);
         if let Some(p) = &mut b.extensions.popup { p.view = Some(view) }
         // Meldet sich die Seite nicht, kommt sie trotzdem, dann in einer üblichen Größe. Sonst bliebe der Klick stumm.
         ui_thread::after(4000, move |b| if is(b, hwnd) && b.extensions.popup.as_ref().is_some_and(|p| !p.shown) {

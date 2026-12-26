@@ -32,6 +32,10 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche |
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
+| `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
+| `palette.query` | `nr, seq, text` | Antwort über das Ereignis `palette.rows` |
+| `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse, `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |
+| `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |
@@ -80,9 +84,16 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 `ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
-An das Overlay: `overlay.show {kind, data, …}`, `overlay.warm`, `overlay.hidden`, `overlay.post`.
+An das Overlay: `overlay.show {kind, data, …}`, `overlay.warm`, `overlay.hidden`, `overlay.post`, `palette.rows`.
+`settings.row {title}`: Die Einstellungen sollen zur Zeile mit dieser Überschrift springen.
 
 Fensterknöpfe zeichnet die Oberfläche. Über dem Maximieren-Knopf liegt ein unsichtbares Fenster (`caption.rs`), damit Windows dort seine Andock-Vorschau zeigt. `win.max_button` sagt, ob die Maus darüber steht und drückt, den Klick erledigt die App.
+
+## Schnellsuche (`ui/overlay/palette.js`, `palette.rs`)
+Rust öffnet sie selbst (`overlay.show` mit `kind: "palette"`), damit zwischen Taste und Bild kein Umweg liegt. `nr` ist hier ein Text (`palette-1`), damit er nie einer Fläche der Leiste gleicht.
+`palette.rows {nr, seq, rows, address, done}`: `rows` `[{kind, id, title, note, url, marks, note_marks, favicon?, done}]`, `kind`: tab, closed, bookmark, history, download, item. `marks` sind Bereiche `[von, bis]` in `title`, `note_marks` in `note`, gezählt wie in JavaScript. `address`: Die Eingabe ist selbst eine Adresse. Mit `done: false` folgt eine zweite Antwort, sobald der Verlauf gelesen ist. Antworten mit alter `seq` verfallen. Die Websuche am Ende setzt die Oberfläche.
+Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js` über `row` gezeichnet werden, findet die Schnellsuche von selbst.
+Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
 `setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.

@@ -267,7 +267,7 @@ fn timing() {
     {
         let mut db = store.db();
         let tx = db.transaction().unwrap();
-        for i in 0..50_000_i64 {
+        for i in 0..100_000_i64 {
             tx.execute(
                 "INSERT INTO history(url,title,visits,last) VALUES(?1,?2,?3,?4)",
                 params![
@@ -281,6 +281,11 @@ fn timing() {
                 ],
             )
             .unwrap();
+        }
+        for i in 0..5_000_i64 {
+            let known = i % 2 == 0;
+            let url = if known { format!("https://www.seite{}.example/artikel/{i}?ref=start", i % 3000) } else { format!("https://merken{i}.example/") };
+            tx.execute("INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,'',?3)", params![url, format!("Gemerkt {i}: Rezept für Käsespätzle"), i]).unwrap();
         }
         tx.commit().unwrap();
         store.reload(&db).unwrap();
@@ -315,6 +320,18 @@ fn timing() {
                 }
                 println!("suggest {q:?}: {:?} ({n} Treffer)", t.elapsed() / 20);
             }
+            for q in ["s", "se", "seite1", "artikel", "nummer 4999", "gibtsnicht", "a", "kaesespaetzle", "käsespezle 41", "artikle numer 777", "sachen über dinge artikel"] {
+                let mut all: Vec<_> = (0..40)
+                    .map(|_| {
+                        let t = Instant::now();
+                        store.find(&search::Words::new(q), true, 24, &|| false).unwrap();
+                        t.elapsed()
+                    })
+                    .collect();
+                all.sort();
+                let n = store.find(&search::Words::new(q), true, 24, &|| false).unwrap().len();
+                println!("find {q:?}: Median {:?}, 95 % {:?} ({n} Treffer)", all[20], all[37]);
+            }
             let t = Instant::now();
             store.save_session(&store.session());
             println!("save_session: {:?}", t.elapsed());
@@ -348,4 +365,36 @@ fn top_sites_counts_per_host() {
         8,
     );
     assert_eq!(top, json!([{"url": "https://a.at/", "title": "Start"}, {"url": "https://b.at/", "title": ""}]));
+}
+
+#[test]
+fn quick_search() {
+    let dir = Dir::new("schnell");
+    let store = open(&dir);
+    let now = now_ms();
+    store.record("https://orf.at/", "news.ORF.at", now);
+    store.record("https://wetter.example/muenchen", "Wetter München", now);
+    for _ in 0..9 {
+        store.record("https://bahn.example/wetter", "Störungen durch Wetter", now);
+    }
+    let mark = |url: &str, title: &str| store.command("bookmark.set", &json!({"url": url, "title": title, "on": true})).unwrap();
+    mark("https://orf.at/", "Nachrichten");
+    mark("https://nie.example/", "Käsespätzle");
+    let find = |q: &str| store.find(&search::Words::new(q), true, 8, &|| false).unwrap();
+    assert_eq!(find("münchen wetter")[0].url, "https://wetter.example/muenchen");
+    assert_eq!(find("Wetter").len(), 2);
+    // Der eigene Name eines Lesezeichens zählt, auch nach weiteren Besuchen und neuem Seitentitel.
+    let named = |hits: Vec<Found>| hits.first().map(|f| (f.title.clone(), f.bookmark));
+    assert_eq!(named(find("nachrichten")), Some(("Nachrichten".into(), true)));
+    store.visit("https://orf.at/", "news.ORF.at");
+    store.set_title("https://orf.at/", "ORF neu");
+    assert_eq!(named(find("nachrichten")), Some(("Nachrichten".into(), true)));
+    assert_eq!(named(find("orf neu")), Some(("Nachrichten".into(), true)));
+    assert_eq!(named(find("kaesespetzle")), Some(("Käsespätzle".into(), true)));
+    store.visit("https://nie.example/", "Rezept");
+    assert_eq!(named(find("käsespätzle")), Some(("Käsespätzle".into(), true)));
+    assert!(store.find(&search::Words::new("wetter"), true, 8, &|| true).is_none());
+    // Umlaute finden auch in der Adressleiste.
+    assert_eq!(store.suggest("wetter muenchen", 8)[0].url, "https://wetter.example/muenchen");
+    assert_eq!(store.title_of("https://orf.at/").as_deref(), Some("Nachrichten"));
 }

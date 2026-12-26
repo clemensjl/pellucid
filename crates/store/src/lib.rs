@@ -6,6 +6,7 @@
 //!   und nie vom Fenster-Thread angefasst.
 mod db;
 mod import;
+pub mod search;
 mod settings;
 mod suggest;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use std::{
 };
 
 pub use import::{ImportDirs, Installed, Job, Outcome, Progress, Source, Want, sources as import_sources};
+pub use suggest::{Found, page_text, strip as bare, weigh};
 use suggest::Index;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -46,7 +48,7 @@ const FLUSH_AFTER: Duration = Duration::from_secs(2);
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -260,6 +262,23 @@ impl Store {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .suggest(text, limit, now_ms())
+    }
+
+    /// Der Verlauf ist gelesen. Davor warten `suggest` und `find`.
+    pub fn ready(&self) -> bool {
+        self.data.db.get().is_some()
+    }
+    /// Verlauf und Lesezeichen für die Schnellsuche. `loose` lässt bei wenigen Treffern Tippfehler durch.
+    /// `None`, sobald `stop` wahr wird. Auf einem Hintergrund-Thread rufen.
+    pub fn find(&self, words: &search::Words, loose: bool, limit: usize, stop: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Found>> {
+        self.data.db.wait();
+        let index = self.data.index.read().unwrap_or_else(PoisonError::into_inner);
+        index.find(words, loose, limit, now_ms(), stop)
+    }
+    /// Titel einer besuchten Seite, ohne zu warten: Wird der Verlauf gerade geschrieben, gibt es keinen.
+    pub fn title_of(&self, url: &str) -> Option<String> {
+        let index = self.data.index.try_read().ok()?;
+        index.title(url).filter(|t| !t.is_empty()).map(Into::into)
     }
 
     /// `{tabs:[{url,title,pinned,favicon}], active:usize, window:{x,y,w,h,maximized}}`

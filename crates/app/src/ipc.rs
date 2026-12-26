@@ -2,7 +2,7 @@
 //! Webseiten erreichen diesen Kanal nicht, er hängt nur an Oberfläche und Overlay.
 use serde_json::{Value, json};
 
-use crate::{ai_bridge, browser::Browser, data, extensions, import_bridge, mini, page, shield_bridge, ui_thread, update};
+use crate::{ai_bridge, browser::Browser, data, extensions, import_bridge, mini, page, palette, shield_bridge, ui_thread, update};
 
 /// Antwort auf einen Befehl. Darf später und von jedem Thread aus gegeben werden.
 pub struct Reply { id: Value, overlay: bool }
@@ -24,10 +24,14 @@ pub fn receive(b: &mut Browser, message: &str, overlay: bool) {
     let Ok(msg) = serde_json::from_str::<Value>(message) else { return };
     let reply = Reply { id: msg["id"].clone(), overlay };
     let cmd = msg["cmd"].as_str().unwrap_or_default();
-    let args = &msg["args"];
+    run(b, cmd, &msg["args"], reply);
+}
+
+pub fn run(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd.split('.').next().unwrap_or_default() {
         "app" | "tab" | "nav" | "win" | "layout" | "overlay" => b.command(cmd, args, reply),
         "page" | "download" | "permission" => page::command(b, cmd, args, reply),
+        "palette" => palette::command(b, cmd, args, reply),
         "mini" => mini::command(b, cmd, args, reply),
         "shield" => shield_bridge::command(b, cmd, args, reply),
         "import" => import_bridge::command(b, cmd, args, reply),

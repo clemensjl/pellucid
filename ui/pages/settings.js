@@ -109,4 +109,17 @@ export function render(root, ctx) {
   }
   root.append(body);
   draw();
+  /** Bringt die Zeile aus der Schnellsuche in die Mitte. Teile der KI laden etwas später, darum mehrere Versuche. */
+  const jump = (tries = 20) => {
+    if (!state.row || !body.isConnected) return;
+    const row = [...body.querySelectorAll('.pg-row h3')].find((x) => x.textContent === state.row)?.closest('.pg-row');
+    if (!row) { if (tries) setTimeout(jump, 50, tries - 1); else state.row = ''; return; }
+    state.row = '';
+    if (query) { query = ''; body.querySelector('.pg-find input').value = ''; filter(); }
+    row.scrollIntoView({ block: 'center' });
+    row.querySelector('button, input, select, textarea')?.focus({ preventScroll: true });
+    row.classList.remove('pg-here'); void row.offsetWidth; row.classList.add('pg-here');
+  };
+  ctx.on('settings.row', () => jump());
+  jump();
 }

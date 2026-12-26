@@ -2,7 +2,7 @@
 use pellucid_shield::Shield;
 use pellucid_store::Store;
 use serde_json::{Value, json};
-use std::{cell::Cell, path::PathBuf, rc::Rc, sync::{Arc, atomic::Ordering}, time::Instant};
+use std::{cell::Cell, path::PathBuf, rc::Rc, sync::{Arc, atomic::Ordering}, time::{Duration, Instant}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -73,7 +73,8 @@ pub struct Browser {
     pub update: update::State,
     pub extensions: Extensions,
     pub mini: mini::Mini,
-    timing: bool,
+    pub palette: palette::State,
+    pub timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
     pub top: f64,
@@ -171,7 +172,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true || update::restarted() {
@@ -220,7 +221,7 @@ impl Browser {
     }
 
     /// Mit `--timing`: hält fest, wann welcher Startabschnitt fertig war.
-    fn mark(&self, step: &str) {
+    pub fn mark(&self, step: &str) {
         if !self.timing { return }
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("start.log")) {
@@ -243,7 +244,7 @@ impl Browser {
             Ok(view) => {
                 b.mark("Oberfläche angelegt");
                 if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
-                b.watch_keys(&view);
+                b.watch_keys(&view, None);
                 page::watch_ui(&view.web);
                 page::color_scheme(b, &view.web);
                 b.ui = Some(view);
@@ -370,6 +371,7 @@ impl Browser {
         if self.tab(id).is_none() { return }
         extensions::close_popup(self);
         let before = std::mem::replace(&mut self.active, id);
+        for t in [before, id] { self.palette.used(t) }
         for i in [before, id] {
             if let Some(t) = self.tab_mut(i) { t.last_used = Instant::now() }
         }
@@ -514,7 +516,7 @@ impl Browser {
     fn adopt(&mut self, id: u32, view: View) {
         self.mark("Webseiten-View angelegt");
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
-        self.watch_keys(&view);
+        self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
@@ -915,8 +917,11 @@ impl Browser {
 
     // ---- Tastatur
 
-    pub fn watch_keys(&self, view: &View) {
-        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+    /// `tab`: Die View zeigt eine Webseite, nicht die Oberfläche.
+    pub fn watch_keys(&self, view: &View, tab: Option<u32>) {
+        // Wann die Seite Strg+K zuletzt bekommen hat.
+        let passed = Cell::new(None::<Instant>);
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             unsafe {
                 let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
@@ -926,7 +931,22 @@ impl Browser {
                 args.VirtualKey(&mut key)?;
                 let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                 if let Some(name) = shortcut(key as u16, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) {
+                    if name == "palette" {
+                        let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                        args.PhysicalKeyStatus(&mut status)?;
+                        // Gehalten soll sie nicht auf und zu flattern.
+                        if status.WasKeyDown.as_bool() { return if tab.is_none() { args.SetHandled(true) } else { Ok(()) } }
+                        let at = Instant::now();
+                        ui_thread::later(move |b| palette::pressed(b, at));
+                        // Beim ersten Mal gehört Strg+K der Webseite, beim zweiten kurz darauf immer uns.
+                        if let Some(tab) = tab && !down(VK_SHIFT) && !passed.take().is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+                            passed.set(Some(at));
+                            ui_thread::later(move |b| palette::ask_page(b, tab));
+                            return Ok(());
+                        }
+                    }
                     args.SetHandled(true)?;
+                    let name = if name == "palette" && tab.is_some() { "palette.page" } else { name };
                     ui_thread::later(move |b| b.shortcut(name));
                 }
             }
@@ -940,12 +960,13 @@ impl Browser {
     /// Liegt die Oberfläche über der ganzen Seite?
     fn covered(&self) -> bool { self.top * window::scale(self.hwnd) >= f64::from(window::client(self.hwnd).bottom - 2) }
 
-    fn shortcut(&mut self, name: &'static str) {
+    pub fn shortcut(&mut self, name: &'static str) {
         // Hinter dem Setup sieht niemand, was in den Tabs passiert. Tritt es für eine Website zur Seite,
         // gelten nur Kürzel für diese Website.
         let here = matches!(name, "close" | "page.zoom_in" | "page.zoom_out" | "page.zoom_reset") || name.starts_with("nav.");
         if self.setting_up() && name != "fullscreen" && (self.covered() || !here) { return }
         extensions::close_popup(self);
+        if name.starts_with("palette") { return palette::toggle(self, name == "palette.page") }
         self.overlay.hide();
         let i = self.index(self.active).unwrap_or(0);
         let n = self.tabs.len();
@@ -1117,6 +1138,7 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (true, false, false, VK_D) => "bookmark",
         (true, false, false, VK_H) => "history",
         (true, false, false, VK_J) => "downloads",
+        (true, _, false, VK_K) => "palette",
         (true, false, false, VK_E) => "assistant",
         (true, false, false, VK_OEM_COMMA) => "settings",
         (true, false, false, VK_9) => "last",
@@ -1136,6 +1158,8 @@ mod tests {
         assert_eq!(key(VK_0, true, false), Some("page.zoom_reset"));
         assert_eq!(key(VK_G, true, true), Some("page.find_previous"));
         assert_eq!(key(VK_I, true, true), Some("page.devtools"));
+        assert_eq!(key(VK_K, true, false), Some("palette"));
+        assert_eq!(key(VK_K, true, true), Some("palette"));
         assert_eq!(key(VK_0, false, false), None);
     }
     #[test]

@@ -13,6 +13,7 @@ mod ipc;
 mod mini;
 mod overlay;
 mod page;
+mod palette;
 mod shield_bridge;
 mod ui_thread;
 mod update;

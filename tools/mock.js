@@ -63,6 +63,23 @@
       if (overlay.focus) window.focus();
     },
     'overlay.post': (a) => overlay.send('overlay.post', a), 'overlay.pick': (a) => emit('overlay.pick', a),
+    // Schnellsuche, grob: enthält der Text die Eingabe?
+    'palette.items': (a) => { s.items = a.items; },
+    'palette.query': (a) => {
+      const low = a.text.toLowerCase(), marks = (x) => { const i = x.toLowerCase().indexOf(low); return i < 0 ? [] : [[i, i + low.length]]; };
+      const row = (kind, title, url = '', more = {}) => { const note = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return { kind, title, url, note, marks: marks(title), note_marks: marks(note), ...more }; };
+      const rows = [...s.tabs.map((x) => row('tab', x.title, x.url, { id: x.id, favicon: x.favicon })), row('bookmark', 'willhaben', 'https://www.willhaben.at/'), row('history', 'Glasfaser – Ausbau in Österreich', 'https://breitband.example/glasfaser'), row('closed', 'Glasbläserei', 'https://glas.example/'),
+        row('download', 'Glas Angebot.pdf', 'https://glas.example/a.pdf', { id: 2, done: true }), ...s.items.map((x) => row('item', x.title, '', { id: x.id }))].filter((r) => r.marks.length || r.note_marks.length).slice(0, 7);
+      overlay.send('palette.rows', { nr: a.nr, seq: a.seq, rows, address: /^\S+\.[a-z]{2,}$/.test(a.text), done: true });
+    },
+    'palette.run': (a) => { handlers['overlay.hide'](); handlers[a.cmd]?.(a.args ?? {}); if (a.row) { emit('settings.row', { title: a.row }); handlers['tab.new']({ url: 'pellucid:settings' }); } },
+    'palette.open': () => {
+      if (overlay.wanted) return handlers['overlay.hide']();
+      const w = Math.floor(Math.min(640, innerWidth - 24)), h = Math.floor(Math.min(428, innerHeight - 24)), at = s.tabs.find((x) => x.id === s.active), nr = `palette-${s.nr = (s.nr ?? 0) + 1}`;
+      const rows = s.tabs.filter((x) => x.id !== s.active).slice(0, 8).map((x) => ({ kind: 'tab', id: x.id, title: x.title, note: x.url.replace(/^https?:\/\/(www\.)?/, ''), url: x.url, favicon: x.favicon }));
+      handlers['overlay.show']({ kind: 'palette', nr, x: Math.round((innerWidth - w) / 2), y: Math.round((innerHeight - h) * .36), w, h, focus: true, back: 'page', ui: { language: s.settings.language, system: 'de', theme: win.dark ? 'dark' : 'light' },
+        data: { nr, rows: q.has('empty') ? [] : rows, brand: 'Pellucid', search: 'google', ai: s.settings.variant === 'ai', dark: win.dark, marks: false, closed: 1, tab: { id: at.id, inner: at.url.startsWith('pellucid:'), url: 'https://de.wikipedia.org/', shield: true, pinned: false, muted: false, back: true, forward: false } } });
+    },
     'suggest.query': (a) => a.text ? [{ kind: 'site', title: 'YouTube', url: 'https://www.youtube.com/', fill: 'youtube.com' }, { kind: 'history', title: 'Glas – Wikipedia', url: 'https://de.wikipedia.org/wiki/Glas', fill: 'de.wikipedia.org/wiki/Glas' }].filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(a.text.toLowerCase())) : [],
     'suggest.search': (a) => (s.settings.search_suggest && a.text ? ['', ' wetter', ' österreich', ' bedeutung', ' kaufen', ' in der nähe'].map((x) => ({ kind: 'search', title: a.text + x, url: '', fill: '' })) : []),
     'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
@@ -130,6 +147,7 @@
     overlay.frame.style.cssText = AWAY;
     document.body.append(overlay.frame);
   });
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'k') { e.preventDefault(); handlers['palette.open'](); } });
   addEventListener('pointerdown', () => { if (overlay.focus) handlers['overlay.hide'](); }, true);
   window.mock = { emit, state: s, calls: [], handlers, overlay, receive };
   window.chrome ??= {};
