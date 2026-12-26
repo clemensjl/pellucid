@@ -69,6 +69,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `mini.open` | `id?` | öffnet das Video des Tabs im Mini-Player, auch ein angehaltenes. Ohne Video kommt `mini.none` |
 | `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
 | `preload.address` | `url` | oberster Vorschlag, der schon fertig im Feld steht. Die App baut höchstens die Verbindung auf |
+| `turbo.status` | | `{active, freed}`: läuft er gerade, und wie viele Bytes er zuletzt freigegeben hat |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 | `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
@@ -95,7 +96,8 @@ Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
 
 ## Extras
 Je Teil eine Einstellung. Ist sie aus, hängt nichts an den Tabs, läuft kein Zeitgeber und lädt kein Skript.
-- **Vorausladen** (`preload.rs`): Der Link unter der Maus kommt aus der Statuszeile von WebView2. Gleiche Herkunft: `speculationrules` mit `prefetch`, höchstens zwei zugleich, 24 je Dokument, nur wenn die Richtlinie der Seite es zulässt. Andere Website: nur die Verbindung, über eine unsichtbare View, deren Aufruf die App selbst mit 204 beantwortet. Was als harmlos gilt, entscheidet `judge`. Aus bei getakteter Verbindung, Akkusparmodus, unter 1 GB freiem Speicher und in Tabs der KI.
+- **Vorausladen** (`preload.rs`): Der Link unter der Maus kommt aus der Statuszeile von WebView2. Gleiche Herkunft: `speculationrules` mit `prefetch`, höchstens zwei zugleich, 24 je Dokument, nur wenn die Richtlinie der Seite es zulässt. Andere Website: nur die Verbindung, über eine unsichtbare View, deren Aufruf die App selbst mit 204 beantwortet. Was als harmlos gilt, entscheidet `judge`. Aus bei getakteter Verbindung, Akkusparmodus, unter 1 GB freiem Speicher, laufendem Turbo und in Tabs der KI.
+- **Turbo** (`turbo.rs`): `EVENT_SYSTEM_FOREGROUND` meldet das vordere Fenster. Als Spiel gilt ein Vollbildfenster ohne Titelleiste, das exklusiv über Direct3D läuft oder die Grafikkarte zu mindestens 25 % auslastet. `turbo.json` hält den letzten Wert.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

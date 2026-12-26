@@ -64,7 +64,7 @@ pub fn start(b: &Browser) {
 fn tick(b: &mut Browser) {
     ui_thread::after(TICK, tick);
     // Farbe ändert sich auch ohne Navigation, etwa beim Umschalten auf dunkel.
-    if !b.minimized() { measure_color(b, b.active) }
+    if !b.minimized() && !b.turbo.covered() { measure_color(b, b.active) }
     permissions::expire(b);
     downloads::check(b);
     sleep::check(b);
@@ -317,6 +317,32 @@ pub fn settings_changed(b: &Browser) {
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
 pub fn rouse(tab: &mut Tab) { sleep::rouse(tab) }
+pub use sleep::{allowed_captures as may_rest, nap, rests};
+
+/// Fragt eine Seite und alle ihre Rahmen. Wahr, sobald einer mit `true` antwortet.
+pub fn ask_all(b: &Browser, tab: u32, js: &str, done: impl FnOnce(&mut Browser, bool) + 'static) {
+    let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
+    let frames: Vec<_> = b.page.frames.get(&tab).into_iter().flatten().map(|f| f.1.clone()).collect();
+    let (open, yes, done) = (Rc::new(Cell::new(frames.len() + 1)), Rc::new(Cell::new(false)), Rc::new(Cell::new(Some(done))));
+    let answer = move |b: &mut Browser, json: &str| {
+        if json == "true" { yes.set(true) }
+        open.set(open.get().saturating_sub(1));
+        if open.get() == 0 && let Some(done) = done.take() { done(b, yes.get()) }
+    };
+    let code = wide(js);
+    for frame in frames {
+        let mut one = Some(answer.clone());
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, json| {
+            if let Some(one) = one.take() { ui_thread::later(move |b| one(b, &json)) }
+            Ok(())
+        }));
+        if unsafe { frame.ExecuteScript(PCWSTR(code.as_ptr()), &handler) }.is_err() {
+            let one = answer.clone();
+            ui_thread::later(move |b| one(b, "null"));
+        }
+    }
+    view.eval(js, move |b, json| answer(b, &json));
+}
 
 /// Soll ein neuer Tab im Hintergrund aufgehen?
 pub fn in_background(middle_or_ctrl: bool, shift: bool) -> bool { middle_or_ctrl && !shift }

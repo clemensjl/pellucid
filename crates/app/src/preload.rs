@@ -120,7 +120,7 @@ fn sparing() -> bool {
 /// Ein alter Stand zählt nicht: Das Notebook kann inzwischen am Handy hängen. Gefragt wird beim Zeigen, die Antwort kommt vor der Absicht.
 fn known(b: &Browser) -> bool { b.preload.costly.is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(20)) }
 fn allowed(b: &Browser, tab: u32) -> bool {
-    known(b) && b.preload.costly.is_some_and(|(costly, _)| !costly) && !sparing() && !ai_bridge::no_fullscreen(b, tab)
+    known(b) && b.preload.costly.is_some_and(|(costly, _)| !costly) && !sparing() && !b.turbo.on() && !ai_bridge::no_fullscreen(b, tab)
 }
 
 // ---- Vom Zeigen zur Absicht
