@@ -151,6 +151,11 @@ fn settings_session_and_counter_survive() {
     assert!(store.set("theme", json!("rot")).is_err());
     assert!(store.set("sleep_minutes", json!(7)).is_err());
     assert!(store.set("shield", json!("true")).is_err());
+    let extras = store.settings();
+    assert_eq!((&extras["preload"], &extras["turbo"], &extras["reader"]), (&json!(true), &json!(false), &json!(false)));
+    assert!(store.set("reader_look", json!({"size": 20, "theme": "sepia", "rate": 1.2})).is_ok());
+    assert!(store.set("reader_look", json!({"size": 200})).is_err());
+    assert!(store.set("reader_look", json!({"css": "x"})).is_err());
     assert!(store.set("ai", json!({"provider": "x"})).is_err());
     assert!(
         store

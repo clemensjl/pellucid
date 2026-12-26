@@ -70,3 +70,9 @@
 .pg-aside-url > span { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .pg-aside-url .pg-aside-open { flex: none; margin-right: 8px; color: var(--danger) }
 .pg-aside .pg-btn { flex: none }
+
+/* Extras: Die ganze Zeile schaltet. */
+.pg-extras { border-top: 1px solid var(--line) }
+.pg-extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 28px; padding: 18px 0; border-bottom: 1px solid var(--line) }
+.pg-extra strong { display: block; font: 600 16px/1.35 var(--font); margin-bottom: 3px }
+.pg-extra .pg-note { display: block; max-width: 56ch }
