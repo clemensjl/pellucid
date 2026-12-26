@@ -21,6 +21,8 @@ const EDGE: f64 = 3.0;
 /// So oft rechnen die Seiten beim Ziehen neu, der Rahmen folgt der Maus dazwischen allein. Bei jeder Bewegung neu zu rechnen ließ
 /// lange Seiten auf einem ausgelasteten Rechner bis zu einer Sekunde stehen.
 const PACE: Duration = Duration::from_millis(33);
+/// Haben beide Seiten die letzte Breite schon gezeichnet, geht es schneller weiter. Leichte Seiten folgen so merklich dichter.
+const QUICK: Duration = Duration::from_millis(15);
 const HALF: f64 = 0.5;
 
 pub struct Pair { pub left: u32, pub right: u32, share: f64 }
@@ -253,6 +255,8 @@ thread_local! {
     static MOUSE: Cell<Option<i32>> = const { Cell::new(None) };
     /// Wann die Seiten beim Ziehen zuletzt neu gerechnet haben.
     static SIZED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Laufende Nummer der letzten Breite beim Ziehen, und wie viele Seiten sie noch nicht gezeichnet haben.
+    static BEHIND: Cell<(u32, usize)> = const { Cell::new((0, 0)) };
     static LAST_DOWN: Cell<i32> = const { Cell::new(i32::MIN / 2) };
 }
 fn screen_x(hwnd: HWND, lp: LPARAM) -> i32 { let mut p = POINT { x: i32::from(lp.0 as i16), y: 0 }; unsafe { _ = ClientToScreen(hwnd, &mut p) }; p.x }
@@ -271,7 +275,8 @@ fn follow(b: &mut Browser) {
     let (Some(x), Some(d)) = (MOUSE.take(), DRAG.get()) else { return };
     set_share(b, d.share + f64::from(x - d.from) / d.room);
     tell(b, true);
-    if SIZED.get().is_none_or(|t| t.elapsed() >= PACE) { return settle(b) }
+    let pace = if BEHIND.get().1 == 0 { QUICK } else { PACE };
+    if SIZED.get().is_none_or(|t| t.elapsed() >= pace) { return settle(b) }
     for id in b.visible_tabs() {
         let Some(view) = b.tab(id).filter(|t| !t.veiled).and_then(|t| t.view.as_ref()) else { continue };
         if view.parent() == b.hwnd { view.slide(b.area_of(id)) }
@@ -283,6 +288,13 @@ fn follow(b: &mut Browser) {
 fn settle(b: &mut Browser) {
     b.arrange();
     SIZED.set(Some(Instant::now()));
+    if DRAG.get().is_none() { return }
+    let views: Vec<_> = b.visible_tabs().into_iter().filter_map(|t| b.tab(t)?.view.as_ref()).collect();
+    let turn = BEHIND.get().0.wrapping_add(1);
+    BEHIND.set((turn, views.len()));
+    for v in views {
+        v.painted(false, move |_, _| { let (now, open) = BEHIND.get(); if now == turn { BEHIND.set((now, open.saturating_sub(1))) } });
+    }
 }
 fn let_go(b: &mut Browser, share: Option<f64>) {
     if DRAG.take().is_none() && share.is_none() { return }
