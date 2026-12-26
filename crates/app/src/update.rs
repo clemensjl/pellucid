@@ -55,7 +55,7 @@ impl Place {
 }
 fn place() -> &'static Place { PLACE.get_or_init(|| Place::new(Path::new(""))) }
 
-fn same(a: &Path, b: &Path) -> bool {
+pub fn same(a: &Path, b: &Path) -> bool {
     let plain = |p: &Path| p.to_string_lossy().to_lowercase();
     plain(a) == plain(b) || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
