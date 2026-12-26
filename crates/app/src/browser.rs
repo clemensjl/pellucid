@@ -443,6 +443,8 @@ impl Browser {
         for t in fresh.into_iter().chain([id]) { mini::release(self, t) }
         for t in gone { ai_bridge::switched(self, t) }
         self.changed();
+        // Erst wenn die alte Fläche ganz zu ist.
+        ui_thread::later(move |b| page::dialogs::show(b, id));
     }
 
     /// Die alten Seiten bleiben stehen, bis die neuen gezeichnet haben, sonst klafft dazwischen das leere Fenster.
@@ -874,6 +876,7 @@ impl Browser {
     pub fn window_active(&mut self, active: bool) {
         if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); full::settle(self); mini::main_left(self) }
         self.emit("focus", json!(active));
+        if active { ui_thread::later(|b| page::dialogs::show(b, b.active)) }
     }
     pub fn theme_changed(&mut self) {
         let dark = self.dark();
@@ -1128,7 +1131,10 @@ impl Browser {
     pub fn command_find(&mut self) { self.shortcut("find") }
 
     fn navigate_command(&mut self, id: u32, cmd: &str) {
-        if matches!(cmd, "reload" | "hard") && pdf::reload(self, id) { return }
+        if matches!(cmd, "reload" | "hard") {
+            page::dialogs::forgive(self, id);
+            if pdf::reload(self, id) { return }
+        }
         let Some(tab) = self.tab(id) else { return };
         let Some(view) = &tab.view else { return };
         unsafe {
@@ -1222,7 +1228,8 @@ impl Browser {
             "overlay.warmed" => self.overlay.warmed(),
             "overlay.show" => self.overlay.show(args.clone()),
             "overlay.place" => self.overlay.place(self.hwnd, args),
-            "overlay.hide" => self.overlay.hide(),
+            // Esc meldet sich doppelt, von der Fläche und als Taste. Das zweite Mal gilt nicht der nächsten Fläche.
+            "overlay.hide" => if args["nr"].is_null() || self.overlay.is_nr(&args["nr"]) { self.overlay.hide() },
             // Nachricht der einen vertrauenswürdigen Fläche an die andere.
             "overlay.post" => self.overlay.send(&json!({"event": "overlay.post", "data": args}).to_string()),
             // Das Rechtsklickmenü hat Rust geöffnet, seine Antwort bleibt hier.

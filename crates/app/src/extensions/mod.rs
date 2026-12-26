@@ -54,6 +54,8 @@ impl Extensions {
         let gone: Vec<String> = serde_json::from_value(part("gone")).unwrap_or_default();
         Self { engine: !list.is_empty() || !gone.is_empty(), list, gone, checked: saved["checked"].as_u64().unwrap_or(0), ..Default::default() }
     }
+    /// Name der Erweiterung, wie ihn der Nutzer kennt.
+    pub fn name(&self, id: &str) -> Option<String> { self.list.iter().find(|e| e.id == id).map(|e| e.name.clone()) }
     fn find(&mut self, id: &str) -> Option<&mut Entry> { self.list.iter_mut().find(|e| e.id == id) }
     /// Aus dem Profil heraus. Der Vermerk bleibt, solange noch eine Fassung dorthin unterwegs ist.
     fn removed(&mut self, id: &str) { if !self.loading.iter().any(|l| l == id) { self.gone.retain(|g| g != id) } }

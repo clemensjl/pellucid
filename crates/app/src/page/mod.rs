@@ -1,6 +1,7 @@
 //! Funktionen rund um die geladene Webseite. Je Thema ein Modul, hier die Verdrahtung.
 pub mod default_app;
 mod downloads;
+pub mod dialogs;
 mod entries;
 mod failure;
 pub mod menu;
@@ -27,6 +28,7 @@ pub struct State {
     pub downloads: downloads::Downloads,
     permissions: permissions::Permissions,
     menu: menu::Menu,
+    dialogs: dialogs::Dialogs,
     sleep: sleep::Sleep,
     find: HashMap<u32, Find>,
     /// Zoom je Website in Prozent. 100 steht nicht drin.
@@ -179,6 +181,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
         }
         palette::watch(tab, web)?;
         failure::watch(tab, web)?;
+        dialogs::watch(tab, web)?;
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
@@ -200,7 +203,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
         })), &mut token)?;
 
         web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-            ui_thread::later(move |b| { permissions::left(b, tab); menu::left(b, tab) });
+            ui_thread::later(move |b| { permissions::left(b, tab); menu::left(b, tab); dialogs::left(b, tab) });
             Ok(())
         })), &mut token)?;
         web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |_, args| {
@@ -237,6 +240,7 @@ pub fn engine_gone(b: &mut Browser) {
     (state.find, state.zoom_set, state.frames) = Default::default();
     state.permissions = Default::default();
     state.menu = Default::default();
+    state.dialogs = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
     preload::engine_gone(b);
@@ -395,6 +399,7 @@ pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
 pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
     menu::left(b, tab);
+    dialogs::left(b, tab);
     pdf::closed(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
@@ -619,6 +624,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.dialog_answer" => dialogs::answer(b, args),
+        "page.dialog_show" => dialogs::show(b, id),
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;

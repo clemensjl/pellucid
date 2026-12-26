@@ -180,3 +180,5 @@ Oberfläche des Assistenten:
 - `ai.menu {tab, do, text, x, y}` an die Oberfläche: im Rechtsklickmenü gewählt, `do` ist `explain`, `translate` oder `ask`. Nur in der KI-Variante.
 - `error` an einem Tab: `{kind, code}`, wenn sich seine Seite nicht öffnen ließ, sonst `null`. `kind`: dns, offline, timeout, refused, reset, loop, http (mit `code`), file, other. Solange ist die View verborgen und `ui/pages/failed.js` zeichnet an ihrem Platz. Warnungen vor Zertifikaten zählen nicht dazu, die zeigt WebView2.
 - `nav.go` mit `search: true`: `text` ist immer eine Suche, auch wenn er wie eine Adresse aussieht.
+- Fragen der Seiten (`alert`, `confirm`, `prompt`, `beforeunload`, Anmeldung per HTTP) öffnet Rust im Overlay (`kind: "dialog"`, `nr: "dialog-3"`). Antwort: `page.dialog_answer {request, ok, text?, user?, password?, quiet?}` direkt aus dem Overlay, damit Passwörter nie durch die Oberfläche gehen. `dialog {tab, who}` meldet eine offene Frage, `who: null` das Ende; `page.dialog_show {id}` holt sie nach vorn.
+- `overlay.hide {nr?}`: mit `nr` nur, wenn noch diese Fläche offen ist.

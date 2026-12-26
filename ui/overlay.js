@@ -19,7 +19,7 @@ function place(size = {}) {
   const h = Math.min(now.h, Math.ceil(size.h ?? root.firstElementChild?.scrollHeight ?? now.h));
   call('overlay.place', { nr: now.nr, x: now.right ? now.x + now.w - w : now.x, y: now.y, w, h });
 }
-const hide = () => call('overlay.hide');
+const hide = () => call('overlay.hide', { nr: now?.nr });
 const ctx = {
   call, on, t, place, hide,
   /** Antwort an die Oberfläche. Schließt die Fläche, außer `stay` ist gesetzt. */

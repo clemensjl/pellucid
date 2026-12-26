@@ -213,6 +213,7 @@ const doZoom = (delta) => call('page.zoom', { delta }).then((r) => r && zoomed(r
 on('zoom', (d) => { zooms.set(d.tab, d.percent); if (d.tab === state.active) zoomed(d.percent); });
 
 const popups = new Map();  // Tab → blockierte Adressen
+const dialogs = new Map(); // Tab → Website, deren Frage noch offen ist
 const asks = [];           // offene Berechtigungsfragen
 function notices() {
   const tab = activeTab();
@@ -224,6 +225,7 @@ function notices() {
     action: (el) => float.toggle('popup', { at: el, align: 'end', w: 340, h: 320, data: { host: hostOf(tab.url), urls }, onPick: (d) => ctx.newTab(d.url) }),
   });
   address.chip('failed', tab.failed && { icon: 'warn', text: t('addr.failed'), action: () => { delete tab.failed; notices(); call('nav.reload'); } });
+  address.chip('dialog', dialogs.has(tab.id) && { icon: 'bell', text: t('addr.dialog'), action: () => call('page.dialog_show', { id: tab.id }) });
   const ask = asks.find((a) => (a.tab ?? tab.id) === tab.id);
   address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
 }
@@ -242,6 +244,8 @@ function nextAsk() {
   const ask = asks.find((a) => (a.tab ?? state.active) === state.active);
   if (ask && !address.editing() && !state.win.page_fullscreen) showAsk(ask, $('lead'), false);
 }
+// Eine Seite wartet auf eine Antwort. Ihre Frage liegt über ihr, bis man woanders hinklickt.
+on('dialog', (d) => { if (d.who == null) dialogs.delete(d.tab); else dialogs.set(d.tab, d.who); notices(); });
 on('permission', (d) => { asks.push({ tab: state.active, ...d }); notices(); nextAsk(); });
 // Die Frage hat sich erledigt: Seite verlassen oder zu lange keine Antwort.
 on('permission.done', (d) => {

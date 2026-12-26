@@ -68,6 +68,12 @@ impl Overlay {
     }
 
     pub fn is(&self, hwnd: HWND) -> bool { self.hwnd == Some(hwnd) }
+    pub fn take_focus(&self) {
+        let (Some(hwnd), Some(view)) = (self.hwnd.filter(|_| self.open), &self.view) else { return };
+        window::focus_popup(hwnd);
+        view.focus();
+    }
+    pub fn is_nr(&self, nr: &Value) -> bool { *nr == self.nr }
     pub fn view(&self) -> Option<&View> { self.view.as_ref() }
     /// Ein Punkt des Bildschirms in der eigenen Fläche, in CSS-Pixeln.
     pub fn inside(&self, at: POINT) -> (f64, f64) {
@@ -190,6 +196,8 @@ impl Overlay {
             // Erst danach wirken Befehle wie „Einfügen“ an der richtigen Stelle.
             page::menu::closed(b, nr.as_str().unwrap_or_default());
             page::menu::leave_field(b);
+            // Wartet eine Frage der Seite, kommt sie nach einem Menü wieder nach vorn. Wer sie selbst weggeklickt hat, holt sie sich.
+            if !nr.as_str().is_some_and(|nr| nr.starts_with("dialog-")) { ui_thread::later(|b| page::dialogs::show(b, b.active)) }
         });
     }
 

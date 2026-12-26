@@ -188,6 +188,7 @@ fn show(b: &mut Browser) {
 /// Eine Seite hat die Tastatur bekommen, meist durch einen Klick hinein: Ab jetzt gelten Adressleiste und Kürzel für sie.
 pub fn focused(b: &mut Browser, tab: u32) {
     if b.active != tab && b.visible(tab) && window::is_active(b.hwnd) { b.activate(tab) }
+    crate::page::dialogs::show(b, tab);
 }
 
 /// Erweiterungen halten den zuletzt gezeigten Tab für den aktiven. Stehen zwei da, gilt für sie jetzt der, in dem man gerade ist.
