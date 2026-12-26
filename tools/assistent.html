@@ -15,7 +15,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 if (!q.has('intern')) s.active = 2;
 if (q.has('ohne')) s.settings.ai.provider = '';
 if (q.get('ki') === 'auth') s.settings.ai.provider = 'claude_code';
-if (q.has('eigene')) s.settings.ai.commands = [{ name: 'Rezept', prompt: 'Schreib die Zutaten als Einkaufsliste.' }, { name: 'Für die Schule', prompt: 'Erkläre es für ein Referat.' }];
+if (q.has('eigene')) s.settings.ai.commands = [{ name: 'Rezept', prompt: 'Schreib die Zutaten als Einkaufsliste.' }, { name: 'Einfach erklärt', prompt: 'Erkläre es ohne Fachwörter.' }];
 if (q.has('titel')) s.tabs[1].title = q.get('titel');
 document.documentElement.dataset.theme = s.settings.theme === 'auto' ? '' : s.settings.theme;
 document.documentElement.style.setProperty('--site', q.get('farbe') ?? '#3366cc');
@@ -102,7 +102,7 @@ h['overlay.pick'] = (a) => emit('overlay.pick', a);
 h['overlay.post'] = (a) => emit('overlay.post', a);
 h['layout.set'] = (a) => { document.querySelector('#seite').style.right = `${a.right}px`; };
 
-const state = { brand: 'Pellucid', version: '0.2.0', settings: s.settings, tabs: s.tabs, active: s.active, win: {}, blocked_total: 0 };
+const state = { brand: 'Pellucid', version: '0.0.0', settings: s.settings, tabs: s.tabs, active: s.active, win: {}, blocked_total: 0 };
 on('settings', (d) => { state.settings = d; });
 on('tabs', (d) => Object.assign(state, d));
 const ctx = { state, call, on, t, go: (url) => call('nav.go', { text: url }), newTab: (url) => call('tab.new', { url }) };

@@ -1,7 +1,9 @@
 # Vertrag zwischen Oberfläche und App
 
+*English: The contract between the interface (`ui/`) and the Rust side: every command, event and data shape. Written in German; the names of commands and fields are the ones used in the code.*
+
 `call(cmd, args)` → Promise, `on(event, f)`. Beides in `ui/ipc.js`. Maße immer in CSS-Pixeln.
-Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussbericht genannt, nichts wird umbenannt.
+Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umbenannt.
 
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`

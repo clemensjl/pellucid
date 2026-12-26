@@ -2,3 +2,5 @@
 /.cargo/config.toml
 /_tmp
 *.log
+# Persönliche Notizen für KI-Werkzeuge
+/CLAUDE.md
