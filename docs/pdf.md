@@ -30,6 +30,8 @@ Jede Änderung ist ein Auftrag an den Prozess (`apply`, Liste in `engine::Op`) u
 
 Gespeichert wird in eine Zwischendatei daneben. Der Prozess bekommt nur ein Schreibrecht darauf, das ihm Pellucid danach wieder nimmt. Dann muss sie sich allein öffnen lassen, wird geprüft und umbenannt. Bis dahin wartet jede weitere Änderung, und Beenden oder Herunterfahren wartet auch. Unterschriften liegen in `<Daten>/pdf.json`.
 
+Danach gehört der Tab der gespeicherten Datei (`belongs`): Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem Original und den Schritten weiter, darum geht Rückgängig auch noch nach dem Speichern. Eine unveränderte Kopie aus dem Netz ändert am Tab nichts. Fehlt die Datei später, sagt die Anzeige das und nennt den Ort (`lost`).
+
 ## Schutz
 
 - Jeder Prozess hat seinen eigenen App-Container (`Pellucid.Pdf.<0 bis 63>`, die Namen wiederholen sich) ohne jede Freigabe: kein Netz, keine Dateien. Job: keine Kindprozesse, höchstens 3 GB, endet mit Pellucid. Eigener leerer Desktop, keine Umgebungsvariablen von Pellucid. Der Test `the_sandbox_holds` versucht all das von innen.

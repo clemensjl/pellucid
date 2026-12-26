@@ -18,6 +18,7 @@ mod page;
 mod palette;
 mod pdf;
 mod preload;
+mod open_file;
 mod reader;
 mod shield_bridge;
 mod split;

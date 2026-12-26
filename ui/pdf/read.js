@@ -243,7 +243,7 @@ export async function save() {
   await hold(() => new Promise((yes) => { savedDone = yes; post({ cmd: 'save', edited: !!S.edited?.() }); }));
   savedDone = null;
 }
-on('saved', () => savedDone?.());
+on('saved', (m) => { savedDone?.(); if (m.moved) { kept = ''; soonRemember(); } });
 on('saved', (m) => { if (!m.cancelled) say(m.error ? t(`pdf.save.${m.error}`) : t('pdf.save.done', { name: m.name })); });
 
 // ---- Leiste

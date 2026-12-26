@@ -92,6 +92,10 @@ pub struct Doc {
     password: Option<String>,
     extra: Vec<(u32, Arc<Stream>)>,
     napping: bool,
+    /// Die Datei gibt es nicht mehr. Die Anzeige sagt das.
+    lost: bool,
+    /// Die gespeicherte Fassung, sobald es eine gibt. Ihr gehört der Tab dann.
+    file: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -155,7 +159,7 @@ fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -
     b.pdf.past.insert(id, (tab, url.into(), only_here));
     b.pdf.docs.insert(tab, Doc {
         id, url: url.into(), name, only_here, source: None, worker: None, run: 0, buffer: None, booted: false, asked: false, shown: false, ready: false, queue: vec![],
-        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false,
+        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None,
     });
     id
 }
@@ -226,18 +230,19 @@ fn show(b: &mut Browser, tab: u32) {
 /// Holt die Datei und startet den PDF-Prozess. `source` läuft im Hintergrund, `None` heißt: kein PDF.
 /// Die Anzeige lädt schon, während der Prozess noch startet.
 fn launch(b: &mut Browser, tab: u32, id: u64, source: impl FnOnce() -> Option<Source> + Send + 'static) {
+    let (dir, know) = (b.dir.clone(), b.pdf.book.is_some());
     let Some(d) = same(b, tab, id) else { return };
     d.run += 1;
-    let run = d.run;
-    let (dir, know) = (b.dir.clone(), b.pdf.book.is_some());
+    let (run, path) = (d.run, file_of(&d.url));
     background(move || {
         files::sweep(&dir);
         let source = source();
         let book = if know { Value::Null } else { files::load_book(&dir) };
         let good = source.is_some();
+        let lost = !good && path.is_some_and(|p| !p.exists());
         ui_thread::remote(move |b| {
             if b.pdf.book.is_none() { b.pdf.book = Some(book) }
-            arrived(b, tab, id, source);
+            arrived(b, tab, id, source, lost);
         });
         if !good { return }
         let worker = spawn(&dir, tab, id, run).map_err(|e| eprintln!("PDF: {e}")).ok();
@@ -282,9 +287,14 @@ fn spawn(dir: &Path, tab: u32, id: u64, run: u32) -> std::result::Result<Worker,
     Ok(worker)
 }
 /// Die Datei ist da, oder es war keine.
-fn arrived(b: &mut Browser, tab: u32, id: u64, source: Option<Source>) {
+fn arrived(b: &mut Browser, tab: u32, id: u64, source: Option<Source>, lost: bool) {
     let env = b.env.clone();
     let Some(d) = same(b, tab, id) else { return };
+    if lost {
+        (d.lost, d.ready) = (true, true);
+        show(b, tab);
+        return boot(b, tab);
+    }
     let (Some(source), Some(env)) = (source, env) else {
         // Dann zeigt der eingebaute Viewer oder seine Fehlerseite, was ist.
         let url = d.url.clone();
@@ -505,6 +515,16 @@ pub fn may_quit(b: &mut Browser) -> bool {
     ask_leave(b, tab, "quit");
     false
 }
+/// Ab jetzt gehört der Tab der gespeicherten Datei: Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem weiter,
+/// was er schon hat, darum bleibt auch das Rückgängigmachen.
+fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf) {
+    let (url, name) = (crate::browser::resolve(&path.to_string_lossy(), ""), path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let Some(d) = same(b, tab, id) else { return };
+    (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some(path));
+    b.pdf.past.insert(id, (tab, url.clone(), false));
+    b.patch(tab, |t| { t.secure = false; t.url = url; t.title = name.clone(); });
+    b.visited(tab, name);
+}
 /// Das Speichern ist durch. Hat jemand inzwischen schließen oder beenden wollen, geht das jetzt weiter, aber nur nach einem Erfolg.
 fn saved(b: &mut Browser, tab: u32, id: u64, good: bool) {
     let Some(d) = same(b, tab, id) else { return };
@@ -634,7 +654,7 @@ fn boot(b: &mut Browser, tab: u32) {
     let place = files::place(b, tab);
     let Some(d) = doc(b, tab).filter(|d| d.booted && d.ready) else { return };
     let hello = json!({"ev": "boot", "name": d.name, "url": d.url, "language": settings["language"], "system": system, "theme": settings["theme"], "place": place, "steps": d.steps, "kept": d.kept,
-        "total": match &d.source { Some(Source::File { len, .. }) => *len, _ => 0 }, "only_here": d.only_here, "local": matches!(d.source, Some(Source::File { .. }))});
+        "total": match &d.source { Some(Source::File { len, .. }) => *len, _ => 0 }, "only_here": d.only_here, "local": file_of(&d.url).is_some(), "lost": d.lost});
     let (buffer, queue) = (d.buffer.clone(), std::mem::take(&mut d.queue));
     let Some(v) = page(b, tab) else { return };
     if let (Some(buffer), Ok(web)) = (buffer, v.web.cast::<ICoreWebView2_17>()) {
@@ -664,6 +684,8 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             // Nach einem Absturz mit den Änderungen von vorher, sonst hat der Nutzer sie gerade verworfen.
             let fallen = std::mem::take(&mut d.fallen);
             let again = std::mem::replace(&mut d.booted, true) || fallen;
+            // Inzwischen gespeichert: Dann ist die gespeicherte Datei gemeint, nicht mehr das Original.
+            if again && !fallen && d.file.is_some() { d.dirty = false; reload(b, tab); return }
             if !fallen { (d.dirty, d.typing, d.kept) = (false, false, 0); d.steps.clear() }
             let ops = d.steps.iter().filter_map(Value::as_array).flatten().cloned().collect();
             boot(b, tab);
@@ -699,6 +721,8 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         "sign" => files::keep_signs(b, &v["list"]),
         "save" => files::save(b, tab, id, &v),
         "append" => files::append(b, tab, id),
+        "retry" => _ = reload(b, tab),
+        "pick" => crate::open_file::ask(b, Some(tab)),
         "raw" => files::raw(b, tab, id, v["edited"] == true, |b, tab, url| event(b, tab, json!({"ev": "raw", "url": url}))),
         "builtin" => builtin(b, tab, id, v["edited"] == true),
         // Doch geblieben. Was andere PDFs schon verwerfen durften, ist noch da und gilt wieder als ungespeichert.
@@ -724,7 +748,7 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
 }
 fn respawn(b: &mut Browser, tab: u32, id: u64, ops: Value, turn: i64) {
     let dir = b.dir.clone();
-    let Some(d) = same(b, tab, id) else { return };
+    let Some(d) = same(b, tab, id).filter(|d| !d.lost) else { return };
     d.run += 1;
     let run = d.run;
     dismiss(b, tab);
@@ -746,7 +770,7 @@ fn safe_link(url: &str) -> bool {
 fn builtin(b: &mut Browser, tab: u32, id: u64, edited: bool) {
     let Some(d) = same(b, tab, id) else { return };
     d.dirty = false;
-    let url = (!edited && !d.only_here).then(|| d.url.clone());
+    let url = (!edited && !d.only_here && d.file.is_none()).then(|| d.url.clone());
     b.pdf.plain.insert(tab);
     if let Some(url) = url { return open(b, tab, &url) }
     files::raw(b, tab, id, edited, |b, tab, url| if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) });

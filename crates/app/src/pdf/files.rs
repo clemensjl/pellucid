@@ -6,7 +6,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use super::{SERVED, Source, ask, event, is_head, same, saved};
+use super::{SERVED, Source, ask, belongs, event, is_head, same, saved};
 use crate::{background, browser::Browser, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
@@ -224,22 +224,30 @@ fn write(b: &mut Browser, tab: u32, id: u64, edited: bool, mut part: Part, mark:
 }
 
 pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
+    let german = b.german();
     let Some(d) = same(b, tab, id) else { return };
     d.saving = true;
     let edited = v["edited"] == true;
+    // Eine unveränderte Kopie aus dem Netz ist nur ein Download, dann bleibt der Tab bei der Website.
+    let moves = edited || d.only_here || d.file.is_some();
     let name = clean(&d.name);
-    let german = b.german();
-    let name = if edited { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
+    // Noch einmal gespeichert wird unter demselben Namen, nicht als „bearbeitet bearbeitet“.
+    let name = if edited && d.file.is_none() { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
     let (owner, title) = (b.hwnd.0 as isize, if german { "PDF speichern" } else { "Save PDF" });
     background(move || {
         let Some(path) = dialog(owner, Some(&name), title) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
         let told = move |r: std::io::Result<PathBuf>| {
-            let good = r.is_ok();
-            let v = match r {
-                Ok(path) => json!({"ev": "saved", "name": path.file_name().unwrap_or_default().to_string_lossy()}),
+            let path = r.as_ref().ok().cloned();
+            let v = match &r {
+                Ok(path) => json!({"ev": "saved", "name": path.file_name().unwrap_or_default().to_string_lossy(), "moved": moves}),
                 Err(e) => json!({"ev": "saved", "error": match e.kind() { std::io::ErrorKind::PermissionDenied => "denied", std::io::ErrorKind::StorageFull => "full", std::io::ErrorKind::WouldBlock => "loading", _ => "other" }}),
             };
-            ui_thread::remote(move |b| { if same(b, tab, id).is_some() { event(b, tab, v) } saved(b, tab, id, good) });
+            ui_thread::remote(move |b| {
+                let good = path.is_some();
+                if moves && let Some(path) = path { belongs(b, tab, id, path) }
+                if same(b, tab, id).is_some() { event(b, tab, v) }
+                saved(b, tab, id, good);
+            });
         };
         match Part::new(path) {
             Ok(part) => ui_thread::remote(move |b| write(b, tab, id, edited, part, true, told)),

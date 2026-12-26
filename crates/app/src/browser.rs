@@ -806,7 +806,7 @@ impl Browser {
     }
 
     /// Trägt die Seite in den Verlauf ein. Ihr Titel gehört auch in die Sitzung, spätere Titelwechsel nicht: Manche Seiten blinken damit.
-    fn visited(&self, id: u32, title: String) {
+    pub fn visited(&self, id: u32, title: String) {
         self.save_soon();
         let Some(t) = self.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")) else { return };
         let (store, url) = (self.store.clone(), t.url.clone());

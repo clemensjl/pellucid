@@ -24,6 +24,7 @@ add({
   'pdf.loading': 'PDF wird geladen', 'pdf.loading.n': 'PDF wird geladen, {n} MB', 'pdf.broken': 'Dieses PDF ist beschädigt', 'pdf.broken.t': 'Die Datei lässt sich nicht lesen. Vielleicht wurde sie nicht vollständig heruntergeladen.',
   'pdf.net': 'Das PDF kam nicht vollständig an', 'pdf.net.t': 'Die Verbindung ist abgebrochen. Lade die Seite neu, um es noch einmal zu versuchen.', 'pdf.cut': 'Die Verbindung ist abgebrochen. Einige Seiten fehlen.',
   'pdf.crashed': 'Dieses PDF hat die Anzeige zum Absturz gebracht', 'pdf.crashed.t': 'Nur dieser Tab ist betroffen. Deine Änderungen sind noch da.', 'pdf.crashed.plain': 'Nur dieser Tab ist betroffen.',
+  'pdf.lost': '„{name}“ ist nicht mehr da', 'pdf.lost.t': 'Die Datei wurde verschoben, umbenannt oder gelöscht. Gesucht wurde sie hier: {path}', 'pdf.pick': 'Andere Datei öffnen',
   'pdf.gone': 'Dieses PDF ist nicht mehr da', 'pdf.gone.t': 'Es kam direkt aus einer Website und wurde nicht gespeichert. Öffne es dort noch einmal.',
   'pdf.again': 'Erneut versuchen', 'pdf.builtin': 'Mit dem Standard-Viewer öffnen', 'pdf.locked': 'Dieses PDF ist mit einem Passwort geschützt', 'pdf.password': 'Passwort', 'pdf.wrong': 'Das Passwort stimmt nicht.', 'pdf.unlock': 'Öffnen',
 }, {
@@ -32,6 +33,7 @@ add({
   'pdf.loading': 'Loading PDF', 'pdf.loading.n': 'Loading PDF, {n} MB', 'pdf.broken': 'This PDF is damaged', 'pdf.broken.t': 'The file can’t be read. It may not have been downloaded completely.',
   'pdf.net': 'The PDF did not arrive completely', 'pdf.net.t': 'The connection was lost. Reload the page to try again.', 'pdf.cut': 'The connection was lost. Some pages are missing.',
   'pdf.crashed': 'This PDF crashed the viewer', 'pdf.crashed.t': 'Only this tab is affected. Your changes are still here.', 'pdf.crashed.plain': 'Only this tab is affected.',
+  'pdf.lost': '“{name}” is gone', 'pdf.lost.t': 'The file was moved, renamed, or deleted. Pellucid looked here: {path}', 'pdf.pick': 'Open another file',
   'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came straight from a website and was not saved. Open it there again.',
   'pdf.again': 'Try again', 'pdf.builtin': 'Open with the standard viewer', 'pdf.locked': 'This PDF is protected with a password', 'pdf.password': 'Password', 'pdf.wrong': 'That password is not correct.', 'pdf.unlock': 'Open',
 });
@@ -450,6 +452,8 @@ function later() {
 
 // ---- Nachrichten
 
+/** Eine Datei von diesem PC heißt wie sie selbst, ein PDF aus dem Netz so, wie es sich nennt. */
+const titled = () => (!S.boot.local && S.title) || S.boot.name;
 function opened(m) {
   performance.mark('pdf-open');
   clearNotice();
@@ -457,7 +461,7 @@ function opened(m) {
   Object.assign(S, { ready: true, early: m.early, signed: m.signed, form: m.form, title: m.title });
   if (m.count !== S.pages.length) { for (const p of [...mounted]) unmount(p); S.pages = Array.from({ length: m.count }, (_, nr) => ({ nr, w: m.rest[0], h: m.rest[1], el: null, layers: [] })); S.told = false; }
   resize(m.sizes);
-  document.title = m.title || S.boot.name;
+  document.title = titled();
   if (fresh) {
     const was = S.boot.place;
     if (was) S.fit = was.fit ?? null;
@@ -479,6 +483,11 @@ const events = {
     buildBar(); showZoom(); showPage();
     scroller.ariaLabel = m.name;
     scroller.focus({ preventScroll: true });
+    if (m.lost) {
+      let path = m.url.replace(/^file:\/\/\/?/, '').replaceAll('/', '\\');
+      try { path = decodeURIComponent(path); } catch { /* dann eben so */ }
+      return tell(t('pdf.lost', { name: m.name }), t('pdf.lost.t', { path }), [[t('pdf.pick'), () => post({ cmd: 'pick' })], [t('pdf.again'), () => post({ cmd: 'retry' })]]);
+    }
     // Eine Datei von der Platte ist sofort da, eine Meldung würde nur blitzen.
     setTimeout(() => { if (!S.pages.length && notice.hidden) tell(t('pdf.loading')); }, m.local ? 600 : 250);
   },
@@ -510,7 +519,8 @@ const events = {
   find: (m) => part('read').then((r) => r.find(m)),
   jump: (m) => part('read').then((r) => r.jump(m.text)),
   found: (m) => emit('found', m),
-  raw: (m) => emit('raw', m), saved: (m) => emit('saved', m), file: (m) => emit('file', m),
+  raw: (m) => emit('raw', m), 
+  saved(m) { if (m.moved) { S.boot.name = m.name; S.boot.local = true; document.title = titled(); scroller.ariaLabel = m.name; } emit('saved', m); }, file: (m) => emit('file', m),
   leave: (m) => part('edit').then((e) => e.leave(m.why)),
 };
 app.addEventListener('message', ({ data: m }) => {
