@@ -135,6 +135,14 @@ fn check(b: &mut Browser, tab: u32) {
     });
 }
 
+/// Jemand ist kurz davor, den Lesemodus zu öffnen: die Maus auf dem Knopf oder die Schnellsuche offen.
+pub fn prepare(b: &mut Browser, tab: u32) {
+    if wanted(b) && b.reader.pages.get(&tab).is_some_and(|p| p.article && !p.open && !p.busy) && !ai_bridge::no_fullscreen(b, tab) {
+        let js = script(b, tab, "prepare");
+        run(b, tab, js, false, |_, _| {});
+    }
+}
+
 /// Führt `js` in der eigenen Welt der Seite aus. Kommt nur zurück, solange dasselbe Dokument offen ist.
 fn run(b: &mut Browser, tab: u32, js: String, wait: bool, done: impl FnOnce(&mut Browser, Value) + 'static) {
     let (Some(web), Some(nr)) = (b.tab(tab).and_then(|t| t.view.as_ref()).map(|v| v.web.clone()), b.reader.pages.get(&tab).map(|p| p.nr)) else { return };
@@ -228,13 +236,7 @@ pub fn command(b: &mut Browser, cmd: &str, reply: Reply) {
         // Die KI sieht und bedient die Seite, nicht die Leseansicht darüber.
         "reader.toggle" if ai_bridge::no_fullscreen(b, tab) => reply.send(Err("Hier arbeitet gerade die KI.".into())),
         "reader.toggle" => open(b, tab, reply),
-        "reader.prepare" => {
-            if wanted(b) && b.reader.pages.get(&tab).is_some_and(|p| p.article && !p.open && !p.busy) && !ai_bridge::no_fullscreen(b, tab) {
-                let js = script(b, tab, "prepare");
-                run(b, tab, js, false, |_, _| {});
-            }
-            reply.ok();
-        }
+        "reader.prepare" => { prepare(b, tab); reply.ok() }
         _ => reply.send(Err("unbekannt".into())),
     }
 }

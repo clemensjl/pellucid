@@ -175,6 +175,7 @@ pub fn toggle(b: &mut Browser, page: bool) {
     let bar = b.overlay.back().unwrap_or(!page);
     b.overlay.hide();
     b.palette.nr += 1;
+    reader::prepare(b, b.active);
     let s = window::scale(b.hwnd);
     let r = window::client(b.hwnd);
     let (width, height) = (f64::from(r.right) / s, f64::from(r.bottom) / s);
