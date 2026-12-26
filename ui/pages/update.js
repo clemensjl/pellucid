@@ -7,6 +7,7 @@ add({
   'up.title': 'Updates', 'up.none': 'Du hast die neueste Version. Zuletzt geprüft: {when}.', 'up.last': 'Zuletzt geprüft: {when}.', 'up.never': 'Noch nicht geprüft.', 'up.checking': 'Wird geprüft …', 'up.check': 'Jetzt prüfen', 'up.again': 'Erneut versuchen',
   'up.loading': 'Version {version} wird geladen, {n} %. Du kannst weitersurfen.', 'up.ready': 'Version {version} ist bereit. Pellucid startet dafür kurz neu, deine Tabs sind danach wieder da.', 'up.restart': 'Pellucid aktualisieren', 'up.installing': 'Wird aktualisiert …',
   'up.manual': 'Version {version} ist da. Diese musst du selbst herunterladen und starten.', 'up.download': 'Herunterladen', 'up.new': 'Neu in {version}',
+  'up.missing': 'Auf GitHub ist noch keine Version veröffentlicht. Du hast Version {current}.',
   'up.e_offline': 'Prüfen ging gerade nicht. Vielleicht fehlt die Verbindung ins Internet, oder GitHub antwortet nicht.', 'up.e_broken': 'Der Download von Version {version} ist abgebrochen. Pellucid versucht es später noch einmal.', 'up.e_invalid': 'Die Antwort trug keine gültige Unterschrift und wurde verworfen. An deinem Pellucid hat sich nichts geändert.',
   'up.e_damaged': 'Der Download war beschädigt und wurde gelöscht. An deinem Pellucid hat sich nichts geändert.', 'up.e_folder': 'Der Programmordner lässt sich nicht beschreiben. An deinem Pellucid hat sich nichts geändert.',
   'up.e_setup': 'Einrichten ging nicht. Vielleicht ist der Speicher voll, oder ein Virenscanner hat es verhindert.', 'up.bad': 'Version {version} ist auf diesem PC nicht gestartet. Darum läuft wieder {current}.',
@@ -16,6 +17,7 @@ add({
   'up.title': 'Updates', 'up.none': 'You have the latest version. Last checked: {when}.', 'up.last': 'Last checked: {when}.', 'up.never': 'Not checked yet.', 'up.checking': 'Checking …', 'up.check': 'Check now', 'up.again': 'Try again',
   'up.loading': 'Downloading version {version}, {n}%. You can keep browsing.', 'up.ready': 'Version {version} is ready. Pellucid restarts briefly, and your tabs come back.', 'up.restart': 'Update Pellucid', 'up.installing': 'Updating …',
   'up.manual': 'Version {version} is out. You need to download and start this one yourself.', 'up.download': 'Download', 'up.new': 'New in {version}',
+  'up.missing': 'No version has been published on GitHub yet. You have version {current}.',
   'up.e_offline': 'Could not check just now. Maybe there is no internet connection, or GitHub is not responding.', 'up.e_broken': 'The download of version {version} broke off. Pellucid will try again later.', 'up.e_invalid': 'The answer had no valid signature and was thrown away. Your Pellucid has not changed.',
   'up.e_damaged': 'The download was damaged and has been deleted. Your Pellucid has not changed.', 'up.e_folder': 'The program folder cannot be written to. Your Pellucid has not changed.',
   'up.e_setup': 'Setting up did not work. Maybe the disk is full, or a virus scanner blocked it.', 'up.bad': 'Version {version} did not start on this PC, so {current} is running again.',
@@ -35,10 +37,10 @@ export function updates(ctx) {
     const when = u.checked && new Date(u.checked).toLocaleString(locale(), { dateStyle: 'long', timeStyle: 'short' });
     const says = {
       checking: () => t('up.checking'), loading: () => t('up.loading', { version, n: Math.floor(u.progress * 100) }), installing: () => t('up.installing'),
-      ready: () => t('up.ready', { version }), manual: () => t('up.manual', { version }), none: () => (when ? t(u.bad ? 'up.last' : 'up.none', { when }) : t('up.never')),
+      ready: () => t('up.ready', { version }), manual: () => t('up.manual', { version }), none: () => (error === 'missing' ? t('up.missing', { current: u.current }) : when ? t(u.bad ? 'up.last' : 'up.none', { when }) : t('up.never')),
     };
     // Ein Fehler zählt nur, solange nicht trotzdem etwas bereitliegt.
-    const wrong = !ready && !running && error && phase !== 'checking' && phase !== 'loading';
+    const wrong = !ready && !running && error && error !== 'missing' && phase !== 'checking' && phase !== 'loading';
     text.replaceChildren(...[
       u.bad && !ready && line('bad', t('up.bad', { version: u.bad, current: u.current })),
       wrong ? line('bad', t(`up.e_${error === 'offline' && phase === 'none' && version ? 'broken' : error}`, { version })) : null,

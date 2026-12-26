@@ -92,7 +92,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `reader.toggle` | | Leseansicht im vorderen Tab auf oder zu. Fehler, wenn sie aus ist, die Seite kein Artikel ist oder dort die KI arbeitet |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
-| `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
+| `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, missing (GitHub antwortet, aber nichts veröffentlicht), invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
 | `update.check` | | prüft und lädt sofort, Rest über das Ereignis `update` |
 | `update.install` | | setzt eine geladene Version ein und startet neu, nur bei `ready`. Fragt vorher bei laufender KI, Übernahme aus einem anderen Browser und Downloads |
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |

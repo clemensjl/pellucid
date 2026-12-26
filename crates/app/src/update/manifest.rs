@@ -92,8 +92,10 @@ fn agent(url: &str) -> ureq::Agent {
         .into()
 }
 
-pub fn fetch_text(url: &str) -> Option<String> {
-    agent(url).get(url).call().ok()?.body_mut().with_config().limit(64 << 10).read_to_string().ok()
+/// "missing": GitHub antwortet, hat dort aber nichts. Alles andere ist "offline".
+pub fn fetch_text(url: &str) -> Result<String, &'static str> {
+    let mut response = agent(url).get(url).call().map_err(|e| if matches!(e, ureq::Error::StatusCode(404)) { "missing" } else { "offline" })?;
+    response.body_mut().with_config().limit(64 << 10).read_to_string().map_err(|_| "offline")
 }
 
 /// Lädt höchstens so viel, wie im Manifest steht. `progress` bekommt den Anteil von 0 bis 1.

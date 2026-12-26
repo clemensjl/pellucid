@@ -113,7 +113,7 @@ pub struct State {
     phase: Phase,
     offer: Option<Manifest>,
     progress: f64,
-    /// "offline", "invalid" (Unterschrift), "damaged" (Prüfsumme), "folder" (Programmordner), "setup"
+    /// "offline", "missing" (nichts veröffentlicht), "invalid" (Unterschrift), "damaged" (Prüfsumme), "folder" (Programmordner), "setup"
     error: &'static str,
     checked: u64,
     due: u64,
@@ -183,9 +183,9 @@ fn look(b: &mut Browser, by_hand: bool) {
             // Mitten im Einsetzen zählt nur dessen Ausgang. Der nächste Prüflauf findet die Antwort im Zwischenspeicher.
             if u.phase == Phase::Installing { return }
             u.checked = found.checked;
-            u.due = if found.error.is_empty() { found.checked + EVERY } else { now() + RETRY };
+            u.due = if found.error.is_empty() { found.checked + EVERY } else if found.error == "missing" { now() + EVERY } else { now() + RETRY };
             // Ohne Netz bleibt gültig, was schon bereitliegt.
-            if found.error != "offline" || matches!(u.phase, Phase::Checking | Phase::Loading) { (u.phase, u.offer) = (found.phase, found.offer) }
+            if !matches!(found.error, "offline" | "missing") || matches!(u.phase, Phase::Checking | Phase::Loading) { (u.phase, u.offer) = (found.phase, found.offer) }
             u.error = found.error;
             tell(b);
         });
@@ -199,10 +199,14 @@ fn search(place: &Place, file: &Path, by_hand: bool) -> Found {
     let last: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
     let (before, now) = (last["checked"].as_u64().unwrap_or(0), now());
     let fresh = !by_hand && before <= now && now - before < EVERY;
-    let fetched = if fresh { None } else { manifest::fetch_text(&format!("{}/latest/download/update.json", place.base)) };
+    let (fetched, offline) = if fresh { (None, "") } else {
+        match manifest::fetch_text(&format!("{}/latest/download/update.json", place.base)) {
+            Ok(text) => (Some(text), ""),
+            Err(why) => (None, why),
+        }
+    };
     let checked = if fetched.is_some() { now } else { before };
     let answer = fetched.as_deref().or(last["answer"].as_str());
-    let offline = if fresh || fetched.is_some() { "" } else { "offline" };
     let nothing = |error| Found { phase: Phase::None, offer: None, error, checked };
 
     let Some(answer) = answer else { return nothing(offline) };
