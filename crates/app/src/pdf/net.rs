@@ -2,13 +2,12 @@
 //! entgegen. Die Anfrage bleibt die der Seite: Anmeldung, Formulardaten und Weiterleitungen gelten.
 use base64::Engine;
 use serde_json::{Value, json};
-use std::io::Read;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{Sender, channel}};
-use webview2_com::{DevToolsProtocolEventReceivedEventHandler, GetCookiesCompletedHandler, NavigationStartingEventHandler, Microsoft::Web::WebView2::Win32::*};
-use windows::core::{Interface, Result, w};
+use webview2_com::{DevToolsProtocolEventReceivedEventHandler, NavigationStartingEventHandler, Microsoft::Web::WebView2::Win32::*};
+use windows::core::{Result, w};
 use pellucid_pdf::stream::Stream;
 
-use super::{Source, create, doc, launch, show};
+use super::{Source, create, doc, http, launch, show};
 use crate::{ai_bridge::devtools, background, browser::Browser, ui_thread, view::text};
 
 const PIECE: u32 = 512 << 10;
@@ -123,40 +122,38 @@ fn mark(v: &Value) -> &str {
 }
 fn total(v: &Value) -> usize { if header(v, "content-encoding").is_empty() { header(v, "content-length").parse().unwrap_or(0) } else { 0 } }
 
-/// Setzt die Übertragung selbst fort, mit den Cookies, die der Browser an dieselbe Adresse schicken würde.
+/// Setzt die Übertragung selbst fort, mit den Cookies, die der Browser an dieselbe Adresse geschickt hat.
 fn ahead(b: &mut Browser, tab: u32, web: ICoreWebView2, v: Value, stream: Arc<Mutex<Stream>>, taken: Arc<AtomicBool>) {
     let url = v["request"]["url"].as_str().unwrap_or_default().to_owned();
     if b.tab(tab).is_none() || !url.starts_with("http") { return }
-    let Ok(cookies) = web.cast::<ICoreWebView2_2>().and_then(|w| unsafe { w.CookieManager() }) else { return };
-    let address = url.clone();
-    let done = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
-        let mut all = vec![];
-        if let Some(list) = list {
-            let mut n = 0;
-            unsafe { list.Count(&mut n)? };
-            for i in 0..n { let c = unsafe { list.GetValueAtIndex(i)? }; all.push(format!("{}={}", text(|p| unsafe { c.Name(p) }), text(|p| unsafe { c.Value(p) }))) }
-        }
-        background(move || resume(tab, &url, all.join("; "), v, stream, taken));
-        Ok(())
-    }));
-    unsafe { _ = cookies.GetCookies(&windows::core::HSTRING::from(address), &done) }
+    // Eine Erweiterung mit eigenem Proxy (VPN) lenkt nur den Browser um. Pellucid zeigte dem Server die echte Adresse.
+    let manifests = crate::extensions::manifests(b);
+    devtools(&web, "Network.getCookies", &json!({"urls": [url]}), move |r| {
+        let Some(list) = r.ok().and_then(|r| serde_json::from_str::<Value>(&r).ok()) else { return };
+        if let Some(cookies) = cookies(&v, &list["cookies"]) { background(move || if !crate::extensions::sets_proxy(&manifests) { resume(tab, &url, cookies, v, stream, taken) }) }
+    });
+}
+/// Der Kopf `Cookie`, wenn er sicher derselbe ist wie bei der Anfrage der Seite. Von einer fremden Seite aus schickt der
+/// Browser keine strengen Cookies mit, und geteilte gelten nur unter bestimmten Seiten. Gibt es solche, bleibt es bei seiner Übertragung.
+fn cookies(v: &Value, list: &Value) -> Option<String> {
+    let list = list.as_array()?;
+    let from = v["request"]["headers"].as_object().and_then(|h| h.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer"))).and_then(|(_, r)| r.as_str());
+    let at_home = v["redirectedRequestId"].is_null() && from.and_then(origin).is_some_and(|o| Some(o) == v["request"]["url"].as_str().and_then(origin));
+    if list.iter().any(|c| !c["partitionKey"].is_null() || !c["partitionKeyOpaque"].is_null() && c["partitionKeyOpaque"] != false || !at_home && c["sameSite"] == "Strict") { return None }
+    Some(list.iter().filter_map(|c| Some(format!("{}={}", c["name"].as_str()?, c["value"].as_str()?))).collect::<Vec<_>>().join("; "))
 }
 fn resume(tab: u32, url: &str, cookies: String, v: Value, stream: Arc<Mutex<Stream>>, taken: Arc<AtomicBool>) {
-    static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
-        ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false)
-            .timeout_connect(Some(std::time::Duration::from_secs(10))).timeout_recv_response(Some(std::time::Duration::from_secs(20)))
-            .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-            .build().into()
-    });
     let Ok(from) = stream.lock().map(|s| s.len()) else { return };
     let all = total(&v);
-    let mut ask = AGENT.get(url).header("Range", format!("bytes={from}-")).header("If-Range", mark(&v)).header("Accept-Encoding", "identity");
-    if !cookies.is_empty() { ask = ask.header("Cookie", cookies) }
+    let range = format!("bytes={from}-");
+    let mut headers = vec![("Range", range.as_str()), ("If-Range", mark(&v)), ("Accept-Encoding", "identity")];
+    if !cookies.is_empty() { headers.push(("Cookie", &cookies)) }
     let sent = &v["request"]["headers"];
-    for name in ["User-Agent", "Referer", "Accept", "Accept-Language"] { if let Some(x) = sent[name].as_str() { ask = ask.header(name, x) } }
-    let Ok(answer) = ask.call() else { return };
-    let range = answer.headers().get("content-range").and_then(|h| h.to_str().ok()).unwrap_or_default();
-    if answer.status() != 206 || range != format!("bytes {from}-{}/{all}", all.saturating_sub(1)) { return }
+    for name in ["Referer", "Accept", "Accept-Language"] { if let Some(x) = sent[name].as_str() { headers.push((name, x)) } }
+    let Ok(answer) = http::get(url, sent["User-Agent"].as_str().unwrap_or_default(), &headers) else { return };
+    if answer.status() != 206 || answer.header("content-range") != format!("bytes {from}-{}/{all}", all.saturating_sub(1)) { return }
+    let tag = answer.header("etag");
+    if !tag.is_empty() && tag != header(&v, "etag") { return }
     // Ab hier gehört die Datei dieser Übertragung. Was die Seite inzwischen weiter geholt hat, wird übersprungen.
     let mut skip = {
         let Ok(s) = stream.lock() else { return };
@@ -166,11 +163,10 @@ fn resume(tab: u32, url: &str, cookies: String, v: Value, stream: Arc<Mutex<Stre
     let stop = Arc::new(AtomicBool::new(false));
     let (into, halt) = (stream.clone(), stop.clone());
     ui_thread::remote(move |b| if let Some(web) = web_of(b, tab) { show_it(b, tab, &web, &v, into, halt) } else { halt.store(true, Ordering::Relaxed) });
-    let mut body = answer.into_body().into_reader();
     let mut piece = vec![0; 64 << 10];
     let mut good = false;
     while !stop.load(Ordering::Relaxed) {
-        let Ok(n) = body.read(&mut piece) else { break };
+        let Some(n) = answer.read(&mut piece) else { break };
         let Ok(mut s) = stream.lock() else { return };
         if n == 0 { good = s.len() == all; break }
         let jump = skip.min(n);
@@ -271,6 +267,14 @@ mod tests {
         assert!(is_pdf(&answer("application/PDF; charset=binary", "inline; filename=a.pdf")));
         assert!(!is_pdf(&answer("application/pdf", "Attachment; filename=a.pdf")));
         assert!(!is_pdf(&answer("text/html", "")));
+    }
+    #[test]
+    fn only_cookies_the_page_sent() {
+        let ask = |from: &str| json!({"request": {"url": "https://a.at/x.pdf", "headers": {"Referer": from}}});
+        let (lax, strict, split) = (json!([{"name": "a", "value": "1", "sameSite": "Lax"}, {"name": "b", "value": ""}]), json!([{"name": "s", "value": "1", "sameSite": "Strict"}]), json!([{"name": "p", "value": "1", "partitionKey": {"topLevelSite": "https://b.at"}}]));
+        assert_eq!(cookies(&ask("https://b.at/"), &lax).as_deref(), Some("a=1; b="));
+        assert_eq!((cookies(&ask("https://b.at/"), &strict), cookies(&ask("https://a.at/y"), &strict).as_deref()), (None, Some("s=1")));
+        assert!(cookies(&json!({"request": {"url": "https://a.at/x.pdf", "headers": {}}}), &strict).is_none() && cookies(&ask("https://a.at/"), &split).is_none());
     }
     #[test]
     fn origins() {

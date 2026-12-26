@@ -29,16 +29,33 @@ const press = (text, cls, act) => { const b = make('button', cls, text); b.type 
 
 // ---- Verlauf
 
-const steps = [];   // { ops, before?, pages }
-let savedAt = 0, allowed = false, line = Promise.resolve();
+const steps = [];   // { ops, before?, page }, `back`: von vor einem Absturz, ohne Seiten von damals
+let savedAt = 0, allowed = false, line = Promise.resolve(), typing = false, known = 0;
 S.edited = () => steps.length > 0;
 S.ops = () => steps.flatMap((s) => s.ops);
-const dirty = () => steps.length !== savedAt;
+const dirty = () => steps.length !== savedAt || typing;
 function told() {
   undo.disabled = !steps.length;
-  post({ cmd: 'dirty', on: dirty() });
+  // Pellucid hält jeden Schritt mit. Stürzt diese Seite ab, bekommt die nächste sie zurück.
+  const keep = Math.min(known, steps.length);
+  known = steps.length;
+  post({ cmd: 'steps', keep, add: steps.slice(keep).map((s) => s.ops), kept: savedAt, dirty: dirty(), typing });
   window.onbeforeunload = dirty() ? (e) => e.preventDefault() : null;
 }
+/** Getipptes zählt schon als Änderung, bevor das Feld verlassen ist. */
+const typed = (now) => { if (typing !== now) { typing = now; told(); } };
+const pending = new Set();
+const track = (p) => { pending.add(p); p.finally(() => { pending.delete(p); typed(false); }); return p; };
+/** Schließt Angefangenes ab, wartet auf alle Aufträge und führt dann `job` aus. Solange kommt keine Änderung dazwischen. */
+S.hold = async (job) => {
+  const at = document.activeElement;
+  if (at?.matches('.field')) at.blur();
+  document.querySelector('.bubble')?.hidePopover();
+  while (pending.size) await Promise.allSettled([...pending]);
+  const r = await queue(job);
+  if (at?.isConnected && document.activeElement === document.body) at.focus();
+  return r;
+};
 /** Darf jetzt geändert werden? Bei signierten Dateien fragt das einmal. */
 async function may() {
   if (!S.ready || S.early) { say(t('pdf.wait')); return false; }
@@ -83,10 +100,10 @@ function back() {
   return queue(async () => {
     const step = steps.pop();
     if (!step) return;
-    if (step.before) forgetTiles();
+    if (step.before || step.back) forgetTiles();
     const r = await ask('rebuild', { ops: S.ops() }).catch(() => null);
     if (!r?.ok) { steps.push(step); say(t('pdf.fail')); return; }
-    if (step.before) { for (const [p, w, h] of step.before) { p.w = w; p.h = h; if (p.thumb) p.thumb.old = true; } reorder(step.before.map((x) => x[0]), r); } else touched(step.page);
+    if (step.before) { for (const [p, w, h] of step.before) { p.w = w; p.h = h; if (p.thumb) p.thumb.old = true; } reorder(step.before.map((x) => x[0]), r); } else if (step.back) reorder([], r); else touched(step.page);
     if (savedAt > steps.length) savedAt = -1;
     told();
   });
@@ -113,13 +130,18 @@ export async function leave(why) {
   leaving = why;
   const a = await question(t('pdf.leave', { name: S.boot.name }), t('pdf.leave.t'), [[t('pdf.cancel'), 'stay', 'quiet'], [t('pdf.leave.no'), 'drop', 'quiet'], [t('pdf.save'), 'save', 'main']]);
   if (a === 'save') return save();
-  if (a === 'drop') go(); else leaving = null;
+  if (a === 'drop') go(); else stay();
 }
+function stay() { leaving = null; post({ cmd: 'stay' }); }
 function go() { window.onbeforeunload = null; const why = leaving; leaving = null; post({ cmd: 'leave', why }); }
 on('saved', (m) => {
-  if (m.cancelled || m.error) { leaving = null; return; }
-  savedAt = steps.length; told();
-  if (leaving) go();
+  if (m.cancelled || m.error) { if (leaving) stay(); return; }
+  savedAt = steps.length;
+  // Was währenddessen dazukam, wartet noch in der Schlange und ist nicht in der Datei.
+  if (pending.size) typing = true;
+  told();
+  // Beim Speichern schon weitergetippt: dann bleibt der Tab.
+  if (leaving) { if (dirty()) stay(); else go(); }
 });
 
 // ---- Werkzeuge
@@ -258,18 +280,20 @@ function bubble(x, y, ...inside) {
 }
 function note(p, m, x, y, cx, cy) {
   const label = make('label', '', t('pdf.note.text')), area = make('textarea'), row = make('div', 'row');
-  area.id = 'note-text'; label.htmlFor = area.id; area.value = m?.text ?? '';
+  area.id = 'note-text'; label.htmlFor = area.id; area.value = m?.text ?? ''; area.readOnly = !!m?.cut;
+  area.addEventListener('input', () => typed(true));
   const old = area.value;
   const b = bubble(cx, cy, label, area, row);
   if (m) row.append(press(t('pdf.delete'), 'quiet', () => { area.value = old; b.hidePopover(); erase(p, m); }));
   else row.append(press(t('pdf.cancel'), 'quiet', () => { area.value = ''; b.hidePopover(); }));
   row.append(press(t('pdf.done'), 'main', () => b.hidePopover()));
   // Daneben klicken heißt fertig, nicht verwerfen.
-  b.addEventListener('beforetoggle', async (e) => {
+  const keep = async () => {
     const text = area.value.trim();
-    if (e.newState !== 'closed' || !text || text === old || !await may()) return;
-    if (m) apply([{ do: 'reword', page: p.nr, index: m.n, text }], { page: p }); else apply([{ do: 'note', page: p.nr, x, y, text }], { page: p });
-  });
+    if (!text || text === old || !await may()) return;
+    if (m) await apply([{ do: 'reword', page: p.nr, index: m.n, text }], { page: p }); else await apply([{ do: 'note', page: p.nr, x, y, text }], { page: p });
+  };
+  b.addEventListener('beforetoggle', (e) => { if (e.newState === 'closed') track(keep()); });
   area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) b.hidePopover(); });
   area.focus();
 }
@@ -305,17 +329,19 @@ on('dressed', (p) => {
     } else {
       if (m.kind === 'check' || m.kind === 'radio') {
         e = make('button', 'field'); e.type = 'button'; e.role = m.kind === 'check' ? 'checkbox' : 'radio';
-        e.addEventListener('click', () => fill(p, m, { on: m.kind === 'radio' ? true : e.ariaChecked !== 'true' }));
+        e.addEventListener('click', () => track(fill(p, m, { on: m.kind === 'radio' ? true : e.ariaChecked !== 'true' })));
       } else if (m.kind === 'choice' || m.kind === 'list') {
         e = make('select', 'field');
         if (m.chosen == null) { const o = make('option', '', ''); o.value = ''; e.append(o); }
         m.options.forEach((label, i) => { const o = make('option', '', label); o.value = i; e.append(o); });
-        e.addEventListener('change', () => { if (e.value !== '') fill(p, m, { option: Number(e.value) }); });
+        e.addEventListener('change', () => { if (e.value !== '') track(fill(p, m, { option: Number(e.value) })); });
       } else {
         e = make(m.lines ? 'textarea' : 'input', 'field');
         if (!m.lines) e.type = m.secret ? 'password' : 'text';
         e.autocomplete = 'off'; e.spellcheck = false;
-        e.addEventListener('change', () => fill(p, m, { text: e.value }));
+        e.addEventListener('input', () => typed(true));
+        e.addEventListener('change', () => track(fill(p, m, { text: e.value })));
+        e.addEventListener('blur', () => { if (!pending.size) typed(false); });
         if (!m.lines) e.addEventListener('keydown', (k) => { if (k.key === 'Enter') e.blur(); });
         e.style.fontSize = `${m.lines ? 10 : Math.max(5, Math.min(14, m.b[3] * .66))}px`;
       }
@@ -336,7 +362,8 @@ document.body.append(signMenu);
 async function signs() {
   if (mode === 'place') return setMode(null);
   if (!await may()) return;
-  list = S.signs ?? S.boot.signs ?? [];
+  // Nur bei Bedarf geholt, die Seite hält sie sonst nicht bereit.
+  list = await ask('signs').catch(() => null) || [];
   if (!list.length) return drawSign();
   signMenu.replaceChildren(...list.map((s, i) => {
     const row = make('div', 'one'), b = press('', 'pick', () => { signMenu.hidePopover(); place(s); }), x = press('', 'drop', () => { keepSigns(list.filter((o) => o !== s)); signMenu.hidePopover(); });
@@ -347,7 +374,7 @@ async function signs() {
   }), press(t('pdf.sign.new'), '', () => { signMenu.hidePopover(); drawSign(); }));
   under(signMenu, signButton);
 }
-function keepSigns(l) { S.signs = l; post({ cmd: 'sign', list: l }); }
+function keepSigns(l) { list = l; post({ cmd: 'sign', list: l }); }
 function drawSign() {
   const d = make('dialog', 'sheet-dialog'), c = make('canvas'), row = make('div', 'row'), h = make('h2', '', t('pdf.sign.draw'));
   h.id = 'sign-title'; d.setAttribute('aria-labelledby', h.id); c.ariaLabel = t('pdf.sign.draw'); c.role = 'img';
@@ -357,7 +384,7 @@ function drawSign() {
     const all = strokes.flat(), ys = all.filter((_, i) => i % 2);
     const x = Math.min(...all.filter((_, i) => i % 2 === 0)), y = Math.min(...ys), w = Math.max(...all.filter((_, i) => i % 2 === 0)) - x || 1, tall = Math.max(...ys) - y;
     const s = { strokes: strokes.map((l) => l.map((v, i) => Math.round((v - (i % 2 ? y : x)) / w * 1e4) / 1e4)), high: Math.round(tall / w * 1e4) / 1e4 };
-    keepSigns([s, ...(S.signs ?? S.boot.signs ?? [])].slice(0, 5));
+    keepSigns([s, ...list].slice(0, 5));
     d.close();
     place(s);
   });
@@ -469,7 +496,9 @@ on('file', async (m) => {
 entry(t('pdf.append'), append, null, last);
 
 document.addEventListener('keydown', (e) => {
-  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  const inside = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   if (e.key === 'Escape' && mode && !document.querySelector(':popover-open, dialog[open]')) setMode(null);
-  else if (e.ctrlKey && e.key === 'z' && !typing) { e.preventDefault(); back(); }
+  else if (e.ctrlKey && e.key === 'z' && !inside) { e.preventDefault(); back(); }
 });
+
+if (S.boot.steps?.length) { for (const ops of S.boot.steps) steps.push({ ops, back: true }); savedAt = S.boot.kept; known = steps.length; told(); }

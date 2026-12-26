@@ -299,6 +299,7 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                     if tab == b.active { crate::full::settle(b) }
                     permissions::left(b, tab);
                     b.patch(tab, |t| (t.loading, t.audible) = (false, false));
+                    if pdf::page_gone(b, tab) { return }
                     b.emit("page.failed", json!({"tab": tab}));
                 }),
                 _ => {}

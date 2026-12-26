@@ -79,6 +79,19 @@ fn utf16(get: impl Fn(*mut u16, u32) -> u32) -> String {
     buffer.truncate(n);
     String::from_utf16_lossy(&buffer).trim_end_matches('\0').to_owned()
 }
+/// Höchstens so viel Text je Notiz oder Feld, und zusammen je Seite `ALL_TEXT`. Mehr liest niemand, es hielte nur die Anzeige auf.
+const ONE_TEXT: usize = 20_000;
+const ALL_TEXT: usize = 1 << 20;
+/// Kürzt und sagt, ob etwas fehlt. Ist der Platz verbraucht, wird gar nicht erst gelesen.
+fn clip(get: impl Fn(*mut u16, u32) -> u32, left: &mut usize) -> (String, bool) {
+    if *left == 0 { return (String::new(), true) }
+    let s = utf16(get);
+    let most = ONE_TEXT.min(*left);
+    let cut = s.char_indices().nth(most).map(|(at, _)| at);
+    let s = match cut { Some(at) => s.get(..at).unwrap_or_default().to_owned(), None => s };
+    *left = left.saturating_sub(s.len());
+    (s, cut.is_some())
+}
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 fn fold(c: char) -> char { c.to_lowercase().next().unwrap_or(c) }
 fn plain(c: char) -> Option<char> {
@@ -445,7 +458,7 @@ impl Engine {
         let page = self.page(nr);
         if page.is_null() { return json!([]) }
         let (f, form) = (self.f, self.form);
-        let mut out = vec![];
+        let (mut out, mut left) = (vec![], ALL_TEXT);
         unsafe {
             for i in 0..(f.FPDFPage_GetAnnotCount)(page).min(5000) {
                 let a = (f.FPDFPage_GetAnnot)(page, i);
@@ -456,19 +469,21 @@ impl Engine {
                 if !hidden && matches!(kind, 1 | 9 | 15 | 20) && (f.FPDFAnnot_GetRect)(a, &mut r) != 0 {
                     let b = self.boxed(page, nr, &r);
                     if kind != 20 {
-                        let text = utf16(|p, n| (f.FPDFAnnot_GetStringValue)(a, c"Contents".as_ptr() as _, p, n));
-                        out.push(json!({"n": i, "b": b, "kind": match kind { 1 => "note", 9 => "highlight", _ => "ink" }, "text": text}));
+                        let (text, cut) = clip(|p, n| (f.FPDFAnnot_GetStringValue)(a, c"Contents".as_ptr() as _, p, n), &mut left);
+                        out.push(json!({"n": i, "b": b, "kind": match kind { 1 => "note", 9 => "highlight", _ => "ink" }, "text": text, "cut": cut}));
                     } else if !form.is_null() {
                         let (kind, flags) = ((f.FPDFAnnot_GetFormFieldType)(form, a), (f.FPDFAnnot_GetFormFieldFlags)(form, a).max(0));
                         let what = match kind { 2 => "check", 3 => "radio", 4 => "choice", 5 => "list", 6 => "text", _ => "" };
                         if !what.is_empty() {
                             let label = utf16(|p, n| (f.FPDFAnnot_GetFormFieldAlternateName)(form, a, p, n));
                             let label = if label.is_empty() { utf16(|p, n| (f.FPDFAnnot_GetFormFieldName)(form, a, p, n)) } else { label };
-                            let options: Vec<_> = (0..(f.FPDFAnnot_GetOptionCount)(form, a).clamp(0, 2000)).map(|k| utf16(|p, n| (f.FPDFAnnot_GetOptionLabel)(form, a, k, p, n))).collect();
+                            let label: String = label.chars().take(300).collect();
+                            let options: Vec<_> = (0..(f.FPDFAnnot_GetOptionCount)(form, a).clamp(0, 2000)).map(|k| clip(|p, n| (f.FPDFAnnot_GetOptionLabel)(form, a, k, p, n), &mut left).0).collect();
+                            let (text, cut) = clip(|p, n| (f.FPDFAnnot_GetFormFieldValue)(form, a, p, n), &mut left);
                             let chosen = (0..options.len() as i32).find(|k| (f.FPDFAnnot_IsOptionSelected)(form, a, *k) != 0);
-                            out.push(json!({"n": i, "b": b, "kind": what, "label": label, "text": utf16(|p, n| (f.FPDFAnnot_GetFormFieldValue)(form, a, p, n)),
+                            out.push(json!({"n": i, "b": b, "kind": what, "label": label, "text": text,
                                 "on": (f.FPDFAnnot_IsChecked)(form, a) != 0, "options": options, "chosen": chosen,
-                                "locked": flags & 1 != 0, "lines": kind == 6 && flags & (1 << 12) != 0, "secret": kind == 6 && flags & (1 << 13) != 0}));
+                                "locked": cut || flags & 1 != 0, "lines": kind == 6 && flags & (1 << 12) != 0, "secret": kind == 6 && flags & (1 << 13) != 0}));
                         }
                     }
                 }

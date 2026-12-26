@@ -130,6 +130,12 @@ Je Teil eine Einstellung. Ist sie aus, hängt nichts an den Tabs, läuft kein Ze
 - **Turbo** (`turbo.rs`): `EVENT_SYSTEM_FOREGROUND` meldet das vordere Fenster. Als Spiel gilt ein Vollbildfenster ohne Titelleiste, das exklusiv über Direct3D läuft oder die Grafikkarte zu mindestens 25 % auslastet. `turbo.json` hält den letzten Wert.
 - **Lesemodus** (`reader/`): Readability 0.6.0, eigene JavaScript-Welt `pellucid-lesen`, geschlossener Schattenbaum im Tab. Die Ansicht kennt keine Befehle; die App fragt mit `next()` nach Neuigkeiten.
 
+## PDF-Anzeige (`ui/pdf/`, im Tab der Website unter `pellucid-pdf://view/`)
+Ein eigener Kanal, kein `call`. Die Anzeige schickt `{cmd, …}`, mit `id` kommt `{id, ok}` oder `{id, err}` zurück. Hintergrund: `docs/pdf.md`.
+- An den PDF-Prozess durchgereicht: `want {tiles}`, `text {page}`, `rects`, `hits`, `target`, `outline`, `find {text, nr}`, `turn {turn}`, `apply {op}`, `rebuild {ops}`, `plain`, `password {text}`.
+- An Pellucid: `boot`, `restart {ops, turn}`, `steps {keep, add, kept, dirty, typing}` (Stand der Änderungen: die ersten `keep` Schritte bleiben, `add` kommt dazu, `kept` davon sind gespeichert), `save {edited}`, `raw {edited}`, `builtin {edited}`, `append`, `signs`, `sign {list}`, `place {page, y, fit, zoom, turn, dark}`, `link {url, quiet}`, `leave {why}`, `stay` (doch nicht verlassen), `search`, `found`, `zoomed`.
+- An die Anzeige, `{ev, …}`: `boot {name, url, language, system, theme, place, steps, kept, total, only_here, local}`, `open`, `sizes`, `tile {k, ok}`, `drop {k}`, `loading {have}`, `cut`, `password {again}`, `failed {why}`, `crashed`, `woken`, `gone`, `found`, `find`, `zoom`, `jump`, `print`, `raw {url}`, `saved {name | error | cancelled}`, `file {file}`, `leave {why: close/go/quit/reload}`.
+
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
 | Befehl | Argumente | Antwort |

@@ -194,3 +194,28 @@ fn many_start_at_once() {
     let all: Vec<_> = (0..6).map(|_| { let dll = dll.clone(); std::thread::spawn(move || Worker::spawn(&exe(), &dll, |_| {}).map(drop)) }).collect();
     for one in all { one.join().unwrap().unwrap(); }
 }
+/// Nach dem Zurücknehmen hat der Prozess kein Handle mehr, obwohl er noch läuft.
+#[test]
+fn an_output_comes_back() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let w = Worker::spawn(&exe(), &library::ready(&dir()).unwrap(), |_| {}).unwrap();
+    let path = std::env::temp_dir().join(format!("pellucid-out-{}.tmp", std::process::id()));
+    let alone = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).is_ok();
+    let file = std::fs::File::create(&path).unwrap();
+    let theirs = w.give_output(&file);
+    drop(file);
+    assert!(theirs != 0 && !alone());
+    w.take_back(theirs);
+    assert!(alone());
+    drop(w);
+    std::fs::remove_file(&path).unwrap();
+}
+/// Jeder Prozess hat seinen eigenen Container, sonst dürfte einer den anderen lesen. Beendete geben ihren wieder her.
+#[test]
+fn no_two_share_a_container() {
+    let dll = library::ready(&dir()).unwrap();
+    let start = || Worker::spawn(&exe(), &dll, |_| {}).unwrap();
+    let all: Vec<_> = (0..3).map(|_| start()).collect();
+    let rooms: std::collections::HashSet<_> = all.iter().map(Worker::room).collect();
+    assert_eq!(rooms.len(), 3);
+}

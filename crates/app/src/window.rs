@@ -296,6 +296,12 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 ui_thread::later(|b| b.quit());
                 LRESULT(0)
             }
+            // Sonst gingen Änderungen an einem PDF still verloren. Windows zeigt den Grund und lässt die Wahl.
+            WM_QUERYENDSESSION => {
+                ui_thread::later(crate::pdf::hold_shutdown);
+                ui_thread::drain();
+                LRESULT(!crate::pdf::UNSAVED.load(Ordering::Relaxed) as isize)
+            }
             // Nach der Rückkehr kann der Prozess sofort enden, darum nicht erst in die Schlange.
             WM_ENDSESSION if wp.0 != 0 => {
                 ui_thread::later(|b| b.windows_ends());
