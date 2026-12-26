@@ -95,8 +95,9 @@ pub fn refresh(b: &mut Browser) {
     let now = b.visible_tabs();
     let old = std::mem::replace(&mut b.split.shown, now.clone());
     for tab in old.into_iter().filter(|t| !now.contains(t)) {
-        if ai_bridge::acting(b, tab) || mini::holds(b, tab) { continue }
+        if mini::holds(b, tab) { continue }
         if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.show(false) }
+        ai_bridge::switched(b, tab);
     }
     if let [_, beside] = now[..] { b.wake(beside) }
     if b.split.handle.is_none() && now.len() == 2 { b.split.handle = Handle::create(b.hwnd) }
@@ -171,6 +172,8 @@ fn open(b: &mut Browser, tab: u32, beside: u32, right: bool) {
     }
     b.select(tab);
 }
+/// Beendet die Probe beim Ziehen. Wahr, wenn eine lief.
+pub fn drop_preview(b: &mut Browser) -> bool { b.split.preview.take().is_some() }
 fn show(b: &mut Browser) {
     refresh(b);
     b.arrange();
@@ -211,7 +214,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         // Zeigt `beside` auf der einen Hälfte und lässt die andere frei. Ohne `side` ist die Probe vorbei, dann ist `beside` wieder allein vorn.
         "split.preview" => {
             let side = args["side"].as_str().map(|s| s == "right");
-            if b.tab(beside).is_none() { return reply.ok() }
+            // Der gezogene Tab kann inzwischen zu sein. Die Probe endet trotzdem.
+            if b.tab(beside).is_none() { if drop_preview(b) { show(b) } return reply.ok() }
             b.split.preview = side;
             if b.active != beside { b.activate(beside) } else { show(b) }
         }

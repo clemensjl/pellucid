@@ -549,7 +549,7 @@ impl Browser {
         self.emit_tab(id);
     }
 
-    fn wake_view(&mut self, id: u32) {
+    pub fn wake_view(&mut self, id: u32) {
         if let Some(t) = self.tab_mut(id) { page::rouse(t) }
         pdf::roused(self, id);
     }
@@ -1138,6 +1138,8 @@ impl Browser {
         match cmd {
             "app.boot" => {
                 self.mark("Oberfläche geladen");
+                // Wer gerade einen Tab an den Rand zog, hat ihn nicht mehr in der Hand.
+                if split::drop_preview(self) { self.arrange() }
                 ai_bridge::end_all(self);
                 let mut all = self.strip();
                 for (key, value) in [("brand", json!(brand::NAME)), ("version", json!(brand::VERSION)), ("language", json!(language())), ("settings", self.settings.clone()),

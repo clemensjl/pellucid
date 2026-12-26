@@ -289,7 +289,7 @@ fn end(b: &mut Browser) {
         if let Some(web) = b.overlay.web() { low(web, false) }
     }
     let front: Vec<u32> = b.tabs.iter().map(|t| t.id).filter(|id| seen(b, *id)).collect();
-    for id in front { if let Some(t) = b.tab_mut(id) { page::rouse(t) } }
+    for id in front { b.wake_view(id) }
     split::refresh(b);
     b.arrange();
     for id in game.slept { if let Some(t) = b.tab_mut(id) { page::rouse(t) } }
