@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, single, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -52,7 +52,7 @@ impl Tab {
         let (loading, asleep) = self.rest(shown, starting);
         json!({
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
-            "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
+            "loading": loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
             "asleep": asleep, "group": self.group,
         })
@@ -184,6 +184,7 @@ impl Browser {
             _ => None,
         }.filter(window::reachable);
         let hwnd = window::create_main(rect)?;
+        single::opened(hwnd);
         ui_thread::set_target(hwnd);
         unsafe { _ = ShowWindow(hwnd, if place["maximized"] == true { SW_SHOWMAXIMIZED } else { SW_SHOW }) };
 
@@ -328,8 +329,8 @@ impl Browser {
     pub fn emit(&self, event: &str, data: Value) {
         self.send_ui(&json!({"event": event, "data": data}).to_string());
     }
-    /// Alles, was die Tab-Leiste zeigt.
     fn tab_json(&self, t: &Tab) -> Value { t.json(t.id == self.active || self.partner(t.id) == Some(self.active), self.env.is_none()) }
+    /// Alles, was die Tab-Leiste zeigt.
     fn strip(&self) -> Value {
         json!({"tabs": self.tabs.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
     }
@@ -1281,7 +1282,6 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
 mod tests {
     use super::*;
     #[test]
-    fn page_shortcuts() {
     fn a_tab_that_loads_is_not_asleep() {
         let mut t = Tab {
             id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
@@ -1300,6 +1300,7 @@ mod tests {
         assert_eq!(t.rest(true, true), (false, false));
     }
     #[test]
+    fn page_shortcuts() {
         let key = |k: VIRTUAL_KEY, ctrl, shift| shortcut(k.0, ctrl, shift, false);
         assert_eq!(key(VK_OEM_PLUS, true, false), Some("page.zoom_in"));
         assert_eq!(key(VK_SUBTRACT, true, false), Some("page.zoom_out"));

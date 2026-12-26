@@ -65,9 +65,10 @@ pub fn register() -> Result<()> {
 }
 type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-pub fn find_running() -> Option<HWND> {
-    unsafe { FindWindowW(MAIN, None).ok() }
-}
+/// Kennzeichen am Hauptfenster: Dieses Pellucid sperrt seinen Datenordner, siehe `single.rs`.
+const LOCKS: PCWSTR = w!("PellucidLocks");
+pub fn mark(hwnd: HWND) { unsafe { _ = SetPropW(hwnd, LOCKS, Some(HANDLE(1 as _))) } }
+pub fn marked(hwnd: HWND) -> bool { unsafe { !GetPropW(hwnd, LOCKS).is_invalid() } }
 
 /// Alle Hauptfenster, auch die anderer Profile.
 pub fn all() -> Vec<HWND> {
