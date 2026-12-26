@@ -102,6 +102,16 @@ const LAST_CLICK: &str = r#"(() => {
 })()"#;
 const ASK_CLICK: &str = "window[Symbol.for('pellucid.click')]?.()";
 
+/// Überspringt die Überblendung beim Wechsel zwischen zwei Seiten derselben Website (`@view-transition`).
+/// WebView2 hält dafür das Zeichnen an und löst es erst nach einem Zeitlimit von 300 ms wieder, die neue Seite
+/// stünde also so lange fertig, aber unsichtbar da. Überblendungen innerhalb einer Seite bleiben.
+const NO_PAGE_FADE: &str = r#"addEventListener('pageswap', ({ viewTransition: fade }) => {
+  if (!fade) return;
+  // Sonst meldet die Seite das Überspringen als unbehandelten Fehler.
+  for (const p of [fade.ready, fade.finished]) p.catch(() => {});
+  fade.skipTransition();
+}, true)"#;
+
 /// Fragt den Rahmen, aus dem der neue Tab kommt. Antwort: `[Mittelklick oder Strg, Umschalt]` oder `null`.
 pub fn ask_click(b: &Browser, tab: u32, args: &ICoreWebView2NewWindowRequestedEventArgs, done: impl FnOnce(&mut Browser, String) + 'static) {
     let mut frame = 0;
@@ -151,8 +161,10 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;
     let mut token = 0;
     unsafe {
-        let js = wide(LAST_CLICK);
-        web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
+        for js in [LAST_CLICK, NO_PAGE_FADE] {
+            let js = wide(js);
+            web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
+        }
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);

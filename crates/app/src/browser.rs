@@ -205,7 +205,9 @@ impl Browser {
             options.set_enable_tracking_prevention(false);
             options.set_are_browser_extensions_enabled(self.extensions.engine);
             view::OWN_PROFILE.store(self.extensions.engine, Ordering::Relaxed);
-            options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=user-gesture-required".into());
+            // Ein Prozess in Reserve: Ohne ihn startet jeder Klick auf eine andere Website erst einen neuen, und der
+            // hält sein erstes Bild gut 100 ms zurück. Chrome und Edge machen es von Haus aus so, WebView2 nicht.
+            options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --enable-features=SpareRendererForSitePerProcess --autoplay-policy=user-gesture-required".into());
         }
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let data = wide(&self.dir.join("web").to_string_lossy());
