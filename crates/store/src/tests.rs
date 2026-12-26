@@ -403,3 +403,31 @@ fn quick_search() {
     assert_eq!(store.suggest("wetter muenchen", 8)[0].url, "https://wetter.example/muenchen");
     assert_eq!(store.title_of("https://orf.at/").as_deref(), Some("Nachrichten"));
 }
+
+#[test]
+fn private_store_leaves_only_bookmarks_behind() {
+    let dir = Dir::new("privat");
+    {
+        let home = open(&dir);
+        home.set("search", json!("bing")).unwrap();
+        home.set("variant", json!("ai")).unwrap();
+        home.visit("https://normal.example/", "Normal");
+        home.command("bookmark.set", &json!({"url": "https://alt.example/", "title": "Alt", "on": true})).unwrap();
+        // Das normale Fenster ist offen, wie im echten Leben.
+        let private = Store::open_private(&dir.0).unwrap();
+        assert_eq!((&private.settings()["search"], &private.settings()["variant"], &private.settings()["restore"]), (&json!("bing"), &json!("lite"), &json!(false)));
+        assert_eq!(private.command("history.list", &json!({})).unwrap(), json!([]));
+        assert_eq!(private.command("bookmark.has", &json!({"url": "https://alt.example/"})).unwrap(), json!(true));
+        private.set("search", json!("brave")).unwrap();
+        private.save_session(&json!({"tabs": [{"url": "https://geheim.example/"}]}));
+        let mark = json!({"url": "https://neu.example/", "title": "Neu", "on": true});
+        share_bookmark(&dir.0, &mark).unwrap();
+        private.command("bookmark.set", &mark).unwrap();
+        home.refresh();
+        assert_eq!(home.command("bookmark.list", &json!({})).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!((home.settings()["search"].clone(), home.session()), (json!("bing"), Value::Null));
+        assert_eq!(home.command("history.list", &json!({})).unwrap().as_array().unwrap().len(), 1);
+    }
+    let all: Vec<u8> = std::fs::read_dir(&dir.0).unwrap().flatten().flat_map(|f| std::fs::read(f.path()).unwrap_or_default()).collect();
+    assert!(!all.windows(6).any(|w| w == b"geheim"));
+}

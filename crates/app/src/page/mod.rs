@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -82,7 +82,7 @@ fn tick(b: &mut Browser) {
 fn save(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
-    if !b.page.loaded { return }
+    if !b.page.loaded || private::on() { return }
     let (file, nr) = (b.dir.join("page.json"), NEXT.fetch_add(1, Ordering::Relaxed));
     let data = json!({"zoom": b.page.zoom, "downloads": b.page.downloads.saved()}).to_string();
     background(move || {

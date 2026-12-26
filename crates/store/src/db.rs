@@ -1,5 +1,5 @@
 //! Öffnen der Datenbanken. Eine kaputte Datei wird beiseitegelegt, der Browser startet trotzdem.
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::{path::Path, time::Duration};
 
 use crate::{HISTORY_CAP, now_ms};
@@ -23,6 +23,36 @@ pub fn open_data(path: &Path) -> Connection {
     let db = open(path, DATA, Duration::from_secs(3));
     _ = db.execute_batch("PRAGMA secure_delete=ON;");
     _ = prune(&db);
+    db
+}
+
+/// Eine Datenbank, die schon einem anderen Pellucid gehört. Legt nie eine an und ändert nichts an ihr.
+pub fn join(path: &Path) -> rusqlite::Result<Connection> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.busy_timeout(Duration::from_secs(3))?;
+    Ok(db)
+}
+
+fn memory(schema: &str) -> Connection {
+    let db = Connection::open_in_memory().expect("kein Speicher für SQLite");
+    db.execute_batch(schema).expect("festes Schema");
+    db
+}
+pub fn memory_state() -> Connection { memory(STATE) }
+/// Nur die Lesezeichen von dort, kein Verlauf.
+pub fn memory_data(path: &Path) -> Connection {
+    let db = memory(DATA);
+    let copy = || -> rusqlite::Result<()> {
+        let from = join(path)?;
+        let mut all = from.prepare("SELECT url,title,folder,added FROM bookmarks")?;
+        let mut rows = all.query([])?;
+        let tx = db.unchecked_transaction()?;
+        while let Some(r) = rows.next()? {
+            tx.execute("INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,?3,?4)", rusqlite::params![r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?])?;
+        }
+        tx.commit()
+    };
+    if let Err(e) = copy() { eprintln!("Lesezeichen: {e}") }
     db
 }
 
@@ -72,10 +102,6 @@ fn open(path: &Path, schema: &str, busy: Duration) -> Connection {
         }
         result = attempt(path, schema, busy);
     }
-    result.unwrap_or_else(|_| {
-        // Letzter Ausweg: nur im Speicher, bis zum nächsten Start.
-        let db = Connection::open_in_memory().expect("kein Speicher für SQLite");
-        db.execute_batch(schema).expect("festes Schema");
-        db
-    })
+    // Letzter Ausweg: nur im Speicher, bis zum nächsten Start.
+    result.unwrap_or_else(|_| memory(schema))
 }

@@ -11,9 +11,11 @@ use windows::{
     core::{PCWSTR, Result, w},
 };
 
-use crate::{brand, caption, split, ui_thread, wide};
+use crate::{brand, caption, private, split, ui_thread, wide};
 
 const MAIN: PCWSTR = w!("PellucidMain");
+/// Eigene Klasse: `find_running` sucht das normale Fenster, Links aus anderen Programmen landen so nie in einem privaten.
+const PRIVATE: PCWSTR = w!("PellucidPrivate");
 const POPUP: PCWSTR = w!("PellucidPopup");
 const HOST: PCWSTR = w!("PellucidHost");
 pub const OPEN_URL: usize = 0x50454c;
@@ -46,7 +48,7 @@ pub fn register() -> Result<()> {
             LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
         };
         let (large, small) = (icon(SM_CXICON), icon(SM_CXSMICON));
-        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc), (split::HANDLE, split::handle_proc as WndProc)] {
+        for (name, proc) in [(MAIN, main_proc as WndProc), (PRIVATE, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc), (split::HANDLE, split::handle_proc as WndProc)] {
             let class = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc),
@@ -69,15 +71,23 @@ pub fn find_running() -> Option<HWND> {
     unsafe { FindWindowW(MAIN, None).ok() }
 }
 
-/// Alle Hauptfenster, auch die anderer Profile.
+/// Alle Hauptfenster, auch private und die anderer Profile.
 pub fn all() -> Vec<HWND> {
     let mut found = vec![];
-    let mut last = None;
-    while let Ok(hwnd) = unsafe { FindWindowExW(None, last, MAIN, None) } {
-        found.push(hwnd);
-        last = Some(hwnd);
+    for class in [MAIN, PRIVATE] {
+        let mut last = None;
+        while let Ok(hwnd) = unsafe { FindWindowExW(None, last, class, None) } {
+            found.push(hwnd);
+            last = Some(hwnd);
+        }
     }
     found
+}
+/// Gehört diese Nummer noch zu einem normalen Hauptfenster?
+pub fn is_main(hwnd: HWND) -> bool {
+    let mut name = [0u16; 32];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    unsafe { name[..n] == *MAIN.as_wide() }
 }
 
 /// Glas hinter der ganzen Fläche. Die WebViews darüber sind durchsichtig.
@@ -107,7 +117,7 @@ pub fn create_main(rect: Option<RECT>) -> Result<HWND> {
         let (w, h) = if rect.is_some() { (r.right - r.left, r.bottom - r.top) } else { (1360, 860) };
         let title = wide(brand::NAME);
         let hwnd = CreateWindowExW(
-            WS_EX_APPWINDOW, MAIN, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            WS_EX_APPWINDOW, if private::on() { PRIVATE } else { MAIN }, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             r.left, r.top, w, h, None, None, Some(GetModuleHandleW(None)?.into()), None,
         )?;
         caption::drop_native_buttons(hwnd);
@@ -211,6 +221,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         match msg {
             ui_thread::WM_RUN => {
                 ui_thread::drain();
+                LRESULT(0)
+            }
+            ui_thread::WM_BOOKMARKS => {
+                ui_thread::later(|b| b.bookmarks_changed());
                 LRESULT(0)
             }
             WM_NCCALCSIZE if wp.0 != 0 => {

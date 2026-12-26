@@ -55,6 +55,12 @@
   --bar-h: 50px;
   --marks-h: 36px;
 }
+/* Privates Fenster: überall dieselbe Pflaume, ob hell oder dunkel gewählt ist. So verwechselt man es nie. */
+[data-private] {
+  --ink-2: #d3c3ce; --ink-3: #b7a2b1;
+  --pane: rgb(52 26 47 / .9); --pane-solid: #341a2f;
+  --field: rgb(255 255 255 / .09); --field-on: #251221;
+}
 [data-theme="light"] { color-scheme: light }
 [data-theme="dark"] { color-scheme: dark }
 

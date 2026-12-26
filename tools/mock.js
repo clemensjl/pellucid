@@ -1,4 +1,4 @@
-// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside, ?split (Tab 2 und 3 nebeneinander, ?split=start: zwei Startseiten)
+// Stellt die App für die Vorschau nach. ?private (privates Fenster), ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside, ?split (Tab 2 und 3 nebeneinander, ?split=start: zwei Startseiten)
 // Das Overlay liegt als Rahmen über der Seite und spricht über das Elternfenster.
 (() => {
   if (parent !== window && parent.mock) {
@@ -73,7 +73,8 @@
     'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
     'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
     'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423, private: q.has('private') }),
+    'app.private': () => null,
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
     'tab.select': (a) => { s.active = a.id; const g = s.groups.find((g) => g.id === s.tabs.find((t) => t.id === a.id)?.group); if (g) g.collapsed = false; tabs(); },
     'group.new': (a) => { const id = Math.max(0, ...s.groups.map((g) => g.id)) + 1; const at = s.tabs.findIndex((t) => t.id === a.tabs[0]); group(id, a.name ?? '', 'green'); s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = id; }); shift(a.tabs, at); tabs(); return id; },

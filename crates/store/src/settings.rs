@@ -38,6 +38,16 @@ pub fn complete(stored: Option<Value>) -> Value {
     all
 }
 
+/// Einstellungen für ein privates Fenster. KI und Updates gehören zum normalen, die Tabs von dort haben hier nichts verloren,
+/// und was man tippt, geht erst beim Absenden an die Suchmaschine.
+pub fn private(stored: Option<Value>) -> Value {
+    let mut all = complete(stored);
+    for (key, value) in [("setup_done", true), ("restore", false), ("auto_update", false), ("search_suggest", false), ("save_passwords", false)] { all[key] = json!(value) }
+    all["variant"] = json!("lite");
+    all["ai"] = defaults()["ai"].clone();
+    all
+}
+
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {

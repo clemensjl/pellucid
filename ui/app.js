@@ -23,14 +23,14 @@ const quiet = () => {};
 // ---- Aussehen
 
 function theme() {
-  const s = state.settings.theme;
+  const s = state.private ? 'dark' : state.settings.theme;
   root.dataset.theme = s === 'light' || s === 'dark' ? s : state.win.dark ? 'dark' : 'light';
   tint();
 }
 let tinted = '';
 /** Farbe der Seite, auf lesbare Helligkeit begrenzt. Zwei Ebenen blenden sich ab, damit nichts neu berechnet wird. */
 function tint() {
-  const color = state.settings.tint !== false && /^#[0-9a-f]{6}$/i.test(activeTab()?.color ?? '') ? activeTab().color : '';
+  const color = !state.private && state.settings.tint !== false && /^#[0-9a-f]{6}$/i.test(activeTab()?.color ?? '') ? activeTab().color : '';
   const key = `${color}${root.dataset.theme}`;
   if (key === tinted) return;
   tinted = key;
@@ -84,6 +84,7 @@ function names() {
   const ctrl = t('key.ctrl');
   tip($('back'), t('nav.back'), 'Alt+←');
   tip($('forward'), t('nav.forward'), 'Alt+→');
+  if (state.private) $('private').title = t('bar.private_note');
   tip($('downloads'), t('bar.downloads'), `${ctrl}+J`);
   tip($('menu'), update?.label() ?? t('bar.menu'));
   tip($('ai'), t('bar.assistant'), `${ctrl}+E`);
@@ -138,7 +139,7 @@ function menu(focusFirst) {
   const ctrl = t('key.ctrl');
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
-    new: () => call('tab.new'), reopen: () => call('tab.reopen'),
+    new: () => call('tab.new'), private: () => call('app.private').catch(quiet), reopen: () => call('tab.reopen'),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
@@ -148,6 +149,7 @@ function menu(focusFirst) {
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
+      { id: 'private', label: t('menu.private'), icon: 'private', hint: `${ctrl}+${t('key.shift')}+N` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
@@ -155,14 +157,14 @@ function menu(focusFirst) {
       { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
       { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
       { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
-      { id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' },
+      ...(state.private ? [] : [{ id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' }]),
       { sep: true },
       { row: 'zoom', off: inner, percent: zooms.get(state.active) ?? 100 },
       { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off: inner },
       { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off: inner },
       { sep: true },
       { id: 'settings', label: t('menu.settings'), icon: 'settings' },
-      { id: 'quit', label: t('menu.quit', { brand: state.brand }), icon: 'quit' },
+      { id: 'quit', label: state.private ? t('menu.quit_private') : t('menu.quit', { brand: state.brand }), icon: 'quit' },
     ] },
   };
 }
@@ -190,6 +192,8 @@ function wire() {
   $('win-close').append(icon('winclose'));
   for (const what of ['min', 'max', 'close']) $(`win-${what}`).onclick = () => call(`win.${what}`);
   $('corner').onpointerdown = (e) => { if (e.button === 0) call('win.resize_top', { corner: true }); };
+  $('private').hidden = !state.private;
+  if (state.private) $('private').append(icon('private'), Object.assign(document.createElement('span'), { textContent: t('bar.private') }));
   names();
 }
 addEventListener('contextmenu', (e) => {
@@ -326,7 +330,7 @@ new ResizeObserver(() => { layout(); $('ai').ariaPressed = !aside.hidden && asid
 let extensionModule = null;
 /** Ohne Erweiterung und abseits der Stores wird davon nichts geladen. */
 async function extensions() {
-  if (!ready || (!extensionModule && !state.extensions.list.length && !state.extensions.news && !/^https:\/\/(chromewebstore\.google|microsoftedge\.microsoft)\.com\//.test(activeTab()?.url))) return;
+  if (!ready || state.private || (!extensionModule && !state.extensions.list.length && !state.extensions.news && !/^https:\/\/(chromewebstore\.google|microsoftedge\.microsoft)\.com\//.test(activeTab()?.url))) return;
   extensionModule ??= await load('./bar/extensions.js');
   extensionModule?.draw(ctx);
 }
@@ -338,6 +342,8 @@ async function marks() {
   marksModule.refresh();
 }
 addEventListener('bookmarks-change', marks);
+// Ein privates Fenster hat eines gesetzt oder gelöscht.
+on('bookmarks', () => { marks(); address.refreshStar(); });
 
 // ---- Ereignisse der App
 
@@ -446,6 +452,7 @@ const boot = await call('app.boot');
 Object.assign(state, boot);
 setLanguage(state.settings.language, state.language);
 document.title = state.brand;
+root.toggleAttribute('data-private', state.private);
 theme();
 wire();
 tabs.start();
@@ -477,6 +484,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
     layout();
   }
   setTimeout(variant, 200);
+  if (state.private) return;
   update = await load('./bar/update.js');
   update?.start((news) => { $('menu').classList.toggle('news', news); names(); });
 }));

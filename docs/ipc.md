@@ -10,9 +10,10 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, win, extensions, blocked_total, private}`, `extensions` wie bei `ext.list`. `private`: Das ist ein privates Fenster |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
+| `app.private` | | öffnet ein privates Fenster, siehe „Privates Fenster“ |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
@@ -98,7 +99,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `bookmarks` (ein privates Fenster hat eines gesetzt oder gelöscht), `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
 
 `split`: `[{left, right, share}]`, Tabs, die nebeneinander offen sind. Sie stehen in der Leiste beisammen und in derselben Gruppe, außer einer ist angeheftet. `tab.move` bewegt beide. `active` ist immer genau ein Tab, der andere ist nur zu sehen. In Rust gilt darum: Ob eine Seite zu sehen ist, sagt `b.visible(id)` und nicht `b.active == id`, wo sie liegt, sagt `b.area_of(id)` und nicht `b.page_area()`. In der Oberfläche sagen das `visible()` und `seat(id)` aus `ui/bar/split.js`. Im gespeicherten Tab steht der Partner als `beside {tab, share}`, `tab` ist die Stelle in der Liste.
@@ -118,6 +119,11 @@ Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die T
 
 ## Einstellungen
 `setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+
+## Privates Fenster (`private.rs`)
+Ein eigener Prozess derselben exe: `pellucid.exe --data-dir <Datenordner> --private <Nummer des Fensters, das es öffnet>`. Pellucid kennt je Prozess ein Fenster, einen Speicher und eine Laufzeit, darum ist das die kleinste Trennung, die nichts übersieht.
+Webseiten laufen mit `IsInPrivateModeEnabled`. Einstellungen und Lesezeichen liest es einmal beim Start und hält sie im Arbeitsspeicher. Was die Laufzeit auf die Platte legt, steht in `<Datenordner>/private/<Kennung>/` und wird beim Schließen gelöscht, nach einem Absturz vom normalen Fenster oder beim nächsten Start. Die Datei `<Kennung>.lock` daneben ist offen, solange das Fenster lebt.
+`bookmark.set` schreibt zusätzlich in die Datenbank des Datenordners. `ai.*`, `ext.*`, `update.*`, `import.*` und `settings.set` für `variant`, `ai`, `auto_update` antworten mit dem Fehler `private`.
 
 ## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.

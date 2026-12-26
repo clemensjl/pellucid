@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-use crate::{background, browser::{Browser, encode}, ipc::Reply, page};
+use crate::{background, browser::{Browser, encode}, ipc::Reply, page, private};
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd {
@@ -37,7 +37,11 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         _ => {
             let (store, cmd, args) = (b.store.clone(), cmd.to_owned(), args.clone());
-            background(move || reply.send(store.command(&cmd, &args)));
+            background(move || {
+                // Zuerst dorthin, wo es bleibt. Klappt das nicht, soll auch hier nichts Gespeichertes stehen.
+                let kept = if cmd == "bookmark.set" { private::share_bookmark(&args) } else { Ok(()) };
+                reply.send(kept.and_then(|_| store.command(&cmd, &args)));
+            });
         }
     }
 }

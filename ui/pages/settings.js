@@ -20,7 +20,14 @@ export function render(root, ctx) {
     h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`))), control);
   const flip = (id, key, fallback = true, words = '') => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })), { words });
 
+  /** Im privaten Fenster fehlt, was hier nichts bewirkt oder nur zum normalen gehört. */
   function groups() {
+    const all = everything();
+    if (!state.private) return all;
+    const not = ['restore', 'default', 'import', 'theme', 'tint', 'clear', 'variant', 'passwords'].map((id) => t(`set.${id}`));
+    return all.map(([id, rows]) => [id, rows.filter((r) => r && !not.includes(r.querySelector('h3')?.textContent))]).filter(([id, rows]) => id !== 'ai' && rows.length);
+  }
+  function everything() {
     const s = state.settings;
     return [
       ['general', [
@@ -54,7 +61,7 @@ export function render(root, ctx) {
       ]],
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
         h('p.pg-about-name', {}, h('img', { src: '/logo.svg', alt: '', width: 32, height: 32 }), h('span', {}, h('strong', {}, state.brand), ` ${state.version}`)), h('p.pg-note.pg-text', {}, t('set.about_text')),
-        h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...updates(ctx)]],
+        h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...(state.private ? [] : updates(ctx))]],
     ];
   }
 
@@ -92,7 +99,7 @@ export function render(root, ctx) {
     const at = root.scrollTop;
     const find = h('input.pg-input', { type: 'search', value: query, placeholder: t('set.find'), 'aria-label': t('set.find'), oninput: (e) => { query = e.target.value; filter(); } });
     body.replaceChildren(
-      h('header.pg-head', {}, h('div', {}, h('h1', {}, t('set.title')), h('p.pg-note', {}, t('set.title_text'))), h('div.pg-find', {}, icon('search'), find)),
+      h('header.pg-head', {}, h('div', {}, h('h1', {}, t('set.title')), h('p.pg-note', {}, t(state.private ? 'private.settings' : 'set.title_text'))), h('div.pg-find', {}, icon('search'), find)),
       ...groups().map(([id, rows]) => h('section.pg-group', { 'aria-labelledby': `pg-g-${id}` }, h('h2', { id: `pg-g-${id}` }, t(`set.${id}`)), h('div.pg-rows', {}, rows))),
       h('div.pg-nothing', { role: 'status' }));
     filter();

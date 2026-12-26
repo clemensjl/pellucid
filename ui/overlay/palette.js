@@ -42,6 +42,7 @@ function commands(d, t) {
   const page = (name) => ({ cmd: 'tab.new', args: { url: `pellucid:${name}` } }), set = (key, value) => ({ cmd: 'settings.set', args: { key, value } });
   return [
     ['new', t('menu.new'), 'plus', `${ctrl}+T`, 'new tab öffnen', { cmd: 'tab.new' }],
+    ['private', t('menu.private'), 'private', `${ctrl}+${shift}+N`, 'privat inkognito incognito inprivate geheim', { name: 'private' }],
     ['close', t('tab.close'), 'close', `${ctrl}+W`, 'close', { name: 'close' }],
     d.closed && ['reopen', t('tab.reopen'), 'undo', `${ctrl}+${shift}+T`, 'reopen geschlossen wiederherstellen', { name: 'reopen' }],
     web && ['duplicate', t('pal.duplicate'), 'copy', '', 'duplicate kopieren', { cmd: 'tab.duplicate', args: { id: tab.id } }],
@@ -60,9 +61,9 @@ function commands(d, t) {
     ['history', t('menu.history'), 'history', `${ctrl}+H`, 'history chronik', page('history')],
     ['bookmarks', t('menu.bookmarks'), 'bookmarks', '', 'bookmarks favoriten', page('bookmarks')],
     ['downloads', t('menu.downloads'), 'download', `${ctrl}+J`, 'heruntergeladen dateien files', page('downloads')],
-    ['extensions', t('menu.extensions'), 'puzzle', '', 'extensions add-ons plugins', page('extensions')],
+    !d.private && ['extensions', t('menu.extensions'), 'puzzle', '', 'extensions add-ons plugins', page('extensions')],
     ['settings', t('menu.settings'), 'settings', `${ctrl}+,`, 'settings optionen options', page('settings')],
-    ['theme', t(d.dark ? 'pal.light' : 'pal.dark'), d.dark ? 'sun' : 'moon', '', 'dark mode light hell dunkel nacht theme design', set('theme', d.dark ? 'light' : 'dark')],
+    !d.private && ['theme', t(d.dark ? 'pal.light' : 'pal.dark'), d.dark ? 'sun' : 'moon', '', 'dark mode light hell dunkel nacht theme design', set('theme', d.dark ? 'light' : 'dark')],
     typeof tab.shield === 'boolean' && host && ['shield', t(tab.shield ? 'pal.shield_off' : 'pal.shield_on', { host }), 'shield', '', 'werbung werbeblocker adblock ads schutz shield seite website', { cmd: 'shield.site', args: { host, on: !tab.shield } }],
     ['marks', t(d.marks ? 'pal.marks_off' : 'pal.marks_on'), 'marks', '', 'bookmark bar', set('bookmark_bar', !d.marks)],
     ['full', t('pal.full'), 'fullscreen', 'F11', 'fullscreen', { name: 'fullscreen' }],
@@ -78,16 +79,18 @@ function commands(d, t) {
     web && !tab.pdf && ['source', t('pal.source'), 'code', `${ctrl}+U`, 'source html', { name: 'page.source' }],
     web && !tab.pdf && ['devtools', t('pal.devtools'), 'code', 'F12', 'devtools konsole console', { name: 'page.devtools' }],
     d.ai && ['assistant', t('pal.assistant'), 'assistant', `${ctrl}+E`, 'ki ai chat fragen', { name: 'assistant' }],
-    ['update', t('pal.update'), 'reload', '', 'update version aktualisieren neu', { cmd: 'update.check', row: t('pal.updates') }],
+    !d.private && ['update', t('pal.update'), 'reload', '', 'update version aktualisieren neu', { cmd: 'update.check', row: t('pal.updates') }],
     ['licenses', t('pal.licenses'), 'file', '', 'licenses open source', page('licenses')],
-    ['quit', t('menu.quit', { brand: d.brand }), 'quit', '', 'quit exit', { cmd: 'app.quit' }],
+    ['quit', d.private ? t('menu.quit_private') : t('menu.quit', { brand: d.brand }), 'quit', '', 'quit exit', { cmd: 'app.quit' }],
   ].filter(Boolean).map(([id, title, pic, hint, words, run]) => ({ id: `c:${id}`, title, pic, hint, words, run, command: true }));
 }
+/** Fehlt in den Einstellungen des privaten Fensters. */
+const NOT_PRIVATE = ['restore', 'default', 'import', 'theme', 'tint', 'clear', 'variant'];
 const ALSO = { theme: 'dark mode light nacht', clear: 'cookies cache verlauf history löschen', sleep: 'ram speicher memory', variant: 'ki ai assistent', language: 'sprache language deutsch english', import: 'chrome edge firefox brave opera importieren', default: 'standard windows default', shield: 'adblock werbeblocker', search: 'google duckduckgo bing', preload: 'schneller tempo prefetch faster links', turbo: 'spiel game gaming ram speicher memory leistung', reader: 'lesen artikel vorlesen read aloud article' };
 /** Jede Zeile der Einstellungen hat `set.x` und `set.x_text`. So kommen neue von selbst dazu. */
 function settings(d, t) {
-  const ids = keys().map((k) => /^set\.([a-z]+)$/.exec(k)?.[1]).filter((id) => id && !['title', 'about'].includes(id) && keys().includes(`set.${id}_text`));
-  const own = [[t('pal.updates'), 'version automatisch'], ...(d.ai ? [[t('pal.ai_provider'), 'ki ai schlüssel key claude openai ollama'], [t('pal.ai_selection'), 'ki ai'], [t('pal.ai_commands'), 'ki ai prompt']] : [])];
+  const ids = keys().map((k) => /^set\.([a-z]+)$/.exec(k)?.[1]).filter((id) => id && !['title', 'about'].includes(id) && !(d.private && NOT_PRIVATE.includes(id)) && keys().includes(`set.${id}_text`));
+  const own = [...(d.private ? [] : [[t('pal.updates'), 'version automatisch']]), ...(d.ai ? [[t('pal.ai_provider'), 'ki ai schlüssel key claude openai ollama'], [t('pal.ai_selection'), 'ki ai'], [t('pal.ai_commands'), 'ki ai prompt']] : [])];
   return [...ids.map((id) => [t(`set.${id}`), `${t(`set.${id}_text`)} ${ALSO[id] ?? ''}`]), ...own]
     .map(([title, words]) => ({ id: `s:${title}`, title, words, pic: 'settings', run: { row: title } }));
 }

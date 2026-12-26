@@ -1,6 +1,7 @@
 /* Schwebende Flächen. Darunter liegt das Acryl des Systems, die Ecken rundet das Fenster. */
 html, body { overflow: hidden }
 body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
+[data-private] body { background: rgb(58 29 52 / .8) }
 #root.in > * { animation: in 130ms var(--out) }
 @keyframes in { from { opacity: 0; transform: translateY(-5px) } }
 .ic, .engine { display: block; width: 20px; height: 20px; flex: none }

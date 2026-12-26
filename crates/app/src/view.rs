@@ -6,7 +6,7 @@ use windows::{
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
-use crate::{assets, browser::Browser, ui_thread, wide, window};
+use crate::{assets, browser::Browser, private, ui_thread, wide, window};
 
 pub struct View {
     host: HWND,
@@ -39,10 +39,12 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
 pub static OWN_PROFILE: AtomicBool = AtomicBool::new(true);
 fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
     unsafe {
-        if !ui || !OWN_PROFILE.load(Ordering::Relaxed) { return env.CreateCoreWebView2Controller(host, handler) }
+        let own = ui && OWN_PROFILE.load(Ordering::Relaxed);
+        if !own && !private::on() { return env.CreateCoreWebView2Controller(host, handler) }
         let env: ICoreWebView2Environment10 = env.cast()?;
         let options = env.CreateCoreWebView2ControllerOptions()?;
-        options.SetProfileName(UI_PROFILE)?;
+        if own { options.SetProfileName(UI_PROFILE)? }
+        options.SetIsInPrivateModeEnabled(private::on())?;
         env.CreateCoreWebView2ControllerWithOptions(host, &options, handler)
     }
 }

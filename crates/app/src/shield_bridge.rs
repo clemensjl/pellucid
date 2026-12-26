@@ -15,7 +15,7 @@ use windows::{
     core::{BOOL, HSTRING, Interface, PCWSTR, Result, w},
 };
 
-use crate::{background, browser::Browser, ipc::Reply, page, ui_thread, view::text, wide};
+use crate::{background, browser::Browser, ipc::Reply, page, private, ui_thread, view::text, wide};
 
 /// Jede Anfrage, die durch den Filter läuft, wartet auf den Fenster-Thread. Darum nur Arten, in denen
 /// Werbung und Tracker wirklich stecken. Rahmen prüft `FrameNavigationStarting`, Hauptdokumente niemand.
@@ -178,7 +178,9 @@ impl Browser {
         self.shield.set_enabled(self.settings["shield"] != false);
         let shield = self.shield.clone();
         background(move || {
+            private::borrow_lists();
             if shield.enabled() { shield.load() }
+            if private::on() { return }
             std::thread::sleep(Duration::from_secs(4 * 60));
             loop {
                 if shield.enabled() && shield.due() && let Err(e) = shield.update() { eprintln!("Listen: {e}") }

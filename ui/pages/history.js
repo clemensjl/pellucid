@@ -10,7 +10,7 @@ export function render(root, ctx) {
   const end = h('div', { style: 'height:1px' });
   const body = frame(root, ctx, {
     title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); }, 120),
-    act: h('button.pg-btn', { onclick: clear }, t('history.clear')),
+    act: !ctx.state.private && h('button.pg-btn', { onclick: clear }, t('history.clear')),
   });
   const watch = new IntersectionObserver(([e]) => e.isIntersecting && load(), { root, rootMargin: '600px' });
   ctx.end(() => watch.disconnect());
@@ -51,7 +51,7 @@ export function render(root, ctx) {
     if (!live) none();
     if (list.length === PAGE) { body.append(end); watch.observe(end); } else end.remove();
   }
-  const none = () => body.append(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : empty('clock', t('history.empty'), t('history.empty_text')));
+  const none = () => body.append(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : ctx.state.private ? empty('clock', t('private.no_history'), t('private.no_history_text')) : empty('clock', t('history.empty'), t('history.empty_text')));
 
   async function clear() {
     let hours = 1;

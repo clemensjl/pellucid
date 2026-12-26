@@ -17,7 +17,7 @@ use crate::{
     brand,
     groups::{self, Label},
     ipc::{self, Reply},
-    pdf, reader, ui_thread, wide, window,
+    pdf, private, reader, ui_thread, wide, window,
 };
 
 /// So viele Treffer passen ohne Scrollen, dazu kommt die Websuche.
@@ -210,7 +210,7 @@ fn data(b: &Browser) -> Value {
     let web = url.starts_with("http://") || url.starts_with("https://");
     json!({
         "nr": format!("palette-{}", b.palette.nr), "rows": rows, "brand": brand::NAME, "search": b.settings["search"], "ai": b.settings["variant"] == "ai", "dark": b.dark(),
-        "marks": b.settings["bookmark_bar"] == true, "closed": b.closed.len(), "timing": b.timing,
+        "marks": b.settings["bookmark_bar"] == true, "closed": b.closed.len(), "private": private::on(), "timing": b.timing,
         "groups": b.groups.json(), "aside": b.groups.aside_json(),
         "tab": {
             "group": tab.map_or(0, |t| t.group), "pair": b.pair(b.active).is_some(), "reader": reader::state(b, b.active), "pdf": pdf::shows(b, b.active),
@@ -339,8 +339,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 }
 
 /// Kürzel, die ein Eintrag auslösen darf.
-const NAMES: [&str; 17] = [
-    "find", "bookmark", "downloads", "assistant", "reopen", "close", "fullscreen", "page.print", "page.source", "page.devtools",
+const NAMES: [&str; 18] = [
+    "private", "find", "bookmark", "downloads", "assistant", "reopen", "close", "fullscreen", "page.print", "page.source", "page.devtools",
     "page.zoom_in", "page.zoom_out", "page.zoom_reset", "nav.reload", "address", "group", "beside",
 ];
 

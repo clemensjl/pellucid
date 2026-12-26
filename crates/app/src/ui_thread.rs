@@ -14,6 +14,8 @@ use windows::Win32::{
 use crate::browser::Browser;
 
 pub const WM_RUN: u32 = WM_APP + 1;
+/// Ein privates Fenster hat Lesezeichen geändert.
+pub const WM_BOOKMARKS: u32 = WM_APP + 2;
 
 type Local = Box<dyn FnOnce(&mut Browser)>;
 type Remote = Box<dyn FnOnce(&mut Browser) + Send>;

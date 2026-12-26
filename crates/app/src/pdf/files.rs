@@ -7,7 +7,7 @@ use windows::{
 };
 
 use super::{SERVED, Source, ask, event, is_head, same, saved};
-use crate::{background, browser::Browser, ui_thread, wide};
+use crate::{background, browser::Browser, private, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
 
@@ -29,6 +29,7 @@ pub fn load_book(dir: &Path) -> Value {
 fn write_book(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
+    if private::on() { return }
     let Some(book) = b.pdf.book.as_ref().filter(|b| b.is_object()) else { return };
     let (file, text, nr) = (b.dir.join("pdf.json"), book.to_string(), NEXT.fetch_add(1, Ordering::Relaxed));
     background(move || {
