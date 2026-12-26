@@ -17,6 +17,8 @@ impl Reply {
             if self.overlay { b.overlay.send(&msg) } else { b.send_ui(&msg) }
         });
     }
+    /// Für Befehle, die Rust selbst auslöst: Auf die Antwort wartet niemand.
+    pub fn none() -> Self { Self { id: Value::Null, overlay: false } }
     pub fn ok(self) { self.send(Ok(Value::Null)) }
 }
 
@@ -28,7 +30,7 @@ pub fn receive(b: &mut Browser, message: &str, overlay: bool) {
 }
 
 pub fn run(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
-    if private::refuses(cmd, args) { return reply.send(Err("private".into())) }
+    if private::refuses(cmd, args) { return reply.send(Err("err.private".into())) }
     match cmd.split('.').next().unwrap_or_default() {
         "app" | "tab" | "nav" | "win" | "layout" | "overlay" => b.command(cmd, args, reply),
         "page" | "download" | "permission" => page::command(b, cmd, args, reply),

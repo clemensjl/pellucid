@@ -49,10 +49,10 @@ const ENVIRONMENT: [(&str, &str); 9] = [
 pub struct ClaudeCode(Program);
 
 fn missing() -> Error {
-    error("missing", "Claude Code ist nicht installiert. Installier es von claude.com/claude-code oder nimm einen API-Schlüssel.")
+    error("missing", "err.cc_missing")
 }
 fn signed_out() -> Error {
-    error("auth", "Claude Code ist nicht angemeldet. Öffne ein Terminal, starte „claude“ und melde dich dort an.")
+    error("auth", "err.cc_out")
 }
 
 /// Die Anmeldung nach eigener Auskunft des Programms. `None`: keine Antwort.
@@ -72,7 +72,7 @@ pub fn state(limit: Duration, cancel: &Cancel) -> (&'static str, String) {
     match process::signed_in_within("claude", limit, move || signed_in(&program, STATUS, &cancel)) {
         Some(true) => ("ready", String::new()),
         Some(false) => ("signed_out", signed_out().message),
-        None => ("ready", "Die Anmeldung wird noch geprüft.".into()),
+        None => ("ready", "err.cc_checking".into()),
     }
 }
 
@@ -82,9 +82,9 @@ impl ClaudeCode {
     pub(super) fn start(&self, request: &Request, protocol: &Protocol) -> Result<(Scratch, Running)> {
         let model = if request.model.is_empty() { "sonnet" } else { request.model };
         if model.starts_with('-') || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:/@[]".contains(&b)) {
-            return Err(error("other", "Dieser Modellname ist ungültig. Wähl in den Einstellungen ein anderes Modell."));
+            return Err(error("other", "err.cc_model"));
         }
-        let failed = |_| error("other", "Claude Code ließ sich nicht starten. Öffne ein Terminal und prüf mit „claude --version“, ob es läuft.");
+        let failed = |_| error("other", "err.cc_start");
         let scratch = Scratch::new().map_err(failed)?;
         let system = scratch.file("system.txt", &protocol.system(request)).map_err(failed)?;
         let mut command = self.0.command("CLAUDE", &KEEP);
@@ -104,7 +104,7 @@ pub fn harmless(init: &Value) -> bool {
 }
 
 fn unsafe_start() -> Error {
-    error("other", "Claude Code hat trotz Sperre eigene Werkzeuge geladen. Pellucid hat deshalb abgebrochen. Nimm einen API-Schlüssel oder aktualisier Claude Code.")
+    error("other", "err.cc_tools")
 }
 
 /// `code` ist die Fehlerart des Programms, `text` sein Wortlaut.
@@ -113,21 +113,21 @@ fn failure(code: &str, text: &str) -> Error {
     match code {
         "authentication_failed" | "oauth_org_not_allowed" => return signed_out(),
         "rate_limit" => return limit(),
-        "billing_error" => return error("limit", "Dein Claude-Konto hat kein Guthaben mehr. Prüf es auf claude.ai."),
-        "server_error" | "overloaded" => return error("offline", "Claude ist gerade gestört oder überlastet. Versuch es in ein paar Minuten noch einmal."),
+        "billing_error" => return error("limit", "err.cc_credit"),
+        "server_error" | "overloaded" => return error("offline", "err.cc_busy"),
         _ => {}
     }
     if lower.contains("/login") || lower.contains("not logged in") { return signed_out(); }
     if lower.contains("limit reached") || lower.contains("hit your") { return limit(); }
-    if lower.contains("prompt is too long") { return error("other", "Das Gespräch ist zu lang für dieses Modell. Fang ein neues Gespräch an."); }
+    if lower.contains("prompt is too long") { return error("other", "err.too_long"); }
     if lower.contains("model") && (lower.contains("not exist") || lower.contains("not found") || lower.contains("access")) {
-        return error("other", "Dein Claude-Konto kann dieses Modell nicht nutzen. Wähl in den Einstellungen ein anderes.");
+        return error("other", "err.cc_denied");
     }
-    if text.trim().is_empty() || lower.contains("sk-") { return error("other", "Claude Code hat die Anfrage abgebrochen. Versuch es noch einmal."); }
-    error("other", format!("Claude Code hat die Anfrage abgebrochen. Meldung: „{}“", clip(text, 240)))
+    if text.trim().is_empty() || lower.contains("sk-") { return error("other", "err.cc_stopped"); }
+    error("other", format!("err.cc_says\n{}", clip(text, 240).replace(['\r', '\n'], " ")))
 }
 fn limit() -> Error {
-    error("limit", "Dein Claude-Kontingent ist gerade aufgebraucht. Warte, bis es sich erneuert, oder nimm einen anderen Anbieter.")
+    error("limit", "err.cc_limit")
 }
 
 impl Provider for ClaudeCode {
@@ -142,10 +142,10 @@ impl Provider for ClaudeCode {
             let line = match running.next(cancel, SILENCE) {
                 Next::Line(line) => line,
                 Next::Stopped => return Err(stopped()),
-                Next::Silent => return Err(error("offline", "Claude Code antwortet nicht mehr. Versuch es noch einmal.")),
+                Next::Silent => return Err(error("offline", "err.cc_silent")),
                 Next::End => {
                     if running.errors().contains("unknown option") {
-                        return Err(error("other", "Dein Claude Code ist zu alt für Pellucid. Aktualisier es im Terminal mit „claude update“."));
+                        return Err(error("other", "err.cc_old"));
                     }
                     return Err(failure(&code, ""));
                 }
@@ -191,7 +191,7 @@ impl Provider for ClaudeCode {
         match signed_in(&self.0, STATUS, &Cancel::default()) {
             Some(true) => Ok(()),
             Some(false) => Err(signed_out()),
-            None => Err(error("other", "Claude Code antwortet nicht. Öffne ein Terminal und prüf mit „claude --version“, ob es läuft.")),
+            None => Err(error("other", "err.cc_no_answer")),
         }
     }
 }

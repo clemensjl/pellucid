@@ -149,13 +149,14 @@ pub fn leave() {
 }
 
 /// Öffnet ein weiteres privates Fenster.
-pub fn open(b: &Browser) {
+/// Mit `url` öffnet es gleich diese Seite.
+pub fn open(b: &Browser, url: Option<String>) {
     let (home, from) = THIS.get().map_or_else(|| (b.dir.clone(), b.hwnd.0 as isize), |p| (p.home.clone(), p.from));
     let (german, owner) = (b.german(), b.hwnd.0 as isize);
     background(move || {
         let begin = Instant::now();
         let ended = std::env::current_exe().and_then(|exe| {
-            let mut child = std::process::Command::new(exe).arg("--data-dir").arg(&home).args([SWITCH, &from.to_string()]).args(passed_on()).spawn()?;
+            let mut child = std::process::Command::new(exe).arg("--data-dir").arg(&home).args([SWITCH, &from.to_string()]).args(passed_on()).args(url).spawn()?;
             // Das neue Fenster darf nach vorn, auch wenn dieses gerade vorn ist.
             unsafe { _ = AllowSetForegroundWindow(child.id()) };
             child.wait()

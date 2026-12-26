@@ -25,30 +25,30 @@ let soon = 0;
 
 // ---- Anzeige
 
-const urlOf = (tab) => (internal(tab) && !/settings|history|bookmarks|downloads|extensions/.test(tab?.url ?? '') ? '' : tab?.url ?? '');
+const urlOf = (tab) => (!tab || tab.url.startsWith('pellucid:start') ? '' : tab?.url ?? '');
 let drawn = '';
 export function draw() {
   const tab = activeTab();
   if (!tab) return;
   const url = urlOf(tab);
-  const key = `${tab.id}|${url}|${tab.failed ?? ''}`;
+  const key = `${tab.id}|${url}|${tab.failed ?? ''}|${tab.safety ?? ''}`;
   if (key === drawn) return;
   drawn = key;
   if (!active) input.value = url;
   const inner = internal(tab);
   shown.classList.toggle('empty', !url);
   shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? (hostOf(url) || url);
-  const local = inner || /^(file|about|view-source|chrome-extension):/.test(url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(url);
-  const bad = !local && url.startsWith('http:');
+  // Das Schloss kommt nur, wenn die Verbindung wirklich in Ordnung ist. `https://` allein reicht nicht.
+  const safe = !inner && tab.safety === 'secure', bad = !inner && !safe && !!tab.safety;
   lead.classList.toggle('bad', bad);
-  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : local ? 'file' : 'lock');
+  const pic = icon(!url ? 'search' : bad ? 'lockoff' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle', licenses: 'file' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : safe ? 'lock' : /^https?:/.test(url) ? 'globe' : 'file');
   site.replaceChildren(pic);
   if (bad) {
     const s = document.createElement('span');
     s.textContent = t('addr.insecure');
     site.append(s);
   }
-  lead.title = lead.ariaLabel = t(bad ? 'addr.insecure' : local ? 'addr.info' : 'addr.secure');
+  lead.title = lead.ariaLabel = t(bad ? 'addr.insecure' : safe ? 'addr.secure' : 'addr.info');
   box.classList.toggle('inner', inner);
   marked(false);
   if (!inner) call('bookmark.has', { url }).then((yes) => { if (activeTab()?.url === url) marked(yes); }, () => {});
@@ -341,7 +341,7 @@ export async function bookmark() {
   } catch { return marked(known); }
   dispatchEvent(new Event('bookmarks-change'));
   toggle('bookmark', {
-    at: star, align: 'end', w: 320, h: 420,
+    at: star, align: 'end', w: 320, h: 520,
     data: { ...entry, folders: [...new Set(all.map((b) => b.folder).filter(Boolean))], known },
   });
 }

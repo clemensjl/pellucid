@@ -82,7 +82,7 @@ fn top_sites(rows: Vec<(String, String, i64)>, limit: usize) -> Value {
         .collect()
 }
 fn err(e: rusqlite::Error) -> String {
-    format!("Datenbankfehler: {e}")
+    format!("err.db\n{e}")
 }
 
 /// Setzt oder löscht ein Lesezeichen, siehe `bookmark.set`.
@@ -91,7 +91,7 @@ fn set_bookmark(db: &Connection, args: &Value) -> Result<bool> {
     let url = suggest::clean_url(text("url"));
     let on = args["on"].as_bool().ok_or("on fehlt")?;
     if on {
-        let url = url.ok_or("Diese Adresse lässt sich nicht merken")?;
+        let url = url.ok_or("err.address")?;
         // Ohne Ordner im Aufruf bleibt der bisherige.
         db.execute(
             "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)
@@ -155,9 +155,9 @@ pub struct Store {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Datenordner: {e}"))?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let path = dir.join("data.db");
-        Self::with(db::open_state(&dir.join("state.db")), move || db::open_data(&path))
+        Self::with(db::open_state(&dir.join("state.db")).map_err(|e| e.to_string())?, move || db::open_data(&path))
     }
     /// Speicher für ein privates Fenster: liest Einstellungen und Lesezeichen aus `home` und hält alles nur im Arbeitsspeicher.
     pub fn open_private(home: &Path) -> Result<Self> {

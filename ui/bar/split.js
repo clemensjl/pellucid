@@ -116,13 +116,13 @@ on('split.share', (d) => {
 
 export const items = (tab) => (pairOf(tab.id)
   ? [{ id: 'swap', label: t('split.swap'), icon: 'swap' }, { id: 'part', label: t('split.part') }]
-  : [{ id: 'beside', label: t('split.open'), icon: 'split', hint: `${t('key.ctrl')}+${t('key.shift')}+D` }]);
+  : [{ id: 'beside', label: t(tab.id === state.active ? 'split.open' : 'split.beside'), icon: 'split', hint: tab.id === state.active ? `${t('key.ctrl')}+${t('key.shift')}+D` : '' }]);
 export const acts = (tab, at, focusFirst) => ({
   swap: () => call('split.swap', { tab: tab.id }),
   part: () => call('split.close', { tab: tab.id }),
   beside: () => (tab.id === state.active ? setTimeout(() => choose(at, focusFirst), 30) : beside(tab.id)),
 });
-function beside(id) {
+export function beside(id) {
   call('split.open', { tab: id, beside: state.active, side: 'right' });
   if (!fits()) note('split', { icon: 'split', text: t('split.narrow'), ttl: 4000, action: () => note('split') });
 }

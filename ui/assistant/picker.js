@@ -1,5 +1,6 @@
 // Fußzeile: wohin die Fragen gehen, und der Wechsel von Anbieter und Modell.
 import { el, icon, plain, hostOf } from './dom.js';
+import { inWords } from '../error-words.js';
 
 export const USAGE = 'https://chatgpt.com/settings/usage';
 
@@ -31,7 +32,7 @@ export function createPicker(ctx, { close, settings, changed }) {
     if (!panel.hidden) fill();
   }
   async function refresh() {
-    try { providers = await call('ai.providers'); } catch { providers ??= []; }
+    try { providers = inWords(await call('ai.providers')); } catch { providers ??= []; }
     draw();
     changed();
     loadModels();

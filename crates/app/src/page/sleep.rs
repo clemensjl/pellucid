@@ -51,7 +51,7 @@ pub fn check(b: &mut Browser) {
 /// Tut dieser Tab gerade nichts, was beim Anhalten verloren ginge oder auffiele?
 pub fn rests(b: &Browser, id: u32) -> bool {
     b.tab(id).is_some_and(|t| !t.napping && !t.audible && !t.loading && t.view.is_some())
-        && !b.page.sleep.capturing.contains(&id) && !b.page.downloads.running_in(id) && !b.page.permissions.asked_by(id) && !crate::ai_bridge::acting(b, id) && !crate::mini::holds(b, id) && !crate::reader::speaking(b, id)
+        && !b.page.sleep.capturing.contains(&id) && !b.page.downloads.running_in(id) && !b.page.permissions.asked_by(id) && !b.page.dialogs.asked_by(id) && !crate::ai_bridge::acting(b, id) && !crate::mini::holds(b, id) && !crate::reader::speaking(b, id)
 }
 
 /// Fragt das Profil nach dauerhaft erlaubter Kamera und Mikrofon, dann geht es weiter.

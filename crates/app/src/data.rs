@@ -29,6 +29,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "data.clear" => {
             let what: Vec<&str> = args["what"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let (store, history, since) = (b.store.clone(), what.contains(&"history"), args["since"].as_u64().unwrap_or(0));
+            if since > 0 && what.contains(&"permissions") { return reply.send(Err("err.no_date".into())) }
             page::clear_data(b, &what, since, move |result| match result {
                 // Den Verlauf selbst führt der Speicher.
                 Ok(()) if history => background(move || reply.send(store.command("data.clear", &json!({"what": ["history"], "since": since})))),

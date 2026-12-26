@@ -20,7 +20,7 @@ fn defaults() -> Value {
         "setup_done": false, "variant": "lite", "language": "auto", "theme": "auto",
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
-        "preload": true, "turbo": false, "reader": false, "reader_look": {},
+        "preload": true, "save_passwords": true, "turbo": false, "reader": false, "reader_look": {},
         "download_dir": "", "download_ask": false,
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
     })
@@ -52,7 +52,7 @@ pub fn private(stored: Option<Value>) -> Value {
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
-        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "turbo" | "reader" | "download_ask" => value.is_boolean(),
+        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "save_passwords" | "turbo" | "reader" | "download_ask" => value.is_boolean(),
         "variant" => one_of(&["lite", "ai"]),
         "language" => one_of(&["auto", "de", "en"]),
         "theme" => one_of(&["auto", "light", "dark"]),
@@ -73,7 +73,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
     if ok {
         Ok(value)
     } else {
-        Err(format!("Ungültiger Wert für {key}"))
+        Err(format!("err.value\n{key}"))
     }
 }
 
@@ -94,9 +94,9 @@ fn text(value: &Value, max: usize) -> Option<&str> {
 }
 
 fn ai(value: Value) -> Result<Value> {
-    let bad = |what: &str| format!("Ungültiger Wert für ai.{what}");
+    let bad = |what: &str| format!("err.value\nai.{what}");
     let Value::Object(given) = value else {
-        return Err("Ungültiger Wert für ai".into());
+        return Err("err.value\nai".into());
     };
     let mut out = defaults()["ai"].clone();
     for (key, value) in given {

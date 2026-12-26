@@ -301,6 +301,13 @@ fn low(web: &ICoreWebView2, on: bool) {
     if let Ok(web) = web.cast::<ICoreWebView2_19>() { unsafe { _ = web.SetMemoryUsageTargetLevel(level) } }
 }
 
+/// Läuft dieser Prozess noch?
+pub fn runs(pid: u32) -> bool {
+    let mut on = false;
+    with(pid, PROCESS_SYNCHRONIZE, |p| on = unsafe { WaitForSingleObject(p, 0) } == windows::Win32::Foundation::WAIT_TIMEOUT);
+    on
+}
+
 /// Die eigenen Prozesse: Pellucid und die seiner WebView2-Laufzeit.
 fn family(b: &Browser) -> Vec<u32> {
     let mut pids = vec![std::process::id()];

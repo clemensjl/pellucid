@@ -214,7 +214,7 @@ impl Host {
     /// Wie `ui`, aber mit der WebView des Tabs.
     fn view<T: Send + 'static>(&self, tab: u32, job: impl FnOnce(&View) -> T + Send + 'static) -> Result<T> {
         self.ui(move |b| b.tab(tab).map(|t| t.view.as_ref().map(job)))?
-            .ok_or(Error::new("gone", "Der Tab wurde geschlossen."))?.ok_or(other("The page is not loaded."))
+            .ok_or(Error::new("gone", "err.tab_closed"))?.ok_or(other("The page is not loaded."))
     }
 
     fn call(&self, tab: u32, method: &'static str, params: Value) -> Result<Value> { self.call_for(12, tab, method, params) }
@@ -280,7 +280,7 @@ impl Host {
                 b.tab(tab).map(|t| t.view.is_some() && !t.loading && !crate::mini::holds(b, tab))
             })?;
             match state {
-                None => return Err(Error::new("gone", "Der Tab wurde geschlossen.")),
+                None => return Err(Error::new("gone", "err.tab_closed")),
                 Some(true) => return Ok(()),
                 // Eine Seite, die ewig lädt, ist trotzdem meist schon lesbar.
                 Some(false) if start.elapsed() > Duration::from_secs(12) => return Ok(()),
@@ -401,7 +401,7 @@ impl PageHost for Host {
     }
     fn url(&self, tab: u32) -> Result<String> {
         self.ui(move |b| b.tab(tab).map(|t| t.view.as_ref().filter(|_| !pdf::shows(b, tab)).map_or(t.url.clone(), |v| text(|p| unsafe { v.web.Source(p) }))))?
-            .ok_or(Error::new("gone", "Der Tab wurde geschlossen."))
+            .ok_or(Error::new("gone", "err.tab_closed"))
     }
     fn read(&self, tab: u32) -> Result<Snapshot> {
         if let Some(page) = self.pdf(tab)? { return Ok(page) }

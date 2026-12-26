@@ -13,14 +13,26 @@ const DATA: &str = "
         id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, folder TEXT NOT NULL, added INTEGER NOT NULL);
 ";
 
-pub fn open_state(path: &Path) -> Connection {
-    // Großzügig: gewartet wird nur, wenn gerade ein zweiter Prozess schließt, und ohne die
-    // Datei gäbe es nur Vorgaben, die nicht gespeichert werden.
-    open(path, STATE, Duration::from_secs(2))
+/// Scheitert, wenn sich darin nichts speichern lässt: Mit bloßen Vorgaben zu starten, wäre stiller Datenverlust.
+pub fn open_state(path: &Path) -> rusqlite::Result<Connection> {
+    // Großzügig: gewartet wird nur, wenn gerade ein zweiter Prozess schließt.
+    let db = open(path, STATE, Duration::from_secs(2))?;
+    // SQLite öffnet eine schreibgeschützte Datei ohne Murren zum Lesen.
+    if db.is_readonly("main")? {
+        let error = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
+        return Err(rusqlite::Error::SqliteFailure(error, None));
+    }
+    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")?;
+    Ok(db)
 }
 
 pub fn open_data(path: &Path) -> Connection {
-    let db = open(path, DATA, Duration::from_secs(3));
+    let db = open(path, DATA, Duration::from_secs(3)).unwrap_or_else(|_| {
+        // Letzter Ausweg: nur im Speicher, bis zum nächsten Start.
+        let db = Connection::open_in_memory().expect("kein Speicher für SQLite");
+        db.execute_batch(DATA).expect("festes Schema");
+        db
+    });
     _ = db.execute_batch("PRAGMA secure_delete=ON;");
     _ = prune(&db);
     db
@@ -64,34 +76,24 @@ pub fn prune(db: &Connection) -> rusqlite::Result<usize> {
     )
 }
 
-enum Failure {
-    Broken,
-    Other,
-}
-
-fn attempt(path: &Path, schema: &str, busy: Duration) -> Result<Connection, Failure> {
-    let classify = |e: rusqlite::Error| match e.sqlite_error_code() {
-        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Failure::Broken,
-        _ => Failure::Other,
-    };
-    let db = Connection::open(path).map_err(classify)?;
-    db.busy_timeout(busy).map_err(classify)?;
-    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
-        .map_err(classify)?;
-    let check: String = db
-        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-        .map_err(classify)?;
+fn attempt(path: &Path, schema: &str, busy: Duration) -> rusqlite::Result<Connection> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(busy)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+    let check: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if check != "ok" {
-        return Err(Failure::Broken);
+        let broken = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT);
+        return Err(rusqlite::Error::SqliteFailure(broken, Some(check)));
     }
-    db.execute_batch(schema).map_err(classify)?;
+    db.execute_batch(schema)?;
     Ok(db)
 }
 
-fn open(path: &Path, schema: &str, busy: Duration) -> Connection {
+fn open(path: &Path, schema: &str, busy: Duration) -> rusqlite::Result<Connection> {
     let mut result = attempt(path, schema, busy);
     // Nur bei nachweislich kaputter Datei, nie weil sie gerade gesperrt ist.
-    if matches!(result, Err(Failure::Broken)) {
+    let broken = |e: &rusqlite::Error| matches!(e.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase));
+    if result.as_ref().is_err_and(broken) {
         let stamp = now_ms();
         for suffix in ["", "-wal", "-shm"] {
             let mut from = path.as_os_str().to_owned();
@@ -102,6 +104,5 @@ fn open(path: &Path, schema: &str, busy: Duration) -> Connection {
         }
         result = attempt(path, schema, busy);
     }
-    // Letzter Ausweg: nur im Speicher, bis zum nächsten Start.
-    result.unwrap_or_else(|_| memory(schema))
+    result
 }

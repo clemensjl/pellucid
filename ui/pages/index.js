@@ -10,6 +10,7 @@ const pages = {
   extensions: () => import('./extensions.js'),
   downloads: () => import('./downloads.js'),
   licenses: () => import('./licenses.js'),
+  failed: () => import('./failed.js'),
 };
 
 /** Zeichnet `url` in `main` und gibt eine Aufräumfunktion zurück. */

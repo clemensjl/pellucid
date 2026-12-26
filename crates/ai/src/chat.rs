@@ -123,7 +123,7 @@ impl Chat {
         for (n, id) in ids.iter().enumerate() {
             turn.cancel.check()?;
             let title = all.iter().find(|t| t.id == *id).map(|t| guard::tidy(&t.title, 60)).unwrap_or_default();
-            let label = format!("{} „{title}“", turn.lang.pick("Liest", "Reads"));
+            let label = if turn.lang == Lang::De { format!("Liest „{title}“") } else { format!("Reads “{title}”") };
             turn.events.step(n as u32, &label, "running");
             match turn.host.read(*id) {
                 Ok(page) => {

@@ -67,9 +67,10 @@ pub fn register() -> Result<()> {
 }
 type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-pub fn find_running() -> Option<HWND> {
-    unsafe { FindWindowW(MAIN, None).ok() }
-}
+/// Kennzeichen am Hauptfenster: Dieses Pellucid sperrt seinen Datenordner, siehe `single.rs`.
+const LOCKS: PCWSTR = w!("PellucidLocks");
+pub fn mark(hwnd: HWND) { unsafe { _ = SetPropW(hwnd, LOCKS, Some(HANDLE(1 as _))) } }
+pub fn marked(hwnd: HWND) -> bool { unsafe { !GetPropW(hwnd, LOCKS).is_invalid() } }
 
 /// Alle Hauptfenster, auch private und die anderer Profile.
 pub fn all() -> Vec<HWND> {
@@ -199,6 +200,15 @@ pub fn scale(hwnd: HWND) -> f64 {
     unsafe { GetDpiForWindow(hwnd) as f64 / 96.0 }
 }
 
+pub fn to_screen(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ClientToScreen(hwnd, &mut at) };
+    at
+}
+pub fn to_client(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ScreenToClient(hwnd, &mut at) };
+    at
+}
+
 pub fn client(hwnd: HWND) -> RECT {
     let mut r = RECT::default();
     unsafe { _ = GetClientRect(hwnd, &mut r) };
@@ -257,7 +267,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_NCRBUTTONUP if wp.0 == HTCAPTION as usize => {
-                caption::system_menu(hwnd, Some(caption::point(lp)));
+                let at = caption::point(lp);
+                ui_thread::later(move |b| crate::page::menu::caption(b, at));
                 LRESULT(0)
             }
             // Alt+Leertaste. Windows öffnet das Menü nur bei Fenstern mit eigenen Knöpfen.
@@ -280,6 +291,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 // Auch ein Klick in die Vorschläge macht das Popup kurz aktiv; das Programm ist dann weiter im Vordergrund.
                 let own = GetWindow(HWND(lp.0 as _), GW_OWNER).is_ok_and(|o| o == hwnd);
                 if active || !own { ui_thread::later(move |b| b.window_active(active)) }
+                // Nur aus einem anderen Programm zurück: Wer die Frage mit einem Klick in die Leiste weglegt, bekäme sie sonst gleich wieder.
+                if active && !own { ui_thread::later(|b| crate::page::dialogs::show(b, b.active)) }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
@@ -298,9 +311,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_COPYDATA => {
-                let data = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+                // Die Nachricht kann von jedem Programm kommen. Ohne Adresse heißt: nur ein Fenster zeigen.
+                let Some(data) = (lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT).as_ref() else { return LRESULT(0) };
                 if data.dwData == OPEN_URL && data.cbData < 65536 {
-                    let bytes = std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize);
+                    let bytes = if data.lpData.is_null() { &[] } else { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
                     let url = String::from_utf8_lossy(bytes).into_owned();
                     ui_thread::later(move |b| b.open_from_outside(&url));
                 }
@@ -340,11 +354,14 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 // Klick daneben: Menü zu. Ging es an ein fremdes Programm, ist auch das Hauptfenster inaktiv.
                 POPUP_ACTIVE.store(false, Ordering::Relaxed);
                 let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
-                let outside = HWND(lp.0 as _) != owner;
+                let to = HWND(lp.0 as _);
+                // Vom Popup einer Erweiterung zu ihrem Rechtsklickmenü und zurück bleibt man im Programm.
+                let sibling = to != owner && GetWindow(to, GW_OWNER).is_ok_and(|o| o == owner);
+                let outside = to != owner && !sibling;
                 if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
                 ui_thread::later(move |b| {
-                    if outside { b.window_active(false) } else { b.overlay.hide() }
-                    crate::extensions::popup_left(b, hwnd);
+                    if outside { b.window_active(false) } else if crate::page::dialogs::insists(b) {} else if !sibling || b.overlay.is(hwnd) { b.overlay.hide() }
+                    if !sibling || !crate::page::menu::from_popup(b) { crate::extensions::popup_left(b, hwnd) }
                 });
                 LRESULT(0)
             }

@@ -7,10 +7,11 @@ mod browser;
 mod browsers;
 mod caption;
 mod data;
-mod dialogs;
+mod file_dialog;
 mod extensions;
 mod full;
 mod groups;
+mod icons;
 mod import_bridge;
 mod ipc;
 mod mini;
@@ -22,7 +23,9 @@ mod preload;
 mod private;
 mod reader;
 mod shield_bridge;
+mod single;
 mod split;
+mod trouble;
 mod turbo;
 mod ui_thread;
 mod update;
@@ -31,8 +34,7 @@ mod window;
 
 use std::path::PathBuf;
 use windows::Win32::{
-    Foundation::{LPARAM, WPARAM},
-    System::{Com::{COINIT_APARTMENTTHREADED, CoInitializeEx}, DataExchange::COPYDATASTRUCT},
+    System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
 
@@ -81,19 +83,11 @@ fn main() -> windows::core::Result<()> {
             pellucid_pdf::host::uninstall();
             return Ok(());
         }
-        // Läuft Pellucid schon, bekommt das offene Fenster die Adresse. Testprofile laufen daneben.
-        // Nach einem Update ist das eigene Fenster gerade zu, ein offenes gehört dann zu einem anderen Profil.
-        if !own_data && !update::restarted() && let Some(hwnd) = window::find_running() {
-            _ = AllowSetForegroundWindow(ASFW_ANY);
-            for url in if urls.is_empty() { vec![String::new()] } else { urls } {
-                let data = COPYDATASTRUCT { dwData: window::OPEN_URL, cbData: url.len() as u32, lpData: url.as_ptr() as _ };
-                SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&data as *const _ as isize)));
-            }
-            return Ok(());
-        }
+        // Ist dieser Datenordner schon offen, bekommt sein Fenster die Adresse. Andere Ordner laufen daneben.
+        if single::hand_over(&dir, !own_data, &urls) { return Ok(()) }
         _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        if !private::on() && update::before_start(&dir, own_data, &urls) { return Ok(()) }
+        if !private::on() && (update::offer(&dir, own_data, &urls) || !single::claim(&dir, !own_data, &urls) || update::attempt()) { return Ok(()) }
         window::register()?;
         browser::Browser::start(dir, urls, started)?;
         let mut msg = MSG::default();

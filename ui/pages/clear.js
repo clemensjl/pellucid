@@ -2,7 +2,7 @@
 import { h, ask, choice, toast } from './kit.js';
 
 /** Eine Zeile je Art. Neue Arten: hier eintragen, `set.clear_<id>` und `set.clear_<id>_text` in settings-texts.js, `CLEAR` in crates/app/src/page/mod.rs. */
-const KINDS = ['history', 'cookies', 'cache'];
+const KINDS = ['history', 'cookies', 'cache', 'passwords', 'permissions'];
 /** Arten ohne Zeitangabe. Sie lassen sich nur ganz löschen und stehen darum nur bei „Alles“ zur Wahl. */
 const TIMELESS = ['permissions'];
 

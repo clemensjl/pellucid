@@ -125,8 +125,8 @@ function shieldPanel(at, align) {
   const tab = activeTab(), ext = extensionOf(tab.url);
   if (address.editing() && at !== $('shield')) return;
   float.toggle('shield', {
-    at, align, w: 304, h: 420,
-    data: { id: tab.id, url: tab.url, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
+    at, align, w: 304, h: 560,
+    data: { id: tab.id, url: tab.url, safety: tab.safety, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
     onPick: (d) => d.settings && ctx.newTab('pellucid:settings'),
   });
 }
@@ -141,19 +141,23 @@ function menu(focusFirst) {
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
     new: () => call('tab.new'), private: () => call('app.private').catch(quiet), reopen: () => call('tab.reopen'),
+    // Erst muss das Menü ganz zu sein.
+    group: () => setTimeout(() => groups.create([state.active]), 30), split: () => setTimeout(split.shortcut, 30),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet),
     save: () => call('page.save_as').catch(quiet), devtools: () => call('page.devtools'), tasks: () => call('page.tasks'), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
-    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : id.startsWith('closed:') ? call('tab.reopen', { closed: Number(id.slice(7)) }) : acts[id]?.()),
+    at: $('menu'), align: 'end', w: 332, h: 700, onPick: ({ id, percent }) => (percent ? zoomed(percent) : id.startsWith('closed:') ? call('tab.reopen', { closed: Number(id.slice(7)) }) : acts[id]?.()),
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'private', label: t('menu.private'), icon: 'private', hint: `${ctrl}+${t('key.shift')}+N` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
       { id: 'closed', label: t('menu.closed'), icon: 'clock', sub: 'closed', off: !state.closed },
+      { id: 'group', label: t('menu.group'), icon: 'group', off: activeTab()?.pinned },
+      { id: 'split', label: t('menu.split'), icon: 'split', hint: `${ctrl}+${t('key.shift')}+D` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
@@ -207,7 +211,7 @@ function wire() {
 addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea')) return;
   e.preventDefault();
-  // Die freie Leiste ist die Titelleiste. Meist öffnet WebView2 dort das Fenstermenü schon selbst, dann kommt hier nichts an.
+  // Die freie Leiste ist die Titelleiste. Meist meldet WebView2 den Klick dort schon selbst, dann kommt hier nichts an.
   if (e.target.id === 'tabs' || e.target.id === 'caps' || e.target.closest('.cap')) call('win.menu');
 });
 addEventListener('keydown', (e) => {
@@ -225,6 +229,7 @@ const doZoom = (delta) => call('page.zoom', { delta }).then((r) => r && zoomed(r
 on('zoom', (d) => { zooms.set(d.tab, d.percent); if (d.tab === state.active) zoomed(d.percent); });
 
 const popups = new Map();  // Tab → blockierte Adressen
+const dialogs = new Map(); // Tab → Website, deren Frage noch offen ist
 const asks = [];           // offene Berechtigungsfragen
 function notices() {
   const tab = activeTab();
@@ -236,6 +241,7 @@ function notices() {
     action: (el) => float.toggle('popup', { at: el, align: 'end', w: 340, h: 320, data: { host: hostOf(tab.url), urls }, onPick: (d) => ctx.newTab(d.url) }),
   });
   address.chip('failed', tab.failed && { icon: 'warn', text: t('addr.failed'), action: () => { delete tab.failed; notices(); call('nav.reload'); } });
+  address.chip('dialog', dialogs.has(tab.id) && { icon: 'bell', text: t('addr.dialog'), action: () => call('page.dialog_show', { id: tab.id }) });
   const ask = asks.find((a) => (a.tab ?? tab.id) === tab.id);
   address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
 }
@@ -254,6 +260,8 @@ function nextAsk() {
   const ask = asks.find((a) => (a.tab ?? state.active) === state.active);
   if (ask && !address.editing() && !state.win.page_fullscreen) showAsk(ask, $('lead'), false);
 }
+// Eine Seite wartet auf eine Antwort. Ihre Frage liegt über ihr, bis man woanders hinklickt.
+on('dialog', (d) => { if (d.who == null) dialogs.delete(d.tab); else dialogs.set(d.tab, d.who); notices(); });
 on('permission', (d) => { asks.push({ tab: state.active, ...d }); notices(); nextAsk(); });
 // Die Frage hat sich erledigt: Seite verlassen oder zu lange keine Antwort.
 on('permission.done', (d) => {
@@ -295,12 +303,19 @@ on('download', (d) => {
 
 const pages = new Map(); // Tab → {url, clean}
 let ready = false;
+const faceOf = (tab) => (tab.error ? `${tab.error.kind} ${tab.error.code} ${tab.url}` : tab.url);
+/** Ist das Netz wieder da, laden gescheiterte Seiten von selbst. Ein WLAN steht oft kurz vor seinem Internet, darum noch einmal. */
+addEventListener('online', () => {
+  const again = () => state.tabs.filter((x) => ['offline', 'dns', 'timeout', 'refused', 'reset'].includes(x.error?.kind)).forEach((x) => call('nav.reload', { id: x.id }).catch(quiet));
+  again();
+  setTimeout(again, 4000);
+});
 /** Interne Seiten zeichnet die Oberfläche selbst, jede auf dem Platz ihres Tabs. */
 function drawPage() {
   if (!ready) return;
-  const seen = split.visible().map(byId).filter((x) => x && internal(x));
+  const seen = split.visible().map(byId).filter((x) => x && (internal(x) || x.error));
   for (const [id, p] of pages) {
-    if (seen.some((x) => x.id === id && x.url === p.url)) continue;
+    if (seen.some((x) => x.id === id && faceOf(x) === p.url)) continue;
     pages.delete(id);
     if (p.url.startsWith('pellucid:bookmarks')) { marks(); address.refreshStar(); }
     p.clean?.();
@@ -309,12 +324,12 @@ function drawPage() {
   for (const tab of seen) if (!pages.has(tab.id)) fill(tab);
 }
 async function fill(tab) {
-  const page = { url: tab.url, clean: null };
+  const page = { url: faceOf(tab), clean: null };
   pages.set(tab.id, page);
   const mod = await load('./pages/index.js');
   if (pages.get(tab.id) !== page) return;
   const seat = split.seat(tab.id);
-  if (mod) page.clean = mod.show(seat, tab.url, ctx);
+  if (mod) page.clean = mod.show(seat, tab.error ? 'pellucid:failed' : tab.url, tab.error ? { ...ctx, tab } : ctx);
   else {
     const box = document.createElement('div');
     box.className = 'plain';
@@ -367,7 +382,10 @@ function draw() {
   drawPage();
 }
 const byId = (id) => state.tabs.find((x) => x.id === id);
+/** Wo keine Website ist, gibt es auch keine sichere Verbindung zu ihr. */
+const honest = (tab) => { if (tab.error) { tab.secure = false; tab.safety = ''; } return tab; };
 on('tabs', (d) => {
+  d.tabs.forEach(honest);
   const old = new Map(state.tabs.map((x) => [x.id, x]));
   state.tabs = d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x));
   Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split, closed: d.closed });
@@ -384,6 +402,7 @@ on('tab', (d) => {
     for (let n = asks.length; n--;) if (asks[n].tab === d.id) asks.splice(n, 1);
   }
   if (old.failed && !d.loading) d.failed = true;
+  honest(d);
   state.tabs[i] = d;
   tabs.drawOne(d);
   if (d.id === state.active) { address.draw(); nav(); tint(); notices(); }

@@ -127,17 +127,17 @@ impl Endpoint {
     fn transport(&self, failure: &ureq::Error) -> Error {
         let name = self.name;
         match failure {
-            ureq::Error::BadUri(_) | ureq::Error::Http(_) => error("other", format!("Die Adresse von {name} ist ungültig. Prüf sie in den Einstellungen.")),
-            ureq::Error::Tls(_) | ureq::Error::NativeTls(_) => error("offline", format!("Die sichere Verbindung zu {name} kam nicht zustande. Prüf Datum und Uhrzeit und ob ein Virenscanner Verbindungen mitliest.")),
-            _ if is_local(&self.base) => error("offline", format!("{name} antwortet nicht. Starte das Programm auf diesem Rechner und versuch es noch einmal.")),
-            _ => error("offline", format!("{name} ist nicht erreichbar. Prüf deine Internetverbindung.")),
+            ureq::Error::BadUri(_) | ureq::Error::Http(_) => error("other", format!("err.net_address\n{name}")),
+            ureq::Error::Tls(_) | ureq::Error::NativeTls(_) => error("offline", format!("err.net_tls\n{name}")),
+            _ if is_local(&self.base) => error("offline", format!("err.net_local\n{name}")),
+            _ => error("offline", format!("err.net_offline\n{name}")),
         }
     }
     pub fn lost(&self) -> Error {
-        error("offline", format!("Die Verbindung zu {} ist mitten in der Antwort abgerissen. Versuch es noch einmal.", self.name))
+        error("offline", format!("err.net_lost\n{}", self.name))
     }
     pub fn unreadable(&self) -> Error {
-        error("other", format!("{} hat unverständlich geantwortet. Prüf die Adresse in den Einstellungen.", self.name))
+        error("other", format!("err.net_unreadable\n{}", self.name))
     }
 
     /// Übersetzt eine Fehlerantwort. Der Wortlaut des Dienstes kommt nur mit, wo er hilft.
@@ -149,25 +149,25 @@ impl Endpoint {
         let code = detail["code"].as_str().or(detail["type"].as_str()).unwrap_or_default();
         let says = self.quote(text);
         if matches!(code, "insufficient_quota" | "billing_error") {
-            return error("limit", format!("Das Guthaben bei {name} ist aufgebraucht. Lade es im Konto von {name} auf."));
+            return error("limit", format!("err.api_credit\n{name}"));
         }
         if code == "context_length_exceeded" || text.contains("prompt is too long") || text.contains("maximum context length") {
-            return error("other", "Das Gespräch ist zu lang für dieses Modell. Fang ein neues Gespräch an.");
+            return error("other", "err.too_long");
         }
         match code {
-            "subscription_sharing_usage_limit_exceeded" => return error("limit", "Dein ChatGPT-Kontingent für Pellucid ist aufgebraucht. Sieh unter chatgpt.com/settings/usage nach, wann es weitergeht."),
-            "subscription_sharing_user_not_eligible" => return error("auth", "Mit diesem ChatGPT-Konto lässt sich das Abo nicht in Pellucid nutzen. Nimm ein anderes Konto oder einen API-Schlüssel."),
+            "subscription_sharing_usage_limit_exceeded" => return error("limit", "err.gpt_limit"),
+            "subscription_sharing_user_not_eligible" => return error("auth", "err.gpt_unfit"),
             _ => {}
         }
         match status {
-            401 => error("auth", format!("{name} nimmt den Schlüssel nicht an. Trag in den Einstellungen einen gültigen Schlüssel ein.")),
-            402 => error("limit", format!("Das Guthaben bei {name} ist aufgebraucht. Lade es im Konto von {name} auf.")),
-            403 => error("auth", format!("{name} erlaubt diese Anfrage mit deinem Schlüssel nicht. Prüf im Konto von {name} die Rechte des Schlüssels oder nimm ein anderes Modell.{says}")),
-            404 => error("other", format!("{name} kennt dieses Modell oder diese Adresse nicht. Wähl in den Einstellungen ein anderes Modell.{says}")),
-            413 => error("other", "Die Anfrage ist zu groß. Fang ein neues Gespräch an oder nimm weniger Seiten dazu."),
-            429 => error("limit", format!("{name} bremst gerade, weil zu viele Anfragen kamen oder dein Limit erreicht ist. Warte kurz und versuch es noch einmal.")),
-            500.. => error("offline", format!("{name} hat gerade eine Störung oder ist überlastet. Versuch es in ein paar Minuten noch einmal.")),
-            _ => error("other", format!("{name} hat die Anfrage abgelehnt (Fehler {status}). Versuch es mit einem anderen Modell.{says}")),
+            401 => error("auth", format!("err.api_key\n{name}")),
+            402 => error("limit", format!("err.api_credit\n{name}")),
+            403 => error("auth", format!("err.api_rights\n{name}\n{says}")),
+            404 => error("other", format!("err.api_model\n{name}\n{says}")),
+            413 => error("other", "err.api_size"),
+            429 => error("limit", format!("err.api_slow\n{name}")),
+            500.. => error("offline", format!("err.api_down\n{name}")),
+            _ => error("other", format!("err.api_refused\n{name}\n{status}\n{says}")),
         }
     }
 
@@ -175,7 +175,7 @@ impl Endpoint {
     fn quote(&self, text: &str) -> String {
         let secret = self.key.as_ref().is_some_and(|key| text.contains(key.expose()));
         if text.trim().is_empty() || secret || text.contains("sk-") || text.contains("Bearer") { return String::new(); }
-        format!(" Meldung: „{}“", clip(text, 240))
+        clip(text, 240).replace(['\r', '\n'], " ")
     }
 }
 

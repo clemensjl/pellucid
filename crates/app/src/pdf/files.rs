@@ -7,7 +7,7 @@ use windows::{
 };
 
 use super::{SERVED, Source, ask, event, is_head, same, saved};
-use crate::{background, browser::Browser, dialogs::{self, Ask}, private, ui_thread, wide};
+use crate::{background, browser::Browser, file_dialog::{self, Ask}, private, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
 
@@ -212,7 +212,7 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
     let name = if edited { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
     let (owner, title) = (b.hwnd.0 as isize, if german { "PDF speichern" } else { "Save PDF" });
     background(move || {
-        let Some(path) = dialogs::ask(owner, title, Ask::SavePdf(&name)) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
+        let Some(path) = file_dialog::ask(owner, title, Ask::SavePdf(&name)) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
         let told = move |r: std::io::Result<PathBuf>| {
             let good = r.is_ok();
             let v = match r {
@@ -257,7 +257,7 @@ pub fn raw(b: &mut Browser, tab: u32, id: u64, edited: bool, then: impl FnOnce(&
 pub fn append(b: &mut Browser, tab: u32, id: u64) {
     let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Append PDF" });
     background(move || {
-        let Some(path) = dialogs::ask(owner, title, Ask::OpenPdf) else { return };
+        let Some(path) = file_dialog::ask(owner, title, Ask::OpenPdf) else { return };
         let bytes = std::fs::metadata(&path).ok().filter(|m| m.len() < 500 << 20).and_then(|_| std::fs::read(&path).ok());
         let stream = bytes.and_then(|b| { let mut s = pellucid_pdf::stream::Stream::new().ok()?; s.push(&b).then(|| { s.finish(true); Arc::new(s) }) });
         ui_thread::remote(move |b| {

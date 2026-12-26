@@ -49,6 +49,11 @@ fn cut(width: i32, scale: f64, share: f64) -> Option<(i32, i32)> {
     let left = ((room as f64 * share).round() as i32).clamp(narrow, room - narrow);
     Some((left, left + gap))
 }
+/// Haben zwei Seiten nebeneinander Platz?
+pub fn fits(b: &Browser) -> bool {
+    let area = b.page_area();
+    cut(area.right - area.left, window::scale(b.hwnd), HALF).is_some()
+}
 fn sane(share: f64) -> f64 { if share.is_finite() { share.clamp(0.05, 0.95) } else { HALF } }
 
 impl Browser {
@@ -183,6 +188,7 @@ fn show(b: &mut Browser) {
 /// Eine Seite hat die Tastatur bekommen, meist durch einen Klick hinein: Ab jetzt gelten Adressleiste und Kürzel für sie.
 pub fn focused(b: &mut Browser, tab: u32) {
     if b.active != tab && b.visible(tab) && window::is_active(b.hwnd) { b.activate(tab) }
+    crate::page::dialogs::show(b, tab);
 }
 
 /// Erweiterungen halten den zuletzt gezeigten Tab für den aktiven. Stehen zwei da, gilt für sie jetzt der, in dem man gerade ist.

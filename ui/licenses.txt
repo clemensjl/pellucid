@@ -377,34 +377,41 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ==============================================================================
-Filterlisten und Scriptlets / Filter lists and scriptlets
+Inhalte von Dritten und Quelltext / Third-party content and source code
 ==============================================================================
 
-Filterlisten und Scriptlets im Schild
-=====================================
+Third-party content in pellucid.exe, and where to get the source code
+=====================================================================
 
-Der Inhalt der Listen ist unverändert, nur mit gzip gepackt. Aufbau dieses Hinweises nach dem Vorbild von
-Zephium (MPL-2.0). Erneuern: node tools/filterlisten.mjs. Die Urheber stehen in keiner Verbindung zu Pellucid.
+pellucid.exe
+  The code of Pellucid is under the MPL-2.0 (file LICENSE). The finished pellucid.exe also contains filter
+  lists and scriptlets under the GPL-3.0 and is distributed as a whole under the GPL-3.0
+  (LICENSE-GPL-3.0.txt).
+  Source code of every version, including the build scripts and the exact versions of all Rust packages:
+  https://github.com/clemensjl/pellucid, tag v<version>. The version is shown in Settings, About.
+  The license texts of all parts are shown in Settings, About, Licenses. In the source: ui/licenses.txt.
+  The authors named below are not affiliated with Pellucid.
 
 EasyList, EasyPrivacy, EasyList Germany
-  Urheber: The EasyList authors (https://easylist.to/)
-  Lizenz: wahlweise GPL-3.0 oder CC BY-SA 3.0 Unported (LICENSE-GPL-3.0.txt, LICENSE-CC-BY-SA-3.0.txt).
-  In der fertigen pellucid.exe gilt die GPL-3.0.
-  Bedingungen: https://easylist.to/pages/licence.html
+  Authors: The EasyList authors (https://easylist.to/)
+  License: GPL-3.0 or CC BY-SA 3.0 Unported, at your choice (LICENSE-GPL-3.0.txt, LICENSE-CC-BY-SA-3.0.txt).
+  In the finished pellucid.exe the GPL-3.0 applies.
+  Terms: https://easylist.to/pages/licence.html
 
 uBlock filters, Badware risks, Privacy, Unbreak, Quick fixes
-  Urheber: uBlock Origin, uAssets (https://github.com/uBlockOrigin/uAssets)
-  Lizenz: GPL-3.0, siehe LICENSE-GPL-3.0.txt. Ohne Gewähr.
+  Authors: uBlock Origin, uAssets (https://github.com/uBlockOrigin/uAssets)
+  License: GPL-3.0, see LICENSE-GPL-3.0.txt. No warranty.
 
-scriptlets.json.gz: Scriptlets und Ersatzdateien aus uBlock Origin, Version in stand.txt
-  Urheber: Raymond Hill und Mitwirkende (https://github.com/gorhill/uBlock)
-  Lizenz: GPL-3.0, siehe LICENSE-GPL-3.0.txt. Ohne Gewähr.
-  Änderung: nur umgepackt in das JSON-Format von Braves `adblock` (tools/filterlisten.mjs), der Code selbst
-  ist gleich. Quelltext, Fassung 1.78.2:
-  https://github.com/gorhill/uBlock/tree/1.78.2/src/js/resources (Scriptlets)
-  https://github.com/gorhill/uBlock/tree/1.78.2/src/web_accessible_resources (Ersatzdateien)
+scriptlets.json.gz: scriptlets and replacement files from uBlock Origin, version in stand.txt
+  Authors: Raymond Hill and contributors (https://github.com/gorhill/uBlock)
+  License: GPL-3.0, see LICENSE-GPL-3.0.txt. No warranty.
+  Changes: only repacked into the JSON format of Brave's `adblock` (tools/filterlisten.mjs). The code itself
+  is the same. Source code, version 1.78.2:
+  https://github.com/gorhill/uBlock/tree/1.78.2/src/js/resources (scriptlets)
+  https://github.com/gorhill/uBlock/tree/1.78.2/src/web_accessible_resources (replacement files)
 
-Quellen des Startbestands. Fassung in den Kopfzeilen der Liste, Zeitpunkt in stand.txt:
+Filter lists shipped with this version. They are unchanged and only compressed with gzip. The version is in
+the header of each list, the date of download in stand.txt:
   easylist: https://easylist.to/easylist/easylist.txt
   easyprivacy: https://easylist.to/easylist/easyprivacy.txt
   easylist-germany: https://easylist.to/easylistgermany/easylistgermany.txt
@@ -413,6 +420,19 @@ Quellen des Startbestands. Fassung in den Kopfzeilen der Liste, Zeitpunkt in sta
   ublock-privacy: https://ublockorigin.github.io/uAssets/filters/privacy.min.txt
   ublock-unbreak: https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt
   ublock-quick-fixes: https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt
+
+PDFium 162.0.8230.0, the PDF library from Chromium
+  Authors: The PDFium Authors, and the authors of the libraries it contains
+  License: BSD-3-Clause and Apache-2.0, the libraries have their own. All texts are in Settings, About, Licenses.
+  Binary: https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8230 (pdfium-win-x64.tgz), unchanged
+  Source code: https://pdfium.googlesource.com/pdfium, commit 2be387ab2df44893ceeafda0a692c20c48bad941
+  Build scripts and patches: https://github.com/bblanchon/pdfium-binaries,
+  commit 1534a5845fe94615e981afcc3eb3bc1663c89c80
+  Commits of all libraries in it, build settings and checksums: assets/pdfium/ in the source code of Pellucid
+
+Zephium
+  Three files in crates/ai/src/providers/ (claude_code.rs, keys.rs, protocol.rs) are based on code or ideas from
+  Zephium (https://github.com/zephium-browser/Zephium). License: MPL-2.0.
 
 ==============================================================================
 GNU General Public License 3.0 (pellucid.exe, uBlock Origin, EasyList)
