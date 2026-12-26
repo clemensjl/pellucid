@@ -49,6 +49,11 @@ fn cut(width: i32, scale: f64, share: f64) -> Option<(i32, i32)> {
     let left = ((room as f64 * share).round() as i32).clamp(narrow, room - narrow);
     Some((left, left + gap))
 }
+/// Haben zwei Seiten nebeneinander Platz?
+pub fn fits(b: &Browser) -> bool {
+    let area = b.page_area();
+    cut(area.right - area.left, window::scale(b.hwnd), HALF).is_some()
+}
 fn sane(share: f64) -> f64 { if share.is_finite() { share.clamp(0.05, 0.95) } else { HALF } }
 
 impl Browser {

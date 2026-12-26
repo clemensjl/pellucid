@@ -1101,7 +1101,7 @@ impl Browser {
             "last" => pick(self, n - 1),
             "address" => self.focus_address(),
             "fullscreen" => self.toggle_fullscreen(),
-            "window_menu" => caption::ask_menu(self.hwnd, false),
+            "window_menu" => caption::ask_menu(self.hwnd),
             "window_close" => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default()) },
             _ => if let Some(d) = name.strip_prefix("tab") {
                 if let Ok(d) = d.parse::<usize>() { pick(self, d - 1) }
@@ -1192,7 +1192,11 @@ impl Browser {
             }
             "win.min" => unsafe { _ = ShowWindow(self.hwnd, SW_MINIMIZE) },
             "win.max" => self.toggle_max(),
-            "win.menu" => caption::ask_menu(self.hwnd, true),
+            "win.menu" => {
+                let mut at = Default::default();
+                if unsafe { GetCursorPos(&mut at) }.is_err() { at = window::to_screen(self.hwnd, at) }
+                page::menu::caption(self, at)
+            }
             "win.close" => self.quit(),
             "win.resize_top" => window::resize_top(self.hwnd, args["corner"] == true),
             "win.fullscreen" => self.toggle_fullscreen(),
@@ -1214,7 +1218,9 @@ impl Browser {
             "overlay.hide" => self.overlay.hide(),
             // Nachricht der einen vertrauenswürdigen Fläche an die andere.
             "overlay.post" => self.overlay.send(&json!({"event": "overlay.post", "data": args}).to_string()),
-            "overlay.pick" => self.emit("overlay.pick", args.clone()),
+            // Das Rechtsklickmenü hat Rust geöffnet, seine Antwort bleibt hier.
+            "overlay.pick" => if !page::menu::pick(self, args) { self.emit("overlay.pick", args.clone()) },
+            "overlay.seen" => page::menu::seen_now(self),
             _ => match cmd.strip_prefix("nav.") {
                 Some(nav) => { self.wake_view(id); self.navigate_command(id, nav) }
                 None => return reply.send(Err(format!("{cmd} gibt es nicht"))),

@@ -195,7 +195,7 @@ function wire() {
 addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea')) return;
   e.preventDefault();
-  // Die freie Leiste ist die Titelleiste. Meist öffnet WebView2 dort das Fenstermenü schon selbst, dann kommt hier nichts an.
+  // Die freie Leiste ist die Titelleiste. Meist meldet WebView2 den Klick dort schon selbst, dann kommt hier nichts an.
   if (e.target.id === 'tabs' || e.target.id === 'caps' || e.target.closest('.cap')) call('win.menu');
 });
 addEventListener('keydown', (e) => {

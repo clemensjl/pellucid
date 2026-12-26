@@ -122,7 +122,7 @@ export const acts = (tab, at, focusFirst) => ({
   part: () => call('split.close', { tab: tab.id }),
   beside: () => (tab.id === state.active ? setTimeout(() => choose(at, focusFirst), 30) : beside(tab.id)),
 });
-function beside(id) {
+export function beside(id) {
   call('split.open', { tab: id, beside: state.active, side: 'right' });
   if (!fits()) note('split', { icon: 'split', text: t('split.narrow'), ttl: 4000, action: () => note('split') });
 }

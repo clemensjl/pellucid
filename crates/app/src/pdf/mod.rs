@@ -547,6 +547,11 @@ pub fn command(b: &mut Browser, args: &Value, reply: Reply) {
     if let Some(what) = known && shows(b, tab) { event(b, tab, json!({"ev": "press", "what": what})) }
     reply.ok();
 }
+/// Aus dem Rechtsklickmenü der Anzeige.
+pub fn menu(b: &mut Browser, tab: u32, what: &str) {
+    if !shows(b, tab) { return }
+    event(b, tab, if what == "print" { json!({"ev": "print"}) } else { json!({"ev": "press", "what": what}) });
+}
 pub fn shortcut(b: &mut Browser, tab: u32, name: &str) -> bool {
     let v = match name {
         "page.zoom_in" => json!({"ev": "zoom", "delta": 1}),

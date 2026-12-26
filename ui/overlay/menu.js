@@ -1,19 +1,31 @@
-// Menü aus einer Liste: {id, label, icon?, dot?, url?, hint?, check?, off?}, {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
+// Menü aus einer Liste: {id, label, icon?, image?, dot?, url?, hint?, check?, off?, sub?}, {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
+// `sub` ist die Liste eines Untermenüs, sie löst die erste ab. `fit`: so breit wie der Inhalt.
 import { icon, siteIcon } from '../bar/icons.js';
 import { el } from './dom.js';
 
 export function render(root, data, ctx) {
-  const list = el('div', { class: 'm-list', role: 'menu', tabindex: '-1' });
+  const size = draw(root, data, ctx, data.items);
+  if (data.timing) requestAnimationFrame(() => requestAnimationFrame(() => ctx.call('overlay.seen')));
+  return size;
+}
+/** `from`: Eintrag, zu dem dieses Untermenü gehört. */
+function draw(root, data, ctx, items, from) {
+  const list = el('div', { class: 'm-list', role: 'menu', tabindex: '-1', 'aria-label': from?.label });
+  const again = (entries, entry) => ctx.place(draw(root, data, ctx, entries, entry));
+  const up = () => { again(data.items); root.querySelectorAll('[aria-haspopup]')[from.at]?.focus(); };
+  if (from) list.append(el('button', { class: 'm-item m-up', tabindex: '-1', role: 'menuitem', onclick: up }, icon('back'), el('span', { class: 'm-label', text: from.label })), el('div', { class: 'm-sep', role: 'separator' }));
+  let subs = 0;
   const pick = (item, newTab) => { if (!item.off) ctx.pick({ id: item.id, newTab }); };
-  for (const item of data.items) {
+  for (const item of items) {
     if (item.sep) { list.append(el('div', { class: 'm-sep', role: 'separator' })); continue; }
     if (item.row === 'zoom') { list.append(zoom(item, ctx)); continue; }
     if (item.row === 'colors') { list.append(colors(item, ctx)); continue; }
+    const at = item.sub && subs++;
     const node = el('button', {
-      class: 'm-item', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined,
-      onclick: (e) => pick(item, e.ctrlKey), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
-    }, item.url ? siteIcon('', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
-    if (!item.url && !item.icon && !item.dot) node.firstChild.style.visibility = 'hidden';
+      class: 'm-item', 'aria-haspopup': item.sub && 'menu', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined,
+      onclick: (e) => (item.sub ? again(item.sub, { label: item.label, at }) : pick(item, e.ctrlKey)), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
+    }, item.url ? siteIcon('', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : item.image ? el('img', { src: item.image, width: 16, height: 16, alt: '' }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.sub ? icon('forward') : item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
+    if (!item.url && !item.icon && !item.dot && !item.image) node.firstChild.style.visibility = 'hidden';
     list.append(node);
   }
   root.replaceChildren(list);
@@ -29,17 +41,25 @@ export function render(root, data, ctx) {
     else if (e.key === 'ArrowUp' || e.key === 'Tab') go(side ? all.findIndex((b) => side.contains(b)) - 1 : i < 0 ? -1 : i - 1);
     else if (e.key === 'ArrowRight' && side) go(i + 1);
     else if (e.key === 'ArrowLeft' && side) go(i - 1);
+    else if (e.key === 'ArrowRight' && document.activeElement?.ariaHasPopup) document.activeElement.click();
+    else if (from && (e.key === 'ArrowLeft' || e.key === 'Escape')) up();
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(-1);
     else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey) {
       word = e.timeStamp - wordAt < 700 ? word + e.key.toLowerCase() : e.key.toLowerCase();
       wordAt = e.timeStamp;
-      all.find((b) => b.textContent.trim().toLowerCase().startsWith(word))?.focus();
+      // Derselbe Buchstabe noch einmal geht zum nächsten, der so beginnt.
+      const same = [...word].every((c) => c === word[0]), rest = same ? [...all.slice(i + 1), ...all.slice(0, i + 1)] : all;
+      rest.find((b) => b.textContent.trim().toLowerCase().startsWith(same ? word[0] : word))?.focus();
     } else return;
     e.preventDefault();
   };
-  (data.focusFirst ? stops()[0] : list).focus();
-  return { h: list.scrollHeight };
+  (from ? stops()[1] ?? stops()[0] : data.focusFirst ? stops()[0] : list)?.focus();
+  if (!data.fit) return { h: list.scrollHeight };
+  root.style.width = 'max-content';
+  const w = Math.min(340, Math.max(230, Math.ceil(list.getBoundingClientRect().width)));
+  root.style.width = `${w}px`;
+  return { w, h: list.scrollHeight };
 }
 
 const tone = (name) => `--group: var(--group-${name})`;

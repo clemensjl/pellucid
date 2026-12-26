@@ -189,6 +189,15 @@ pub fn scale(hwnd: HWND) -> f64 {
     unsafe { GetDpiForWindow(hwnd) as f64 / 96.0 }
 }
 
+pub fn to_screen(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ClientToScreen(hwnd, &mut at) };
+    at
+}
+pub fn to_client(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ScreenToClient(hwnd, &mut at) };
+    at
+}
+
 pub fn client(hwnd: HWND) -> RECT {
     let mut r = RECT::default();
     unsafe { _ = GetClientRect(hwnd, &mut r) };
@@ -243,7 +252,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_NCRBUTTONUP if wp.0 == HTCAPTION as usize => {
-                caption::system_menu(hwnd, Some(caption::point(lp)));
+                let at = caption::point(lp);
+                ui_thread::later(move |b| crate::page::menu::caption(b, at));
                 LRESULT(0)
             }
             // Alt+Leertaste. Windows öffnet das Menü nur bei Fenstern mit eigenen Knöpfen.
@@ -326,11 +336,14 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 // Klick daneben: Menü zu. Ging es an ein fremdes Programm, ist auch das Hauptfenster inaktiv.
                 POPUP_ACTIVE.store(false, Ordering::Relaxed);
                 let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
-                let outside = HWND(lp.0 as _) != owner;
+                let to = HWND(lp.0 as _);
+                // Vom Popup einer Erweiterung zu ihrem Rechtsklickmenü und zurück bleibt man im Programm.
+                let sibling = to != owner && GetWindow(to, GW_OWNER).is_ok_and(|o| o == owner);
+                let outside = to != owner && !sibling;
                 if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
                 ui_thread::later(move |b| {
-                    if outside { b.window_active(false) } else { b.overlay.hide() }
-                    crate::extensions::popup_left(b, hwnd);
+                    if outside { b.window_active(false) } else if !sibling || b.overlay.is(hwnd) { b.overlay.hide() }
+                    if !sibling || !crate::page::menu::from_popup(b) { crate::extensions::popup_left(b, hwnd) }
                 });
                 LRESULT(0)
             }
