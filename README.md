@@ -39,6 +39,9 @@ Vollkommen ist das nicht: Manche Websites ändern etwas schon beim Öffnen einer
 
 - Erweiterungen laufen mit Lücken: keine Seitenleisten, keine eigenen Tastenkürzel, keine Zahlen am Knopf, keine Bildschirmfotos, kein Manifest V2. Rechte, die eine Erweiterung erst im Betrieb verlangt, bekommt sie nicht. Ob deine läuft, zeigt nur der Versuch. Die Bedingungen des Chrome Web Store sehen andere Browser nicht ausdrücklich vor. Einzelheiten in [docs/erweiterungen.md](docs/erweiterungen.md).
 - Eine Erweiterung mit Zugriff auf alle Websites liest dort mit, wie in jedem Browser, auch auf Anmeldeseiten. Die Oberfläche von Pellucid und den Assistenten erreicht sie nicht.
+- Die Unterschrift in einem PDF ist eine Zeichnung und keine geprüfte digitale Signatur. War das PDF schon digital signiert, wird die Signatur durch Änderungen ungültig. Erweiterungen kommen an geöffnete PDFs nicht heran, auch Übersetzer und Passwortmanager nicht. Änderungen speicherst du selbst: Stürzt die ganze Browser-Laufzeit ab, sind die ungespeicherten weg.
+- Links laden nur vor, wenn sie harmlos aussehen und auf derselben verschlüsselten Website liegen. Zu anderen Websites baut Pellucid nur die Verbindung auf.
+- Der Turbo erkennt Spiele am Vollbild und an der Last der Grafikkarte. Nicht jedes Spiel fällt darunter.
 - Der Mini-Player findet nicht jedes Video. Während der Assistent in einem Tab arbeitet, bleibt er dort zu.
 - Beim Umziehen kommen keine Passwörter, Cookies und Erweiterungen mit.
 - Keine Synchronisierung, kein Sprachmodus, nur Windows 10 und 11.

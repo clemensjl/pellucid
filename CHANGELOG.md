@@ -12,6 +12,7 @@
 
 **Besser**
 - Links laden schon, während du auf sie zeigst. Abschaltbar.
+- Seiten erscheinen nach dem Klick früher. Pellucid hält dafür einen Prozess bereit und wartet nicht mehr auf Überblendungen, mit denen manche Websites von Seite zu Seite wechseln.
 - Die Vorschläge in der Adressleiste finden auch, was du mit Tippfehlern oder in anderer Reihenfolge eingibst.
 
 ## 0.2.1
