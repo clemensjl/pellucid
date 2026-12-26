@@ -2,6 +2,7 @@
 pub mod default_app;
 mod downloads;
 mod entries;
+mod failure;
 pub mod menu;
 mod permissions;
 mod sleep;
@@ -177,6 +178,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
             web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
         }
         palette::watch(tab, web)?;
+        failure::watch(tab, web)?;
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);

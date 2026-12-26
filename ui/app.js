@@ -283,12 +283,19 @@ on('download', (d) => {
 
 const pages = new Map(); // Tab → {url, clean}
 let ready = false;
+const faceOf = (tab) => (tab.error ? `${tab.error.kind} ${tab.error.code} ${tab.url}` : tab.url);
+/** Ist das Netz wieder da, laden gescheiterte Seiten von selbst. Ein WLAN steht oft kurz vor seinem Internet, darum noch einmal. */
+addEventListener('online', () => {
+  const again = () => state.tabs.filter((x) => ['offline', 'dns', 'timeout', 'refused', 'reset'].includes(x.error?.kind)).forEach((x) => call('nav.reload', { id: x.id }).catch(quiet));
+  again();
+  setTimeout(again, 4000);
+});
 /** Interne Seiten zeichnet die Oberfläche selbst, jede auf dem Platz ihres Tabs. */
 function drawPage() {
   if (!ready) return;
-  const seen = split.visible().map(byId).filter((x) => x && internal(x));
+  const seen = split.visible().map(byId).filter((x) => x && (internal(x) || x.error));
   for (const [id, p] of pages) {
-    if (seen.some((x) => x.id === id && x.url === p.url)) continue;
+    if (seen.some((x) => x.id === id && faceOf(x) === p.url)) continue;
     pages.delete(id);
     if (p.url.startsWith('pellucid:bookmarks')) { marks(); address.refreshStar(); }
     p.clean?.();
@@ -297,12 +304,12 @@ function drawPage() {
   for (const tab of seen) if (!pages.has(tab.id)) fill(tab);
 }
 async function fill(tab) {
-  const page = { url: tab.url, clean: null };
+  const page = { url: faceOf(tab), clean: null };
   pages.set(tab.id, page);
   const mod = await load('./pages/index.js');
   if (pages.get(tab.id) !== page) return;
   const seat = split.seat(tab.id);
-  if (mod) page.clean = mod.show(seat, tab.url, ctx);
+  if (mod) page.clean = mod.show(seat, tab.error ? 'pellucid:failed' : tab.url, tab.error ? { ...ctx, tab } : ctx);
   else {
     const box = document.createElement('div');
     box.className = 'plain';

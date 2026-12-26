@@ -41,6 +41,8 @@ pub struct Tab {
     pub veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
     pub moves: u32,
+    /// Warum die Seite sich nicht öffnen ließ: `{kind, code}`, sonst `null`. Solange zeichnet die Oberfläche an ihrer Stelle.
+    pub error: Value,
     /// Kennung der Gruppe, 0 ohne.
     pub group: u32,
 }
@@ -52,7 +54,7 @@ impl Tab {
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
-            "asleep": (self.view.is_none() || self.napping) && !self.internal(), "group": self.group,
+            "asleep": (self.view.is_none() || self.napping) && !self.internal(), "group": self.group, "error": self.error,
         })
     }
 }
@@ -307,6 +309,7 @@ impl Browser {
         self.overlay = Overlay::default();
         for t in &mut self.tabs {
             t.view = None;
+            t.error = Value::Null;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
         mini::reset(self);
@@ -371,7 +374,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
-            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, error: Value::Null,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
         });
@@ -534,6 +537,7 @@ impl Browser {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
         tab.moves += 1;
+        let failed = !std::mem::take(&mut tab.error).is_null();
         if url.starts_with("pellucid:") {
             mini::forget(self, id);
             let Some(tab) = self.tab_mut(id) else { return };
@@ -549,6 +553,7 @@ impl Browser {
         } else {
             self.wake(id);
         }
+        if failed { self.arrange() }
         self.emit_tab(id);
     }
 
@@ -825,6 +830,7 @@ impl Browser {
         for id in self.visible_tabs() {
             let Some(tab) = self.tab(id) else { continue };
             let Some(view) = &tab.view else { continue };
+            if !tab.error.is_null() { view.show(false); continue }
             if tab.veiled {
                 // Gleich groß, aber links neben dem Fenster: Die Seite rechnet und zeichnet, zu sehen ist sie nicht.
                 let r = self.area_of(id);
@@ -1011,12 +1017,12 @@ impl Browser {
 
     pub fn focus_page(&self) { self.focus_tab(self.active) }
     fn focus_tab(&self, id: u32) {
-        let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) else { return };
+        let Some(v) = self.tab(id).filter(|t| t.error.is_null()).and_then(|t| t.view.as_ref()) else { return };
         if v.parent() == self.hwnd { v.focus() } else { self.mini.focus_later() }
     }
     /// Tastatur in die Leiste oder in die Webseite.
     pub fn focus(&self, bar: bool) {
-        if bar || self.tab(self.active).is_none_or(|t| t.view.is_none()) {
+        if bar || self.tab(self.active).is_none_or(|t| t.view.is_none() || !t.error.is_null()) {
             if let Some(ui) = &self.ui { ui.focus() }
         } else {
             self.focus_page();
@@ -1186,7 +1192,8 @@ impl Browser {
             },
             "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.url.clone()) { self.open(&url, Some(id), false); },
             "nav.go" => {
-                let url = resolve(args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
+                let (words, engine) = (args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
+                let url = if args["search"] == true { search_url(words, engine) } else { resolve(words, engine) };
                 self.overlay.hide();
                 self.go(id, &url);
             }

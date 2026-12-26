@@ -1,0 +1,7 @@
+.pg-failed-in { width: min(560px, 100% - 48px); margin: clamp(32px, 20vh, 220px) auto 32px; display: grid; gap: 12px }
+.pg-failed h1 { font-size: clamp(24px, 4.4cqi, var(--t-xxl)); overflow-wrap: anywhere }
+.pg-failed { container-type: inline-size }
+.pg-failed-in > p { font-size: 16px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere }
+.pg-failed-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
+.pg-failed-act .main[aria-busy] { transition: none }
+.pg-failed-in > .pg-failed-state { font-size: var(--t-s); min-height: 20px }
