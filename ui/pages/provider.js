@@ -3,6 +3,7 @@ import sheet from './provider.css' with { type: 'css' };
 import { h, icon, style, busy, select } from './kit.js';
 import { save, state as line } from './rows.js';
 import { add } from '../i18n.js';
+import { inWords } from '../error-words.js';
 import { on } from '../ipc.js';
 style(sheet);
 add({
@@ -79,7 +80,7 @@ export function provider(ctx, { onready = () => {} } = {}) {
     await Promise.race([search, new Promise((done) => { setTimeout(done, 3000); })]);
   }
   async function look() {
-    try { infos = await call('ai.providers') ?? []; } catch (e) {
+    try { infos = inWords(await call('ai.providers')); } catch (e) {
       el.replaceChildren(line('bad', t('pg.error', { why: e.message })), h('button.pg-btn', { onclick: look }, t('pg.retry')));
       return;
     }
@@ -124,7 +125,7 @@ export function provider(ctx, { onready = () => {} } = {}) {
       result = { id, el: line('bad', t('ai.fail', { name, why: e.message })) };
     }
     running = '';
-    infos = await call('ai.providers').catch(() => infos) ?? infos;
+    infos = await call('ai.providers').then(inWords).catch(() => infos);
     draw();
   }
 

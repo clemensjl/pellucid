@@ -9,12 +9,12 @@
   const q = new URLSearchParams(location.search);
   const listeners = [];
   const emit = (event, data) => listeners.forEach((f) => f({ data: { event, data } }));
-  const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: true, blocked: 12, asleep: false, group: 0, ...more });
+  const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: /^https:/.test(url), safety: /^https:/.test(url) ? q.get('safety') ?? 'secure' : /^http:/.test(url) ? 'open' : '', blocked: 12, asleep: false, group: 0, ...more });
   const s = {
     groups: [], aside: [], split: [],
     tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
     active: 1,
-    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, preload: true, turbo: q.has('turbo'), reader: false, reader_look: {}, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
+    settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, preload: true, save_passwords: true, turbo: q.has('turbo'), reader: false, reader_look: {}, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
   };
   if (q.has('many')) for (let i = 4; i <= (+q.get('many') || 33); i++) s.tabs.push(tab(i, `https://beispiel${i}.at/`, `Beispielseite Nummer ${i}`));
   if (q.has('tab')) { s.tabs[0] = tab(1, q.get('tab'), q.get('tab')); }
@@ -133,6 +133,8 @@
     },
     'suggest.query': (a) => a.text ? [{ kind: 'site', title: 'YouTube', url: 'https://www.youtube.com/', fill: 'youtube.com' }, { kind: 'history', title: 'Glas – Wikipedia', url: 'https://de.wikipedia.org/wiki/Glas', fill: 'de.wikipedia.org/wiki/Glas' }].filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(a.text.toLowerCase())) : [],
     'suggest.search': (a) => (s.settings.search_suggest && a.text ? ['', ' wetter', ' österreich', ' bedeutung', ' kaufen', ' in der nähe'].map((x) => ({ kind: 'search', title: a.text + x, url: '', fill: '' })) : []),
+    'permission.list': () => (q.has('kept') ? [{ what: 'camera', kind: 2, allow: true }, { what: 'notifications', kind: 4, allow: false }] : []), 'permission.forget': () => null,
+    'page.distrust': () => { for (const x of s.tabs) if (x.safety === 'accepted') { x.safety = 'warning'; emit('tab', x); } return null; },
     'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
     'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
     'history.delete': () => ({ url: 'https://orf.at/', title: 'news.ORF.at', visits: 1, time: Date.now() }), 'history.restore': () => ({ id: 9 }),

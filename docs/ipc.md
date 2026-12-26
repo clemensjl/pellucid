@@ -5,9 +5,13 @@
 `call(cmd, args)` → Promise, `on(event, f)`. Beides in `ui/ipc.js`. Maße immer in CSS-Pixeln.
 Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umbenannt.
 
+Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust schickt dafür `err.<kennung>`, Angaben dazu je in einer eigenen Zeile; `ui/ipc.js` macht mit `ui/error-words.js` den Satz in der Sprache der Oberfläche daraus, auch bei `error.message` in Ereignissen. `name` und `detail` bei `ai.providers` sind roh, dafür gibt es `inWords()`. Eine neue Kennung braucht Deutsch und Englisch, ein Test prüft das. Erweiterungen, Übernahme und Update haben eigene kurze Kennungen.
+
 ## Tab-Objekt
-`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
-`group`: Kennung der Tab-Gruppe oder 0. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
+`{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, safety, blocked, asleep}`
+
+`safety`: `secure`, `mixed` (Teile unverschlüsselt), `open` (HTTP), `warning` (Warnung vor falschem Zertifikat), `accepted` (falsches Zertifikat, trotzdem geöffnet) oder leer: unbekannt, eigene Seite, dieser PC. `secure` heißt `safety == "secure"`. Ein Schloss gibt es nur dafür
+`group`: Kennung der Tab-Gruppe oder 0. `favicon`: eigene Kopie des Symbols, `/icon/<kennung>.<art>`, oder leer. Die Oberfläche lädt nie etwas von einer Website, ihre CSP lässt es auch nicht zu. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
 | Befehl | Argumente | Antwort |
@@ -65,13 +69,16 @@ Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umb
 | `import.run` | `id, profiles:[id], what:["bookmarks","history","search"]` | `{bookmarks, history, new_bookmarks, new_history, capped, search, missing:[{what, why}]}`. Meldet unterwegs `import.progress {id, share, bookmarks, history}`. Erkannte Suchmaschine wird übernommen |
 | `import.file` | `title, kind` | wie `import.run`, nur Lesezeichen; öffnet die Windows-Dateiauswahl. Abbruch = Fehler `cancelled` |
 | `import.cancel` | | bricht den laufenden Lauf ab |
-| `data.clear` | `what: ["cookies","cache","history"]` | `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
+| `data.clear` | `what: ["cookies","cache","history","passwords","permissions"]` | `permissions`: gemerkte Antworten auf Anfragen. `passwords`: Passwörter und Formulardaten. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
 | `shield.update` | | `{changed}` |
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `permission.list` | `id?` | was sich die Website im Tab gemerkt hat: `[{what, kind, allow}]`, `what` wie im Ereignis `permission`, `kind` Nummer für `permission.forget` |
+| `permission.forget` | `id?, kind` | nimmt eine gemerkte Antwort zurück, die Website fragt dann wieder |
+| `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den Ordner, in dem Downloads landen. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
@@ -120,7 +127,7 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `save_passwords` bool (Vorgabe an, auch für Formulardaten), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
@@ -157,7 +164,7 @@ Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`,
 | `ai.write` | `tab, text` | ersetzt den markierten Text im Eingabefeld |
 
 `plain: true` heißt: Der Nutzer hat bestätigt, dass der Schlüssel unverschlüsselt an eine http-Adresse außerhalb dieses PCs gehen darf. Ohne das antworten `ai.models`, `ai.test` und `ai.key` dort mit einem Fehler. `ai.key` merkt sich die Bestätigung zusammen mit dem Schlüssel und seiner Adresse.
-`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit „Gestoppt“.
+`ai.providers`, `ai.found`, `ai.models` und `ai.test` enden beim Wechsel zu Lite sofort mit `err.stopped`.
 
 Ereignisse: `ai.text {chat, text}` (Stück), `ai.step {chat, id, label, state: "running"/"done"/"failed"}`, `ai.ask {chat, request, kind: "site"/"action", host, action, element, text, note, site, form}`, `ai.done {chat, error?: {kind, message}}`, `ai.selection {tab, text, editable, x, y}`, `ai.acting {tab, on}`.
 Zitate im Antworttext: `[[tab:ID|wörtliche Stelle]]`. Erfundene sind schon entfernt.

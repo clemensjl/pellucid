@@ -6,7 +6,7 @@ use windows::{
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
-use crate::{assets, browser::Browser, ui_thread, wide, window};
+use crate::{assets, browser::Browser, icons, ui_thread, wide, window};
 
 pub struct View {
     host: HWND,
@@ -124,6 +124,12 @@ impl View {
         }
     }
 
+    /// Die Seite hält sich für gezeigt, ihr Fenster bleibt verborgen. Das nächste `show` gilt danach auf jeden Fall.
+    pub fn pretend(&self, on: bool) {
+        self.shown.set(None);
+        unsafe { _ = self.controller.SetIsVisible(on) };
+    }
+
     /// Meldet die sichtbare Seite noch einmal als gezeigt. Erweiterungen halten den zuletzt gezeigten Tab für den aktiven.
     pub fn again(&self) {
         if self.shown.get() == Some(true) { unsafe { _ = self.controller.SetIsVisible(false); _ = self.controller.SetIsVisible(true); } }
@@ -209,9 +215,10 @@ impl View {
                     let Some(args) = args else { return Ok(()) };
                     let request = args.Request()?;
                     let uri = text(|p| request.Uri(p));
+                    if icons::serve(&uri, &args, &env)? { return Ok(()) }
                     let (body, status, head) = match assets::load(&uri) {
                         Some((bytes, mime)) => (bytes, 200, format!(
-                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
                         )),
                         None => (Default::default(), 404, String::new()),
                     };

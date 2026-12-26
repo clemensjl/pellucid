@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, single, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, single, split, trouble, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -22,6 +22,8 @@ pub struct Tab {
     pub url: String,
     pub title: String,
     pub favicon: String,
+    /// Von welcher Adresse das Symbol der Seite stammt, solange die eigene Kopie noch entsteht.
+    pub icon_from: String,
     pub color: String,
     pub loading: bool,
     pub pinned: bool,
@@ -29,7 +31,9 @@ pub struct Tab {
     pub muted: bool,
     pub back: bool,
     pub forward: bool,
-    pub secure: bool,
+    /// Was Chromium über die Verbindung sagt, und ob es das seit dem letzten Seitenwechsel schon getan hat.
+    pub link: safety::Link,
+    pub link_told: bool,
     pub blocked: u32,
     pub opener: Option<u32>,
     pub view: Option<View>,
@@ -50,10 +54,11 @@ impl Tab {
     /// `shown`: Man sieht ihn gerade. `starting`: Die Laufzeit kommt erst noch, danach lädt er.
     pub fn json(&self, shown: bool, starting: bool) -> Value {
         let (loading, asleep) = self.rest(shown, starting);
+        let safety = safety::name(&self.url, self.link);
         json!({
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
-            "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
+            "back": self.back, "forward": self.forward, "secure": safety == "secure", "safety": safety, "blocked": self.blocked,
             "asleep": asleep, "group": self.group,
         })
     }
@@ -188,7 +193,7 @@ pub fn encode(text: &str) -> String {
 impl Browser {
     pub fn start(dir: PathBuf, urls: Vec<String>, started: Instant) -> Result<()> {
         _ = std::fs::create_dir_all(&dir);
-        let store = Arc::new(Store::open(&dir).expect("Datenordner nicht beschreibbar"));
+        let store = match Store::open(&dir) { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(&dir, &e); return Err(windows::core::Error::empty()) } };
         let shield = Arc::new(Shield::open(&dir));
         let session = store.session();
         let place = &session["window"];
@@ -229,9 +234,10 @@ impl Browser {
 
         b.start_shield();
         page::start(&b);
+        icons::start(&b.dir);
         mini::start(&b);
         b.mark("Fenster sichtbar");
-        b.create_environment()?;
+        if let Err(e) = b.create_environment() { b.no_engine(&e); return Err(e) }
         b.mark("Laufzeit angefordert");
         ui_thread::install(b);
         Ok(())
@@ -254,7 +260,7 @@ impl Browser {
         let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {
             ui_thread::later(move |b| match (hr, env) {
                 (Ok(()), Some(env)) => b.environment_ready(env),
-                (hr, _) => b.fatal(&format!("Die WebView2-Laufzeit konnte nicht starten. {hr:?}")),
+                (hr, _) => b.no_engine(&hr.err().unwrap_or_else(windows::core::Error::empty)),
             });
             Ok(())
         }));
@@ -270,12 +276,14 @@ impl Browser {
         }
     }
 
+    /// Ohne WebView2 geht es nicht weiter.
+    fn no_engine(&self, e: &windows::core::Error) {
+        trouble::no_engine(self.hwnd, self.german(), e);
+        unsafe { _ = DestroyWindow(self.hwnd) };
+    }
     pub fn fatal(&self, message: &str) {
-        let (m, t) = (wide(message), wide(brand::NAME));
-        unsafe {
-            MessageBoxW(Some(self.hwnd), PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_ICONERROR);
-            _ = DestroyWindow(self.hwnd);
-        }
+        trouble::tell(self.hwnd, message);
+        unsafe { _ = DestroyWindow(self.hwnd) };
     }
 
     fn environment_ready(&mut self, env: ICoreWebView2Environment) {
@@ -284,14 +292,14 @@ impl Browser {
         View::create(&env, self.hwnd, true, move |b, view| match view {
             Ok(view) => {
                 b.mark("Oberfläche angelegt");
-                if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
+                if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.no_engine(&e) }
                 b.watch_keys(&view, None);
                 page::watch_ui(&view.web);
                 page::color_scheme(b, &view.web);
                 b.ui = Some(view);
                 b.arrange();
             }
-            Err(e) => b.fatal(&e.to_string()),
+            Err(e) => b.no_engine(&e),
         });
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
@@ -303,12 +311,14 @@ impl Browser {
     /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
     pub fn restart_engine(&mut self) {
         self.drop_engine();
-        if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
+        if let Err(e) = self.create_environment() { self.no_engine(&e) }
     }
     /// Startet die Laufzeit mit anderen Einstellungen neu. Dafür muss ihr alter Prozess erst ganz weg sein.
     pub fn change_engine(&mut self) {
         let Some(env) = self.env.clone() else { return };
-        let again = |b: &mut Browser| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.fatal(&e.to_string()) };
+        let again: fn(&mut Browser) = |b| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.no_engine(&e) };
+        let mut pid = 0;
+        if let Some(ui) = &self.ui { unsafe { _ = ui.web.BrowserProcessId(&mut pid) } }
         let mut token = 0;
         if let Ok(env) = env.cast::<ICoreWebView2Environment5>() {
             let gone = BrowserProcessExitedEventHandler::create(Box::new(move |_, _| { ui_thread::later(again); Ok(()) }));
@@ -319,7 +329,13 @@ impl Browser {
         page::engine_gone(self);
         self.drop_engine();
         self.old_engine = Some(env);
-        ui_thread::after(10_000, again);
+        // Falls die Nachricht ausbleibt. Lebt der alte Prozess noch, lehnt WebView2 die neuen Einstellungen ab.
+        fn check(pid: u32, left: u32, again: fn(&mut Browser)) {
+            ui_thread::after(1000, move |b| if b.old_engine.is_some() {
+                if left > 0 && (turbo::runs(pid) || pid == 0 && left > 50) { check(pid, left - 1, again) } else { again(b) }
+            });
+        }
+        check(pid, 60, again);
     }
     fn drop_engine(&mut self) {
         extensions::engine_gone(self);
@@ -395,8 +411,8 @@ impl Browser {
             i + 1 + self.tabs[i + 1..].iter().take_while(|t| t.opener == opener).count()
         });
         self.tabs.insert(at, Tab {
-            id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
-            pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
+            id, url: url.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
+            pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
             opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
@@ -410,7 +426,7 @@ impl Browser {
         let id = self.add_tab(saved["url"].as_str().unwrap_or(START), None);
         if let Some(tab) = self.tab_mut(id) {
             tab.title = saved["title"].as_str().unwrap_or_default().into();
-            tab.favicon = saved["favicon"].as_str().unwrap_or_default().into();
+            tab.favicon = icons::saved(saved);
             tab.pinned = saved["pinned"] == true;
             tab.group = group;
         }
@@ -634,10 +650,7 @@ impl Browser {
         unsafe {
             let s = web.Settings()?;
             s.SetIsStatusBarEnabled(false)?;
-            if let Ok(s) = s.cast::<ICoreWebView2Settings4>() {
-                s.SetIsPasswordAutosaveEnabled(true)?;
-                s.SetIsGeneralAutofillEnabled(true)?;
-            }
+            page::save_forms(web, self.settings["save_passwords"] != false);
             web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |web, args| {
                 let mut fresh = BOOL(1);
                 if let Some(a) = args { a.IsNewDocument(&mut fresh)? }
@@ -648,7 +661,7 @@ impl Browser {
                 Ok(())
             })), &mut token)?;
             web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0 }));
+                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.link_told = false }));
                 Ok(())
             })), &mut token)?;
             web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, args| {
@@ -690,15 +703,6 @@ impl Browser {
                 }
                 Ok(())
             })), &mut token)?;
-            if let Ok(web) = web.cast::<ICoreWebView2_15>() {
-                web.add_FaviconChanged(&FaviconChangedEventHandler::create(Box::new(move |web, _| {
-                    if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
-                        let icon = text(|p| web.FaviconUri(p));
-                        ui_thread::later(move |b| b.page_says(id, |t| t.favicon = icon));
-                    }
-                    Ok(())
-                })), &mut token)?;
-            }
             web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(move |web, _| {
                 let mut on = BOOL(0);
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
@@ -807,6 +811,7 @@ impl Browser {
     /// `fresh`: neues Dokument. Sonst hat die Seite nur ihre Adresse gewechselt, wie YouTube beim nächsten Video.
     fn navigated(&mut self, id: u32, url: String, fresh: bool) {
         let url = pdf::navigated(self, id, url);
+        if fresh { safety::arrived(self, id) }
         let page = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
         let Some(tab) = self.tab_mut(id) else { return };
         if page(&tab.url) != page(&url) {
@@ -825,7 +830,6 @@ impl Browser {
         self.page_says(id, |t| {
             // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
             if t.url.strip_prefix("view-source:") == Some(&url) { return }
-            t.secure = url.starts_with("https://");
             t.url = url;
         });
         mini::navigated(self, id);
@@ -1302,8 +1306,8 @@ mod tests {
     #[test]
     fn a_tab_that_loads_is_not_asleep() {
         let mut t = Tab {
-            id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
-            pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
+            id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
+            pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
             opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0,
         };
         // (lädt, schläft)

@@ -15,6 +15,7 @@ const paths = {
   up: '<path d="M5 12.2 10 7.4l5 4.8"/>',
   down: '<path d="m5 7.8 5 4.8 5-4.8"/>',
   lock: '<rect x="4.8" y="8.8" width="10.4" height="7.4" rx="2"/><path d="M7.2 8.8V6.9a2.8 2.8 0 0 1 5.6 0v1.9"/>',
+  lockoff: '<path d="M8.300 8.800h5.300a1.600 1.600 0 0 1 1.600 1.600v5M14.300 16.200H6.400a1.600 1.600 0 0 1-1.600-1.600v-4.200a1.600 1.600 0 0 1 1-1.500M7.200 6.700a2.800 2.800 0 0 1 5.600.2v1.900"/><path d="m3.500 3.500 13 13"/>',
   warn: '<path d="M8.7 4.2 3.2 13.9a1.5 1.5 0 0 0 1.3 2.3h11a1.5 1.5 0 0 0 1.3-2.3L11.3 4.2a1.5 1.5 0 0 0-2.6 0Z"/><path d="M10 8v3.2M10 13.6v.1"/>',
   file: '<path d="M11.4 3.2H6.6a1.6 1.6 0 0 0-1.6 1.6v10.4a1.6 1.6 0 0 0 1.6 1.6h6.8a1.6 1.6 0 0 0 1.6-1.6V6.8Z"/><path d="M11.4 3.2v3.6H15"/>',
   reader: '<path d="M10 5.500C8.500 4.400 6.200 4 3.500 4v11c2.700 0 5 .400 6.500 1.500 1.500-1.100 3.800-1.500 6.500-1.500V4c-2.700 0-5 .400-6.500 1.500Zm0 0v11"/>',
@@ -95,7 +96,8 @@ export function siteIcon(src, url) {
     s.textContent = [...hostOf(url)][0]?.toUpperCase() ?? '';
     return s.textContent ? s : icon('globe');
   };
-  if (!/^(https?|data):/.test(src)) return letter();
+  // Nur eigene Kopien. Von der Website selbst holt die Oberfläche nichts.
+  if (!/^(\/icon\/|data:)/.test(src)) return letter();
   const img = new Image(16, 16);
   img.alt = '';
   img.decoding = 'async';

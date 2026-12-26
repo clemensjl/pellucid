@@ -19,7 +19,7 @@ impl Chat {
     }
     pub fn compatible(base_url: &str, key: Option<Key>) -> Result<Self> {
         let base = normalize(base_url)?;
-        Ok(Self { server: Endpoint { name: "Dein Server", base, headers: Vec::new(), key }, openrouter: false })
+        Ok(Self { server: Endpoint { name: "err.server", base, headers: Vec::new(), key }, openrouter: false })
     }
 }
 
@@ -28,11 +28,11 @@ pub fn normalize(url: &str) -> Result<String> {
     let url = url.trim().trim_end_matches('/');
     let url = url.strip_suffix("/chat/completions").unwrap_or(url);
     if url.is_empty() {
-        return Err(error("other", "Trag in den Einstellungen die Adresse deines Servers ein, zum Beispiel http://localhost:8080/v1."));
+        return Err(error("other", "err.server_empty"));
     }
     let url = match url.split_once("://") {
         Some(("http" | "https", _)) => url.to_owned(),
-        Some(_) => return Err(error("other", "Die Adresse deines Servers muss mit http:// oder https:// beginnen.")),
+        Some(_) => return Err(error("other", "err.server_scheme")),
         None if is_local(url) => format!("http://{url}"),
         None => format!("https://{url}"),
     };
@@ -155,14 +155,14 @@ pub fn state_lmstudio(limit: Duration) -> (&'static str, String) {
     let installed = std::env::var_os("LOCALAPPDATA").is_some_and(|local| std::path::Path::new(&local).join("Programs/LM Studio/LM Studio.exe").exists())
         || std::env::home_dir().is_some_and(|home| home.join(".lmstudio").exists());
     if installed {
-        ("offline", "Öffne LM Studio und schalte unter „Developer“ den Server ein.".into())
+        ("offline", "err.lm_off".into())
     } else {
-        ("missing", "LM Studio ist nicht installiert. Du bekommst es auf lmstudio.ai.".into())
+        ("missing", "err.lm_missing".into())
     }
 }
 
 pub fn state_compatible(base_url: &str, key: Option<Key>, limit: Duration) -> (&'static str, String) {
-    if base_url.trim().is_empty() { return ("missing", "Trag die Adresse deines Servers ein.".into()); }
+    if base_url.trim().is_empty() { return ("missing", "err.server_enter".into()); }
     match Chat::compatible(base_url, key).and_then(|chat| chat.server.get("/models", limit)) {
         Ok(_) => ("ready", String::new()),
         Err(error) if error.kind == "auth" => ("no_key", error.message),

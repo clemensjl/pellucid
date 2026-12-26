@@ -41,7 +41,8 @@ export function render(root, ctx) {
       ['guard', [
         flip('shield', 'shield'),
         lists(),
-        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
+        flip('passwords', 'save_passwords', true, 'passwort kennwort password formular adresse autofill ausfüllen speichern save'),
+        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history passwort password berechtigungen kamera permissions löschen delete' }),
       ]],
       ['tabs', [
         flip('mini', 'mini_player'),
@@ -77,7 +78,7 @@ export function render(root, ctx) {
   }
 
   async function clear() {
-    const kinds = ['history', 'cookies', 'cache'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
+    const kinds = ['history', 'cookies', 'cache', 'passwords', 'permissions'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
     const ok = await ask({
       title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('set.clear_no'),
       body: h('div', {}, kinds.map((k, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${k}`)), h('small', {}, t(`set.clear_${k}_text`))))),

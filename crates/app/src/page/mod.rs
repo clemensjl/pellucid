@@ -3,6 +3,7 @@ pub mod default_app;
 mod downloads;
 mod menu;
 mod permissions;
+pub mod safety;
 mod sleep;
 
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, icons, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -158,6 +159,8 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = watch(b, tab, view) { eprintln!("Seite: {e}") }
     if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
+    if let Err(e) = icons::watch(tab, &view.web) { eprintln!("Symbol: {e}") }
+    if let Err(e) = safety::watch(tab, &view.web) { eprintln!("Verbindung: {e}") }
     if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
     if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
 }
@@ -295,7 +298,8 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                     engine_gone(b);
                     // Stürzt sie gleich wieder ab, hilft auch der nächste Versuch nicht.
                     if b.page.restarted.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-                        return b.fatal("Die WebView2-Laufzeit stürzt wiederholt ab.");
+                        return b.fatal(if b.german() { "WebView2 von Microsoft ist mehrmals hintereinander abgestürzt. Deine Tabs sind gespeichert. Starte Pellucid neu, und wenn das nicht hilft, den PC." }
+                            else { "Microsoft WebView2 crashed several times in a row. Your tabs are saved. Restart Pellucid, and if that does not help, your PC." });
                     }
                     b.restart_engine();
                 }),
@@ -336,6 +340,7 @@ pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 pub fn settings_changed(b: &Browser) {
     // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
     for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
+    for v in b.tabs.iter().filter_map(|t| t.view.as_ref()) { save_forms(&v.web, b.settings["save_passwords"] != false) }
 }
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
@@ -602,6 +607,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.distrust" => return safety::distrust(b, id, reply),
+        "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
@@ -646,7 +653,16 @@ pub fn view_source(b: &mut Browser, id: u32) {
     b.open(&format!("view-source:{url}"), Some(id), false);
 }
 
-/// Cookies und Cache im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
+/// Ob WebView2 Passwörter und Formulardaten speichert. Schon gespeicherte Passwörter füllt es auch ohne aus.
+pub fn save_forms(web: &ICoreWebView2, on: bool) {
+    unsafe {
+        let Ok(s) = web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()) else { return };
+        _ = s.SetIsPasswordAutosaveEnabled(on);
+        _ = s.SetIsGeneralAutofillEnabled(on);
+    }
+}
+
+/// Cookies, Cache, Passwörter, Formulardaten und Berechtigungen im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
 pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
     let mut kinds = 0;
     for w in what {
@@ -654,17 +670,31 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
             "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
             "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
             "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
+            "passwords" => COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0,
             _ => 0,
         };
     }
     if what.contains(&"history") {
         pdf::forget_places(b);
         b.page.downloads.forget();
+        icons::sweep(b, Duration::ZERO);
         save(b);
     }
-    if kinds == 0 { return done(Ok(())) }
-    web(b, move |_, web| unsafe {
-        let profile = web.and_then(|w| w.cast::<ICoreWebView2_13>()).and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
+    let asked = what.contains(&"permissions");
+    if kinds == 0 && !asked { return done(Ok(())) }
+    web(b, move |_, web| {
+        let web = match web { Ok(w) => w, Err(e) => return done(Err(e.to_string())) };
+        if !asked { return clear_profile(&web, kinds, done) }
+        let again = web.clone();
+        permissions::forget_all(&web, move |result| match result {
+            Ok(()) if kinds != 0 => clear_profile(&again, kinds, done),
+            result => done(result),
+        });
+    });
+}
+fn clear_profile(web: &ICoreWebView2, kinds: i32, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    unsafe {
+        let profile = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
         let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
         // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
         let done = Rc::new(Cell::new(Some(done)));
@@ -676,7 +706,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
             done(Err(e.to_string()));
         }
-    });
+    }
 }
 
 #[cfg(test)]

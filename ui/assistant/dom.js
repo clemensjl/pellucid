@@ -45,7 +45,7 @@ export function stopIcon() {
 
 /** Symbol der Website, sonst ein leeres Blatt. */
 export function favicon(tab) {
-  if (!/^(https:|data:image\/)/.test(tab?.favicon ?? '')) return icon('page');
+  if (!/^(\/icon\/|data:image\/)/.test(tab?.favicon ?? '')) return icon('page');
   const img = el('img', { class: 'as-fav', src: tab.favicon, alt: '', width: 14, height: 14 });
   img.addEventListener('error', () => img.replaceWith(icon('page')), { once: true });
   return img;

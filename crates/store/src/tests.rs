@@ -153,6 +153,9 @@ fn settings_session_and_counter_survive() {
     assert!(store.set("shield", json!("true")).is_err());
     let extras = store.settings();
     assert_eq!((&extras["preload"], &extras["turbo"], &extras["reader"]), (&json!(true), &json!(false), &json!(false)));
+    // Wer nie etwas umgestellt hat, behält gespeicherte Passwörter.
+    assert_eq!(extras["save_passwords"], true);
+    assert_eq!(store.set("save_passwords", json!(false)).unwrap()["save_passwords"], false);
     assert!(store.set("reader_look", json!({"size": 20, "theme": "sepia", "rate": 1.2})).is_ok());
     assert!(store.set("reader_look", json!({"size": 200})).is_err());
     assert!(store.set("reader_look", json!({"css": "x"})).is_err());
@@ -261,6 +264,26 @@ fn broken_files_are_set_aside() {
         })
         .count();
     assert!(aside >= 2);
+}
+
+/// Ohne Speicherort gibt es einen Fehler, keinen Start mit Vorgaben, die niemand speichert.
+#[test]
+fn unwritable_places_are_an_error() {
+    let dir = Dir::new("gesperrt");
+    drop(open(&dir));
+    let file = dir.0.join("state.db");
+    let lock = |on: bool| {
+        let mut rights = std::fs::metadata(&file).unwrap().permissions();
+        rights.set_readonly(on);
+        std::fs::set_permissions(&file, rights).unwrap();
+    };
+    lock(true);
+    let read_only = Store::open(&dir.0).is_err();
+    lock(false);
+    assert!(read_only);
+    assert_eq!(Store::open(&dir.0).err(), None);
+    // Statt des Ordners liegt dort eine Datei.
+    assert!(Store::open(&file).is_err());
 }
 
 /// `cargo test -p pellucid-store --release -- --ignored --nocapture`

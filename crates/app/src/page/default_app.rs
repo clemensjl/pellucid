@@ -115,7 +115,7 @@ fn register(root: &str, exe: &str) -> Result<(), String> {
         let result = unsafe {
             RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), REG_SZ.0, Some(data.as_ptr() as _), data.len() as u32 * 2)
         };
-        if result != ERROR_SUCCESS { return Err(format!("Windows hat die Anmeldung abgelehnt ({})", result.0)) }
+        if result != ERROR_SUCCESS { return Err(format!("err.default\n{}", result.0)) }
     }
     Ok(())
 }
@@ -138,6 +138,12 @@ mod tests {
     #[test]
     fn registers_below_test_key() {
         const ROOT: &str = "Software\\PellucidTest";
+        // Räumt auch auf, wenn der Test scheitert.
+        struct Clean;
+        impl Drop for Clean {
+            fn drop(&mut self) { let root = wide(ROOT); unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())) }; }
+        }
+        let _clean = Clean;
         register(ROOT, "C:\\Ordner mit Leerzeichen\\pellucid.exe").unwrap();
         let abilities = read(&format!("{ROOT}\\RegisteredApplications"), "Pellucid").replace("Software", ROOT);
         for (group, name) in [("URLAssociations", "http"), ("URLAssociations", "https"), ("FileAssociations", ".html")] {
@@ -157,8 +163,6 @@ mod tests {
             unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), RRF_RT_REG_SZ, None, None, None) != ERROR_SUCCESS }
         };
         assert!(gone("Classes\\PellucidHTML", "") && gone("Clients\\StartMenuInternet\\Pellucid", "") && gone("RegisteredApplications", "Pellucid") && gone("Classes\\.html\\OpenWithProgids", "PellucidHTML"));
-        let root = wide(ROOT);
-        unsafe { assert_eq!(RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())), ERROR_SUCCESS) };
         _ = is_default();
     }
 }
