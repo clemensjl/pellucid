@@ -5,7 +5,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
-        UI::{Shell::{Common::ITEMIDLIST, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
+        UI::{Shell::{Common::ITEMIDLIST, FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
     },
     core::{BOOL, IUnknown, Interface, PCWSTR, Result, w},
 };
@@ -329,6 +329,8 @@ fn review(b: &mut Browser) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
+    // Ohne Nummer: der Ordner, in dem Downloads landen.
+    if cmd == "download.folder" && args["id"].is_null() { return background(move || reply.send(open_folder().map(|_| Value::Null))) }
     let id = args["id"].as_u64().unwrap_or(0);
     if cmd == "download.restore" {
         let d = &mut b.page.downloads;
@@ -401,6 +403,16 @@ fn open(path: &Path) -> std::result::Result<(), String> {
         }
         _ => Err("Windows konnte die Datei nicht öffnen".into()),
     }
+}
+
+fn open_folder() -> std::result::Result<(), String> {
+    let done = with_com(|| unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let result = ShellExecuteW(None, w!("open"), PCWSTR(path.0), None, None, SW_SHOWNORMAL).0 as isize;
+        CoTaskMemFree(Some(path.0 as _));
+        (result > 32).then_some(())
+    });
+    done.ok_or("Der Ordner ist nicht mehr da".into())
 }
 
 fn reveal(path: &Path) -> std::result::Result<(), String> {

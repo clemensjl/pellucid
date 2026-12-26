@@ -139,16 +139,20 @@ function menu(focusFirst) {
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
     new: () => call('tab.new'), reopen: () => call('tab.reopen'),
+    // Erst muss das Menü ganz zu sein.
+    group: () => setTimeout(() => groups.create([state.active]), 30), split: () => setTimeout(split.shortcut, 30),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
-    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
+    at: $('menu'), align: 'end', w: 332, h: 640, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      { id: 'group', label: t('menu.group'), icon: 'group', off: activeTab()?.pinned },
+      { id: 'split', label: t('menu.split'), icon: 'split', hint: `${ctrl}+${t('key.shift')}+D` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },

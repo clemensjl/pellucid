@@ -47,7 +47,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umb
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
-| `palette.query` | `nr, seq, text` | Antwort über das Ereignis `palette.rows` |
+| `palette.tabs` | | öffnet die Schnellsuche als Liste aller offenen Tabs (`only: "tabs"` in den Daten), in der Reihenfolge der Leiste |
+| `palette.query` | `nr, seq, text, only?` | Antwort über das Ereignis `palette.rows` |
 | `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse (ging er mit seiner Gruppe zu, kommt sie ganz zurück), `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |
 | `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
 | `pdf.do` | `what`: save, highlight, note, draw, sign, side | drückt den Knopf der PDF-Anzeige im vorderen Tab |
@@ -71,7 +72,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es hier ergänzt, nichts wird umb
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den Ordner, in dem Downloads landen. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `ext.list` | | `{list, news}`. Eintrag: `{id, name, description, version, source: "chrome"/"edge"/"folder", origin, on, pinned, action, options, icon, rights, waiting}`. `action`: hat einen Knopf. `rights`: `{all, sites, files, can, technical}` (`sites` mit `*.` davor meint auch Unterdomains, `files` Dateien auf dem PC), den Text dazu macht `ui/extensions-words.js`. `waiting`: neue Fassung, die mehr dürfen will: `{version, more}` oder `null`. `news`: `{kind: "added"/"updated"/"failed", id, name}` oder `null` |

@@ -1,6 +1,6 @@
 // Tab-Leiste. Breite steht im Layout, jede Bewegung läuft nur über transform.
 // Ihr Bauplan ist eine Liste von Stücken: Tab, Schild einer Gruppe, Ende einer Gruppe. Beim Ziehen (`drag.js`) ändert sich nur diese Liste.
-import { call } from '../ipc.js';
+import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
 import { state } from './state.js';
 import { icon, siteIcon, hostOf } from './icons.js';
@@ -12,11 +12,17 @@ import * as drag from './drag.js';
 
 const PIN = 40;
 const MAX = 224, MIN = 40, NEW = 36, FREE = 44, LEFT = 6, CAPS = 132, END = 6;
-const add = document.getElementById('new');
+const READ = 160;      // So breit bleibt der aktive Tab mindestens: Titel und Schließen-Knopf
+const LIST = 34;       // Knopf für die Liste aller Tabs, sobald die Titel der anderen kaum noch lesbar sind
+const CROWDED = 96;
+const EDGE = 26;       // Knopf an jedem Ende einer vollen Leiste
+const add = document.getElementById('new'), all = document.getElementById('all'), ends = { l: document.getElementById('prev'), r: document.getElementById('later') };
 let width = MAX;       // Breite eines normalen Tabs
+let full = false;      // Es passen nicht alle Tabs hinein
+let crowded = false;
 let total = 0;
 let limit = 0;         // nach dem Schließen gemerkte Breite, bis die Maus weggeht
-let seen = 0;          // aktiver Tab, der zuletzt ins Bild geholt wurde
+let seen = '';         // aktiver Tab, wie er zuletzt ins Bild geholt wurde
 let shownX = NaN;
 let count = 0;
 
@@ -68,10 +74,12 @@ function paint(el, tab) {
     if (noisy) sound.replaceChildren(icon(noisy));
     sound.setAttribute('aria-label', t(tab.muted ? 'tab.unmute' : 'tab.mute'));
   });
-  for (const key of ['loading', 'pinned', 'asleep']) set(el, key, tab[key], (v) => el.classList.toggle(key, v));
+  // Beim Auswählen wacht er auf, noch bevor die App das meldet.
+  const asleep = tab.asleep && !on && !tab.loading;
+  for (const [key, is] of Object.entries({ loading: tab.loading, pinned: tab.pinned, asleep })) set(el, key, is, (v) => el.classList.toggle(key, v));
   const group = groups.of(tab), pair = split.pairOf(tab.id);
   set(el, 'beside', !!pair, (v) => el.classList.toggle('beside', v));
-  set(el, 'label', [text, pair && t('split.label'), group && groups.nameOf(group), tab.asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
+  set(el, 'label', [text, pair && t('split.label'), group && groups.nameOf(group), asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
 }
 
 // ---- Bauplan und Lage
@@ -101,32 +109,48 @@ export function pieces() {
 }
 
 /** Wie viel Platz es höchstens gibt. Rechts bleibt immer eine Fläche zum Ziehen des Fensters frei. */
-const room = () => Math.max(120, innerWidth - LEFT - NEW - groups.shelf() - FREE - CAPS);
+const space = () => Math.max(120, innerWidth - LEFT - NEW - groups.shelf() - (crowded ? LIST : 0) - FREE - CAPS);
+/** Davon sieht man so viel. Ist die Leiste voll, brauchen die Knöpfe an den Enden auch Platz. */
+const room = () => space() - (full ? 2 * EDGE : 0);
 
 /** Gibt jedem Stück seine Lage. */
 export function measure(list) {
   let fixed = 0, tabs = 0;
+  const wide = list.filter((p) => p.tab && !p.pinned && p.tab === (drag.carries() || state.active));
+  // Zwei Seiten nebeneinander teilen sich eine Scheibe, dort bleiben beide lesbar, solange das Fenster dafür reicht.
+  for (const p of space() < 400 ? [] : [...wide]) if (p.join) wide.push(list[list.indexOf(p) + (p.join === 'l' ? 1 : -1)]);
   for (const p of list) {
     if (p.chip) fixed += p.w = groups.width(p.chip);
     else if (p.end) fixed += p.w = END;
     else if (p.pinned) fixed += p.w = PIN;
     else tabs++;
   }
-  const space = Math.min(room(), limit || Infinity);
-  let one = tabs ? Math.floor((space - fixed) / tabs) : MAX;
+  let read, one;
+  const share = () => {
+    const free = Math.min(space(), limit || Infinity) - fixed;
+    one = tabs ? Math.floor(free / tabs) : MAX;
+    // In einem sehr schmalen Fenster behalten auch die anderen noch Platz.
+    read = Math.min(READ, Math.max(72, Math.floor(space() * .6 / (wide.length || 1))));
+    if (one >= read || !wide.length) read = one;
+    else if (tabs > wide.length) one = Math.floor((free - wide.length * read) / (tabs - wide.length));
+  };
+  crowded = false;
+  share();
+  if (tabs > 1 && one < CROWDED) { crowded = true; share(); }
   if (one < 72) {
     // Eng: Auch lange Namen von Gruppen treten zurück.
     for (const p of list) if (p.chip) { const w = groups.width(p.chip, true); fixed += w - p.w; p.w = w; }
-    if (tabs) one = Math.floor((space - fixed) / tabs);
+    share();
   }
   width = Math.max(MIN, Math.min(MAX, one));
   let x = 0;
   for (const p of list) {
-    if (p.tab && !p.pinned) p.w = width;
+    if (p.tab && !p.pinned) p.w = wide.includes(p) ? Math.max(MIN, Math.min(MAX, read)) : width;
     p.x = x;
     x += p.w;
   }
   total = x;
+  full = total > space();
 }
 let scrolled = 0; // Stand der Leiste. Ihn hier abzufragen hieße, sie mitten in der Änderung neu berechnen zu lassen.
 const move = (el, x) => {
@@ -143,7 +167,9 @@ export function layout(list = drag.pieces() ?? pieces()) {
   const shown = Math.min(total, room());
   bar.classList.toggle('tight', width < 72);
   bar.classList.toggle('small', width < 140);
-  strip.classList.toggle('over', total > shown);
+  strip.classList.toggle('over', full);
+  bar.classList.toggle('full-row', full);
+  set(all, 'on', crowded, (v) => { all.hidden = !v; });
   strip.style.width = `${shown}px`;
   run.style.width = `${total}px`;
   const chips = new Map();
@@ -170,6 +196,7 @@ export function layout(list = drag.pieces() ?? pieces()) {
     if (!el) return;
     set(el, 'packed', false, () => el.classList.remove('packed'));
     widen(el, p.w);
+    set(el, 'wide', !p.pinned && p.w >= 72, (v) => el.classList.toggle('wide', v));
     const next = list[i + 1];
     set(el, 'last', !next || !next.tab, (v) => el.classList.toggle('last', v));
     set(el, 'join', p.join, (v) => { el.classList.toggle('pair-l', v === 'l'); el.classList.toggle('pair-r', v === 'r'); });
@@ -183,11 +210,13 @@ export function layout(list = drag.pieces() ?? pieces()) {
   if (shownX !== shown) {
     if (!Number.isNaN(shownX) && !document.body.classList.contains('still')) {
       const slide = [[{ transform: `translateX(${shownX - shown}px)` }, { transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200, easing: 'cubic-bezier(.2, .8, .2, 1)' }];
-      for (const b of add.parentElement.children) b.animate(...slide);
+      for (const b of [ends.r, ...add.parentElement.children]) b.animate(...slide);
     }
     shownX = shown;
   }
-  if (seen !== state.active) { seen = state.active; reveal(list); }
+  // Auch wenn das Fenster schmaler wird. Wer selbst weitergescrollt hat, bleibt sonst, wo er ist.
+  const now = `${state.active}|${list.find((p) => p.tab === state.active)?.w}|${shown}`;
+  if (seen !== now && !drag.carries()) { seen = now; reveal(list, shown); }
   fades();
 }
 
@@ -226,30 +255,33 @@ export function drawOne(tab) {
   if (el) paint(el, tab);
 }
 
-function reveal(list) {
-  if (!strip.classList.contains('over')) return;
+function reveal(list, view) {
+  if (!full) return;
   const p = list.find((x) => x.tab === state.active);
   if (!p) return;
-  const view = strip.clientWidth;
-  const to = Math.max(p.x + p.w + MIN - view, Math.min(p.x - MIN, strip.scrollLeft));
-  if (to !== strip.scrollLeft) strip.scrollTo({ left: to, behavior: document.body.classList.contains('still') ? 'instant' : 'smooth' });
+  // Daneben schaut noch ein Nachbar hervor, wenn dafür Platz ist.
+  const beside = Math.max(0, Math.min(MIN, (view - p.w) / 2));
+  const to = Math.max(0, Math.min(total - view, Math.max(p.x + p.w + beside - view, Math.min(p.x - beside, scrolled))));
+  if (to !== scrolled) glide(to);
 }
+const glide = (left) => strip.scrollTo({ left, behavior: document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 function fades() {
-  if (!strip.classList.contains('over')) return;
-  const left = scrolled, right = total - room() - left;
-  set(strip, 'l', left > 1 ? '20px' : '0px', (v) => strip.style.setProperty('--fade-l', v));
-  set(strip, 'r', right > 1 ? '20px' : '0px', (v) => strip.style.setProperty('--fade-r', v));
+  if (!full) return;
+  const more = { l: scrolled > 1, r: total - room() - scrolled > 1 };
+  for (const side of ['l', 'r']) set(strip, side, more[side], (v) => { strip.style.setProperty(`--fade-${side}`, v ? '28px' : '0px'); ends[side].ariaDisabled = !v; });
 }
 strip.addEventListener('scroll', () => { scrolled = strip.scrollLeft; fades(); }, { passive: true });
-strip.addEventListener('wheel', (e) => { if (strip.classList.contains('over')) strip.scrollLeft += e.deltaY || e.deltaX; }, { passive: true });
+for (const el of [strip, ends.l, ends.r]) el.addEventListener('wheel', (e) => { if (full) strip.scrollLeft += e.deltaY || e.deltaX; }, { passive: true });
 
 // ---- Auswählen und Schließen
 
+let picked = 0;
 /** Sofort zeigen, dann erst fragen. */
 export function select(id) {
   if (state.active === id) return;
   call('tab.select', { id });
   state.active = id;
+  picked = performance.now();
   dispatchEvent(new Event('tab-change'));
 }
 export function closeTab(id, byMouse = false) {
@@ -257,7 +289,8 @@ export function closeTab(id, byMouse = false) {
   if (byMouse && i >= 0 && state.tabs.length > 1) {
     // Wie in Chrome: Die Knöpfe bleiben unter der Maus stehen, bis sie die Leiste verlässt.
     measure(list);
-    limit = i === list.length - 1 ? total : total - list[i].w;
+    // Schließt der aktive, wird ein anderer an seiner Stelle breit: Es fehlt nur ein gewöhnlicher Tab.
+    limit = i === list.length - 1 ? total : total - (list[i].pinned ? PIN : width);
   }
   call('tab.close', { id });
   if (state.tabs.length < 2) return;
@@ -274,7 +307,8 @@ export const tabAt = (e) => {
 run.addEventListener('click', (e) => {
   const tab = tabAt(e);
   if (!tab) return;
-  if (e.target.closest('.tab-close')) closeTab(tab.id, true);
+  // Beim Auswählen wächst der Tab und sein Schließen-Knopf kann unter die Maus rücken. Ein Doppelklick schließt ihn nicht.
+  if (e.target.closest('.tab-close')) { if (performance.now() - picked > 400) closeTab(tab.id, true); }
   else if (e.target.closest('.tab-sound')) call('tab.mute', { id: tab.id, on: !tab.muted });
 });
 run.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
@@ -288,7 +322,7 @@ function menuFor(tab, at, focusFirst) {
   const right = state.tabs.slice(i + 1).filter((x) => !x.pinned);
   const inner = tab.url.startsWith('pellucid:');
   open('menu', {
-    at, w: 284, h: 520, onPick: ({ id }) => ({
+    at, w: 304, h: 520, onPick: ({ id }) => ({
       reload: () => call('nav.reload', { id: tab.id }),
       copy: () => call('tab.duplicate', { id: tab.id }),
       pin: () => call('tab.pin', { id: tab.id, on: !tab.pinned }),
@@ -358,5 +392,17 @@ export function start() {
   add.ariaLabel = t('tab.new');
   run.ariaLabel = t('tab.list');
   add.onclick = () => call('tab.new');
+  all.append(icon('down'));
+  all.title = all.ariaLabel = t('tab.all');
+  // Der Druck auf den Knopf schließt die offene Liste schon, der Klick danach öffnet sie nicht wieder.
+  let listing = false, closed = -Infinity;
+  on('overlay.closed', () => { if (listing) { listing = false; closed = performance.now(); all.ariaExpanded = false; } });
+  all.ariaExpanded = false;
+  all.onclick = () => { if (performance.now() - closed < 250) return; listing = true; all.ariaExpanded = true; call('palette.tabs'); };
+  for (const [side, pic, by] of [['l', 'back', -1], ['r', 'forward', 1]]) {
+    ends[side].append(icon(pic));
+    ends[side].title = ends[side].ariaLabel = t(by < 0 ? 'tab.prev' : 'tab.later');
+    ends[side].onclick = () => glide(Math.max(0, Math.min(total - room(), scrolled + by * room() * .75)));
+  }
   document.getElementById('grip').addEventListener('pointerdown', (e) => { if (e.button === 0) call('win.resize_top'); });
 }

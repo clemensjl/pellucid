@@ -1,5 +1,6 @@
 //! Als Standardbrowser anmelden. Schreibt nur unter HKCU und nur auf den ausdrücklichen Befehl hin.
 //! Auswählen muss ihn der Mensch danach selbst, das verlangt Windows.
+use std::path::PathBuf;
 use windows::{
     Win32::{
         Foundation::ERROR_SUCCESS,
@@ -15,7 +16,20 @@ const FILES: [&str; 5] = [".htm", ".html", ".xhtml", ".shtml", ".svg"];
 
 fn prog_id() -> String { format!("{}HTML", brand::ID) }
 
-pub fn is_default() -> bool { current().is_some_and(|id| id.eq_ignore_ascii_case(&prog_id())) }
+/// Die Kennung teilen sich alle Kopien von Pellucid. Erst der Pfad dahinter sagt, ob es diese hier ist.
+pub fn is_default() -> bool {
+    current().is_some_and(|id| id.eq_ignore_ascii_case(&prog_id()))
+        && opens(HKEY_CLASSES_ROOT, &prog_id()).zip(std::env::current_exe().ok()).is_some_and(|(there, here)| crate::update::same(&there, &here))
+}
+
+/// Programm, das Windows für diese Kennung startet.
+fn opens(root: HKEY, class: &str) -> Option<PathBuf> {
+    let key = wide(&format!("{class}\\shell\\open\\command"));
+    let (mut buffer, mut size) = ([0u16; 1024], 2048);
+    let found = unsafe { RegGetValueW(root, PCWSTR(key.as_ptr()), PCWSTR::null(), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr() as _), Some(&mut size)) };
+    if found != ERROR_SUCCESS { return None }
+    crate::browsers::exe_of(&String::from_utf16_lossy(buffer.split(|c| *c == 0).next()?))
+}
 
 /// Kennung des Programms, das Windows für https-Adressen nimmt.
 pub fn current() -> Option<String> {
@@ -131,6 +145,12 @@ mod tests {
             let command = read(&format!("{ROOT}\\Classes\\{id}\\shell\\open\\command"), "");
             assert_eq!(command, "\"C:\\Ordner mit Leerzeichen\\pellucid.exe\" \"%1\"");
         }
+        // Eine andere Kopie mit derselben Kennung ist nicht dieses Programm.
+        let class = format!("{ROOT}\\Classes\\{}", prog_id());
+        let there = opens(HKEY_CURRENT_USER, &class).unwrap();
+        let same = |b: &str| crate::update::same(&there, std::path::Path::new(b));
+        assert!(same("c:\\ordner mit leerzeichen\\Pellucid.exe") && !same("C:\\Woanders\\pellucid.exe"));
+        assert_eq!(opens(HKEY_CURRENT_USER, "Software\\PellucidTest\\Classes\\Fehlt"), None);
         forget(ROOT);
         let gone = |key: &str, value: &str| {
             let (key, value) = (wide(&format!("{ROOT}\\{key}")), wide(value));

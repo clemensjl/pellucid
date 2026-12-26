@@ -1,7 +1,7 @@
 import { add } from '../i18n.js';
 add({
   'tab.new': 'Neuer Tab', 'tab.close': 'Tab schließen', 'tab.mute': 'Ton aus', 'tab.unmute': 'Ton an', 'tab.start': 'Startseite', 'tab.settings': 'Einstellungen',
-  'tab.history': 'Verlauf', 'tab.bookmarks': 'Lesezeichen', 'tab.downloads': 'Downloads', 'tab.licenses': 'Lizenzen', 'tab.list': 'Offene Tabs', 'tab.asleep': 'schläft',
+  'tab.history': 'Verlauf', 'tab.bookmarks': 'Lesezeichen', 'tab.downloads': 'Downloads', 'tab.licenses': 'Lizenzen', 'tab.list': 'Offene Tabs', 'tab.all': 'Alle Tabs durchsuchen', 'tab.prev': 'Frühere Tabs zeigen', 'tab.later': 'Weitere Tabs zeigen', 'tab.asleep': 'schläft',
   'tab.reload': 'Neu laden', 'tab.mini': 'Video im Mini-Player', 'mini.none': 'Kein Video auf dieser Seite', 'mini.here': 'Das Video läuft im Mini-Player.', 'mini.back': 'Hier weiterschauen', 'tab.duplicate': 'Duplizieren', 'tab.pin': 'Anheften', 'tab.unpin': 'Nicht mehr anheften', 'tab.others': 'Andere Tabs schließen',
   'tab.right': 'Tabs rechts davon schließen', 'tab.reopen': 'Tab wieder öffnen',
   'nav.back': 'Zurück', 'nav.forward': 'Vor', 'nav.reload': 'Neu laden', 'nav.stop': 'Laden abbrechen',
@@ -26,12 +26,12 @@ add({
   'ask.title': '{host} möchte {what}', 'ask.allow': 'Erlauben', 'ask.deny': 'Nicht erlauben', 'ask.remember': 'Für diese Website merken',
   'ask.camera': 'deine Kamera verwenden', 'ask.microphone': 'dein Mikrofon verwenden', 'ask.location': 'deinen Standort wissen', 'ask.downloads': 'mehrere Dateien herunterladen', 'ask.files': 'Dateien auf deinem PC bearbeiten', 'ask.fonts': 'deine installierten Schriften sehen', 'ask.windows': 'Fenster auf deinen Bildschirmen anordnen', 'ask.midi': 'deine MIDI-Geräte steuern', 'ask.sensors': 'Bewegungssensoren lesen', 'ask.notifications': 'dir Mitteilungen zeigen',
   'ask.clipboard': 'deine Zwischenablage lesen', 'ask.other': 'eine Berechtigung ({what})',
-  'bm.saved': 'Lesezeichen gespeichert', 'bm.name': 'Name', 'bm.folder': 'Ordner', 'bm.folder_none': 'Kein Ordner', 'bm.remove': 'Entfernen', 'bm.done': 'Fertig',
+  'bm.saved': 'Lesezeichen gespeichert', 'bm.name': 'Name', 'bm.folder': 'Ordner', 'bm.folder_none': 'Kein Ordner', 'bm.folder_new': 'Neuer Ordner …', 'bm.folder_name': 'Name des neuen Ordners', 'bm.where': 'Du findest es im Menü unter „Lesezeichen“.', 'bm.where_in': 'Du findest es im Menü unter „Lesezeichen“, Ordner „{folder}“.', 'bm.remove': 'Entfernen', 'bm.done': 'Fertig',
   'pop.title': '{host} wollte ein Fenster öffnen', 'pop.note': 'Es wurde blockiert, weil du nichts angeklickt hast.', 'pop.open': 'Öffnen',
   'full.f11': 'F11 beendet das Vollbild', 'full.esc': 'Esc beendet das Vollbild',
 }, {
   'tab.new': 'New tab', 'tab.close': 'Close tab', 'tab.mute': 'Mute tab', 'tab.unmute': 'Unmute tab', 'tab.start': 'Start page', 'tab.settings': 'Settings',
-  'tab.history': 'History', 'tab.bookmarks': 'Bookmarks', 'tab.downloads': 'Downloads', 'tab.licenses': 'Licenses', 'tab.list': 'Open tabs', 'tab.asleep': 'asleep',
+  'tab.history': 'History', 'tab.bookmarks': 'Bookmarks', 'tab.downloads': 'Downloads', 'tab.licenses': 'Licenses', 'tab.list': 'Open tabs', 'tab.all': 'Search all tabs', 'tab.prev': 'Show earlier tabs', 'tab.later': 'Show more tabs', 'tab.asleep': 'asleep',
   'tab.reload': 'Reload', 'tab.mini': 'Video in mini player', 'mini.none': 'No video on this page', 'mini.here': 'The video is playing in the mini player.', 'mini.back': 'Watch here', 'tab.duplicate': 'Duplicate', 'tab.pin': 'Pin', 'tab.unpin': 'Unpin', 'tab.others': 'Close other tabs',
   'tab.right': 'Close tabs to the right', 'tab.reopen': 'Reopen closed tab',
   'nav.back': 'Back', 'nav.forward': 'Forward', 'nav.reload': 'Reload', 'nav.stop': 'Stop loading',
@@ -56,7 +56,7 @@ add({
   'ask.title': '{host} wants to {what}', 'ask.allow': 'Allow', 'ask.deny': 'Don’t allow', 'ask.remember': 'Remember for this website',
   'ask.camera': 'use your camera', 'ask.microphone': 'use your microphone', 'ask.location': 'know your location', 'ask.downloads': 'download several files', 'ask.files': 'edit files on your PC', 'ask.fonts': 'see your installed fonts', 'ask.windows': 'arrange windows on your screens', 'ask.midi': 'control your MIDI devices', 'ask.sensors': 'read motion sensors', 'ask.notifications': 'show you notifications',
   'ask.clipboard': 'read your clipboard', 'ask.other': 'get a permission ({what})',
-  'bm.saved': 'Bookmark saved', 'bm.name': 'Name', 'bm.folder': 'Folder', 'bm.folder_none': 'No folder', 'bm.remove': 'Remove', 'bm.done': 'Done',
+  'bm.saved': 'Bookmark saved', 'bm.name': 'Name', 'bm.folder': 'Folder', 'bm.folder_none': 'No folder', 'bm.folder_new': 'New folder …', 'bm.folder_name': 'Name of the new folder', 'bm.where': 'You can find it in the menu under “Bookmarks”.', 'bm.where_in': 'You can find it in the menu under “Bookmarks”, folder “{folder}”.', 'bm.remove': 'Remove', 'bm.done': 'Done',
   'pop.title': '{host} tried to open a window', 'pop.note': 'It was blocked because you did not click anything.', 'pop.open': 'Open',
   'full.f11': 'F11 exits full screen', 'full.esc': 'Esc exits full screen',
 });
