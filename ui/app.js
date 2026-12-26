@@ -364,7 +364,10 @@ function draw() {
   drawPage();
 }
 const byId = (id) => state.tabs.find((x) => x.id === id);
+/** Wo keine Website ist, gibt es auch keine sichere Verbindung zu ihr. */
+const honest = (tab) => { if (tab.error) { tab.secure = false; tab.safety = ''; } return tab; };
 on('tabs', (d) => {
+  d.tabs.forEach(honest);
   const old = new Map(state.tabs.map((x) => [x.id, x]));
   state.tabs = d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x));
   Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split });
@@ -381,6 +384,7 @@ on('tab', (d) => {
     for (let n = asks.length; n--;) if (asks[n].tab === d.id) asks.splice(n, 1);
   }
   if (old.failed && !d.loading) d.failed = true;
+  honest(d);
   state.tabs[i] = d;
   tabs.drawOne(d);
   if (d.id === state.active) { address.draw(); nav(); tint(); notices(); }

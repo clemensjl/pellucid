@@ -106,7 +106,8 @@ fn tell(b: &Browser, tab: u32) {
 pub fn show(b: &mut Browser, tab: u32) {
     let Some(a) = b.page.dialogs.open.iter().find(|a| a.tab == tab) else { return };
     let nr = format!("dialog-{}", a.id);
-    if b.active != tab || b.overlay.showing(&nr) || b.minimized() { return }
+    // Liegt gerade ein Menü oder ein anderes Programm vorn, kommt sie, sobald das Fenster wieder dran ist.
+    if b.active != tab || b.overlay.is_nr(&json!(nr)) || !window::is_active(b.hwnd) { return }
     let (s, r) = (window::scale(b.hwnd), b.area_of(tab));
     let width = WIDTH.min(f64::from(r.right - r.left) / s - 16.0).max(280.0);
     let args = json!({
@@ -177,7 +178,7 @@ pub fn left(b: &mut Browser, tab: u32) {
     let (gone, stay): (Vec<_>, _) = std::mem::take(&mut b.page.dialogs.open).into_iter().partition(|a| a.tab == tab);
     b.page.dialogs.open = stay;
     if gone.is_empty() { return }
-    if gone.iter().any(|a| b.overlay.showing(&format!("dialog-{}", a.id))) { b.overlay.hide() }
+    if gone.iter().any(|a| b.overlay.is_nr(&json!(format!("dialog-{}", a.id)))) { b.overlay.hide() }
     for a in gone { finish(a, None) }
     tell(b, tab);
 }

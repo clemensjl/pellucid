@@ -876,7 +876,6 @@ impl Browser {
     pub fn window_active(&mut self, active: bool) {
         if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); full::settle(self); mini::main_left(self) }
         self.emit("focus", json!(active));
-        if active { ui_thread::later(|b| page::dialogs::show(b, b.active)) }
     }
     pub fn theme_changed(&mut self) {
         let dark = self.dark();

@@ -276,6 +276,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 // Auch ein Klick in die Vorschläge macht das Popup kurz aktiv; das Programm ist dann weiter im Vordergrund.
                 let own = GetWindow(HWND(lp.0 as _), GW_OWNER).is_ok_and(|o| o == hwnd);
                 if active || !own { ui_thread::later(move |b| b.window_active(active)) }
+                // Nur aus einem anderen Programm zurück: Wer die Frage mit einem Klick in die Leiste weglegt, bekäme sie sonst gleich wieder.
+                if active && !own { ui_thread::later(|b| crate::page::dialogs::show(b, b.active)) }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
