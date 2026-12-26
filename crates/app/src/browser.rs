@@ -47,13 +47,21 @@ pub struct Tab {
 
 impl Tab {
     pub fn internal(&self) -> bool { self.url.starts_with("pellucid:") }
-    pub fn json(&self) -> Value {
+    /// `shown`: Man sieht ihn gerade. `starting`: Die Laufzeit kommt erst noch, danach lädt er.
+    pub fn json(&self, shown: bool, starting: bool) -> Value {
+        let (loading, asleep) = self.rest(shown, starting);
         json!({
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
-            "asleep": (self.view.is_none() || self.napping) && !self.internal(), "group": self.group,
+            "asleep": asleep, "group": self.group,
         })
+    }
+    /// Lädt er, schläft er? Beides zugleich gibt es nicht: Wer noch keine Seite hat, aber gerade eine bekommt, lädt.
+    fn rest(&self, shown: bool, starting: bool) -> (bool, bool) {
+        if self.internal() { return (self.loading, false) }
+        let loading = self.loading || shown && starting && self.view.is_none();
+        (loading, !loading && !shown && (self.view.is_none() || self.napping))
     }
 }
 
@@ -321,8 +329,9 @@ impl Browser {
         self.send_ui(&json!({"event": event, "data": data}).to_string());
     }
     /// Alles, was die Tab-Leiste zeigt.
+    fn tab_json(&self, t: &Tab) -> Value { t.json(t.id == self.active || self.partner(t.id) == Some(self.active), self.env.is_none()) }
     fn strip(&self) -> Value {
-        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
+        json!({"tabs": self.tabs.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
     }
     /// Tabs oder Gruppen haben sich geändert.
     pub fn changed(&self) {
@@ -331,7 +340,7 @@ impl Browser {
         self.save_soon();
     }
     pub fn emit_tab(&self, id: u32) {
-        if let Some(t) = self.tab(id) { self.emit("tab", t.json()) }
+        if let Some(t) = self.tab(id) { self.emit("tab", self.tab_json(t)) }
         if id == self.active { self.name_window() }
     }
     /// Seitentitel für Taskleiste und Alt+Tab.
@@ -1273,6 +1282,24 @@ mod tests {
     use super::*;
     #[test]
     fn page_shortcuts() {
+    fn a_tab_that_loads_is_not_asleep() {
+        let mut t = Tab {
+            id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
+            pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
+            opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0,
+        };
+        // (lädt, schläft)
+        assert_eq!(t.rest(false, false), (false, true));
+        // Beim Start kommt die Laufzeit erst nach dem Fenster.
+        assert_eq!((t.rest(true, true), t.rest(false, true)), ((true, false), (false, true)));
+        assert_eq!(t.rest(true, false), (false, false));
+        // Adresse abgeschickt, die Seite entsteht gerade.
+        t.loading = true;
+        assert_eq!((t.rest(true, false), t.rest(false, false)), ((true, false), (true, false)));
+        (t.loading, t.url) = (false, START.into());
+        assert_eq!(t.rest(true, true), (false, false));
+    }
+    #[test]
         let key = |k: VIRTUAL_KEY, ctrl, shift| shortcut(k.0, ctrl, shift, false);
         assert_eq!(key(VK_OEM_PLUS, true, false), Some("page.zoom_in"));
         assert_eq!(key(VK_SUBTRACT, true, false), Some("page.zoom_out"));

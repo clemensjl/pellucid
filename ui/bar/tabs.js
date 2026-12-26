@@ -74,10 +74,12 @@ function paint(el, tab) {
     if (noisy) sound.replaceChildren(icon(noisy));
     sound.setAttribute('aria-label', t(tab.muted ? 'tab.unmute' : 'tab.mute'));
   });
-  for (const key of ['loading', 'pinned', 'asleep']) set(el, key, tab[key], (v) => el.classList.toggle(key, v));
+  // Beim Auswählen wacht er auf, noch bevor die App das meldet.
+  const asleep = tab.asleep && !on && !tab.loading;
+  for (const [key, is] of Object.entries({ loading: tab.loading, pinned: tab.pinned, asleep })) set(el, key, is, (v) => el.classList.toggle(key, v));
   const group = groups.of(tab), pair = split.pairOf(tab.id);
   set(el, 'beside', !!pair, (v) => el.classList.toggle('beside', v));
-  set(el, 'label', [text, pair && t('split.label'), group && groups.nameOf(group), tab.asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
+  set(el, 'label', [text, pair && t('split.label'), group && groups.nameOf(group), asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
 }
 
 // ---- Bauplan und Lage
