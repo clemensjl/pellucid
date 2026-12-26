@@ -48,6 +48,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `palette.query` | `nr, seq, text` | Antwort über das Ereignis `palette.rows` |
 | `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse (ging er mit seiner Gruppe zu, kommt sie ganz zurück), `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |
 | `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
+| `pdf.do` | `what`: save, highlight, note, draw, sign, side | drückt den Knopf der PDF-Anzeige im vorderen Tab |
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |

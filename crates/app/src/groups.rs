@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{collections::{HashMap, HashSet}, time::{Duration, Instant, SystemTime}};
 
-use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page, split};
+use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page, pdf, split};
 
 /// Namen der Farben, die Werte dazu stehen in `ui/tokens.css`.
 const COLORS: [&str; 8] = ["blue", "teal", "green", "amber", "red", "pink", "violet", "gray"];
@@ -262,13 +262,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "group.close" | "group.aside" => {
             let ids = members(b, id);
-            let (Some(g), Some(at)) = (b.groups.list.iter().find(|g| g.id == id), b.tabs.iter().position(|t| t.group == id)) else { return reply.ok() };
-            let mut tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
-            split::mark(b, &ids, &mut tabs);
-            let (name, color) = (g.name.clone(), g.color.clone());
-            if cmd == "group.close" { b.closed.push(Closed { tabs, at, group: Some((id, name, color)), whole: true }) }
-            else { b.groups.aside.insert(0, Aside { id, name, color, time: now(), tabs }) }
-            close_all(b, &ids);
+            let aside = cmd == "group.aside";
+            pdf::before(b, ids, Box::new(move |b| put_away(b, id, aside)));
         }
         "group.back" => {
             let Some(i) = b.groups.aside.iter().position(|a| a.id == id) else { return reply.ok() };
@@ -290,6 +285,18 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         _ => return reply.send(Err(format!("{cmd} gibt es nicht"))),
     }
     reply.ok();
+}
+
+/// Schließt eine Gruppe oder legt sie weg.
+fn put_away(b: &mut Browser, id: u32, aside: bool) {
+    let ids = members(b, id);
+    let (Some(g), Some(at)) = (b.groups.list.iter().find(|g| g.id == id), b.tabs.iter().position(|t| t.group == id)) else { return };
+    let mut tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
+    split::mark(b, &ids, &mut tabs);
+    let (name, color) = (g.name.clone(), g.color.clone());
+    if !aside { b.closed.push(Closed { tabs, at, group: Some((id, name, color)), whole: true }) }
+    else { b.groups.aside.insert(0, Aside { id, name, color, time: now(), tabs }) }
+    close_all(b, &ids);
 }
 
 fn join(b: &mut Browser, tabs: &[u32], group: u32) {

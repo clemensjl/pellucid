@@ -21,7 +21,7 @@ use windows::{
     core::{Interface, Result, w},
 };
 
-use crate::{ai_bridge::{self, devtools}, background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}};
+use crate::{ai_bridge::{self, devtools}, background, browser::Browser, ipc::Reply, pdf, ui_thread, view::{View, text}};
 
 /// So oft wird nachgesehen, ob die Maus noch auf dem Link ist oder schon drückt. Nach `STEPS` Mal gilt es als Absicht.
 const STEP: u32 = 15;
@@ -120,7 +120,7 @@ fn sparing() -> bool {
 /// Ein alter Stand zählt nicht: Das Notebook kann inzwischen am Handy hängen. Gefragt wird beim Zeigen, die Antwort kommt vor der Absicht.
 fn known(b: &Browser) -> bool { b.preload.costly.is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(20)) }
 fn allowed(b: &Browser, tab: u32) -> bool {
-    known(b) && b.preload.costly.is_some_and(|(costly, _)| !costly) && !sparing() && !b.turbo.on() && !ai_bridge::no_fullscreen(b, tab)
+    !pdf::shows(b, tab) && known(b) && b.preload.costly.is_some_and(|(costly, _)| !costly) && !sparing() && !b.turbo.on() && !ai_bridge::no_fullscreen(b, tab)
 }
 
 // ---- Vom Zeigen zur Absicht

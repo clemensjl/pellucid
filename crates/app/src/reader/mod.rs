@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, Result};
 
-use crate::{ai_bridge::{self, devtools}, background, browser::Browser, ipc::Reply, ui_thread, view::View};
+use crate::{ai_bridge::{self, devtools}, background, browser::Browser, ipc::Reply, pdf, ui_thread, view::View};
 
 const WORLD: &str = "pellucid-lesen";
 const DETECT: &str = concat!(include_str!("Readability-readerable.js"), "\n", include_str!("detect.js"));
@@ -127,7 +127,7 @@ fn moved(b: &mut Browser, tab: u32, fresh: bool) {
 }
 
 fn check(b: &mut Browser, tab: u32) {
-    let web_page = b.tab(tab).is_some_and(|t| t.url.starts_with("http"));
+    let web_page = b.tab(tab).is_some_and(|t| t.url.starts_with("http")) && !pdf::shows(b, tab);
     if !web_page || b.reader.pages.get(&tab).is_none_or(|p| p.article || p.open) { return }
     run(b, tab, DETECT.into(), false, move |b, answer| if answer == Value::Bool(true) && let Some(p) = b.reader.pages.get_mut(&tab) {
         p.article = true;

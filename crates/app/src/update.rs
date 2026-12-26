@@ -280,11 +280,17 @@ fn restart(b: &mut Browser, go: fn(&mut Browser)) {
     });
 }
 
-fn go(b: &mut Browser) {
+pub fn go(b: &mut Browser) {
     b.update.wanted = true;
     b.quit();
 }
 
+/// Hält einen schon beschlossenen Neustart an. `false`: Es war keiner.
+pub fn hold(b: &mut Browser) -> bool {
+    if !b.update.wanted { return false }
+    stay(b);
+    true
+}
 /// Beim Beenden doch geblieben.
 pub fn stay(b: &mut Browser) {
     let u = &mut b.update;

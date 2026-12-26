@@ -476,6 +476,7 @@ const events = {
   woken: () => restart(),
   gone: () => { setLanguage('auto', navigator.language); tell(t('pdf.gone'), t('pdf.gone.t')); },
   zoom(m) { step(m.delta); },
+  press: (m) => Promise.all([part('read'), part('edit')]).then(() => document.querySelector(`#bar [data-name="${m.what}"]:not(:disabled)`)?.click()),
   print: () => part('read').then((r) => r.print()),
   find: (m) => part('read').then((r) => r.find(m)),
   jump: (m) => part('read').then((r) => r.jump(m.text)),

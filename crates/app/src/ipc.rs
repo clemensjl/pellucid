@@ -2,7 +2,7 @@
 //! Webseiten erreichen diesen Kanal nicht, er hängt nur an Oberfläche und Overlay.
 use serde_json::{Value, json};
 
-use crate::{ai_bridge, browser::Browser, data, extensions, groups, import_bridge, mini, page, palette, preload, reader, shield_bridge, split, turbo, ui_thread, update};
+use crate::{ai_bridge, browser::Browser, data, extensions, groups, import_bridge, mini, page, palette, pdf, preload, reader, shield_bridge, split, turbo, ui_thread, update};
 
 /// Antwort auf einen Befehl. Darf später und von jedem Thread aus gegeben werden.
 pub struct Reply { id: Value, overlay: bool }
@@ -35,6 +35,7 @@ pub fn run(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "group" => groups::command(b, cmd, args, reply),
         "palette" => palette::command(b, cmd, args, reply),
         "preload" => preload::command(b, cmd, args, reply),
+        "pdf" => pdf::command(b, args, reply),
         "reader" => reader::command(b, cmd, reply),
         "turbo" => turbo::command(b, cmd, args, reply),
         "mini" => mini::command(b, cmd, args, reply),

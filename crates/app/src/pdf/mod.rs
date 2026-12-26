@@ -22,7 +22,7 @@ use windows::{
     core::{Interface, PCWSTR, Result, w},
 };
 
-use crate::{assets, background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}, wide};
+use crate::{assets, background, browser::Browser, ipc::Reply, ui_thread, update, view::{View, text}, wide};
 
 /// Wie die Oberfläche eine IP, damit kein DNS gefragt wird, aber eine andere, damit beide getrennt bleiben.
 const ORIGIN: &str = "https://0.0.0.2/";
@@ -35,6 +35,7 @@ pub fn is_viewer(url: &str) -> bool { url.starts_with(ORIGIN) }
 fn viewer_id(url: &str) -> Option<u64> { url.strip_prefix(VIEW)?.split(['&', '#']).next()?.parse().ok() }
 
 type Answer = Box<dyn FnOnce(&mut Browser, Value)>;
+type Then = Box<dyn FnOnce(&mut Browser)>;
 
 #[derive(Clone)]
 enum Source {
@@ -81,6 +82,8 @@ pub struct State {
     plain: HashSet<u32>,
     next: u64,
     book: Option<Value>,
+    /// Was weitergeht, sobald die Frage nach den Änderungen in diesem Tab beantwortet ist.
+    then: Option<(u32, Then)>,
 }
 impl State {
     /// Mit der Laufzeit sind alle Anzeigen weg.
@@ -400,9 +403,19 @@ pub fn may_go(b: &mut Browser, tab: u32, url: &str) -> bool {
     ask_leave(b, tab, "go");
     false
 }
+/// Bevor mehrere Tabs auf einmal verschwinden. Ist nichts offen, geht es gleich weiter, sonst nach der Antwort.
+pub fn before(b: &mut Browser, tabs: Vec<u32>, then: Then) {
+    let Some(tab) = tabs.iter().copied().find(|id| b.pdf.docs.get(id).is_some_and(|d| d.dirty && d.booted)) else { return then(b) };
+    b.pdf.then = Some((tab, Box::new(move |b| before(b, tabs, then))));
+    ask_leave(b, tab, "then");
+}
 pub fn may_quit(b: &mut Browser) -> bool {
     let Some(tab) = b.tabs.iter().map(|t| t.id).find(|id| b.pdf.docs.get(id).is_some_and(|d| d.dirty && d.booted)) else { return true };
-    ask_leave(b, tab, "quit");
+    // Bleibt man doch, darf der Neustart fürs Update nicht als beschlossen gelten. Nach der Antwort beginnt er von vorn.
+    if update::hold(b) {
+        b.pdf.then = Some((tab, Box::new(update::go)));
+        ask_leave(b, tab, "then");
+    } else { ask_leave(b, tab, "quit") }
     false
 }
 fn ask_leave(b: &mut Browser, tab: u32, why: &str) {
@@ -426,6 +439,13 @@ pub fn page_command(b: &mut Browser, tab: u32, cmd: &str, args: &Value, reply: R
         "page.zoom" => reply.send(Ok(json!({"percent": d.percent}))),
         _ => { event(b, tab, json!({"ev": "print"})); reply.ok() }
     }
+}
+/// `pdf.do {what}` aus der Schnellsuche: drückt den Knopf der Anzeige im vorderen Tab.
+pub fn command(b: &mut Browser, args: &Value, reply: Reply) {
+    let tab = b.active;
+    let known = args["what"].as_str().filter(|w| ["save", "highlight", "note", "draw", "sign", "side"].contains(w));
+    if let Some(what) = known && shows(b, tab) { event(b, tab, json!({"ev": "press", "what": what})) }
+    reply.ok();
 }
 pub fn shortcut(b: &mut Browser, tab: u32, name: &str) -> bool {
     let v = match name {
@@ -572,6 +592,7 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             let next = d.next.take();
             match (v["why"].as_str(), next) {
                 (Some("quit"), _) => b.quit(),
+                (Some("then"), _) => if let Some((_, then)) = b.pdf.then.take_if(|t| t.0 == tab) { then(b) },
                 (Some("reload"), _) => _ = reload(b, tab),
                 (Some("go"), Some(url)) => b.go(tab, &url),
                 (Some("close"), _) => b.close(tab),

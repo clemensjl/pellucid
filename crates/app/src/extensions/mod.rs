@@ -13,7 +13,7 @@ use std::{any::Any, fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64,
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, START}, ipc::Reply, page, ui_thread, view::text, wide};
+use crate::{background, browser::{Browser, START}, ipc::Reply, page, pdf, ui_thread, view::text, wide};
 use crx::Res;
 use manifest::{BRIDGE, Entry, SCRIPT};
 pub use popup::{close as close_popup, left as popup_left};
@@ -315,8 +315,12 @@ fn install(b: &mut Browser, mut entry: Entry) {
     b.extensions.gone.retain(|id| *id != entry.id);
     b.extensions.queue.push(entry);
     if b.extensions.engine { return flush(b) }
-    b.extensions.engine = true;
-    b.change_engine();
+    // Alle Tabs laden neu. Was in einem PDF noch nicht gespeichert ist, darf dabei nicht verschwinden.
+    let tabs = b.tabs.iter().map(|t| t.id).collect();
+    pdf::before(b, tabs, Box::new(|b| if !b.extensions.engine && !b.extensions.queue.is_empty() {
+        b.extensions.engine = true;
+        b.change_engine();
+    }));
 }
 
 /// Fragt nach neuen Fassungen und holt sie. Wollen sie nicht mehr dürfen als bisher, gelten sie gleich.
