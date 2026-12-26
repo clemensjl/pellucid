@@ -227,6 +227,7 @@ impl Browser {
             // hält sein erstes Bild gut 100 ms zurück. Chrome und Edge machen es von Haus aus so, WebView2 nicht.
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --enable-features=SpareRendererForSitePerProcess --autoplay-policy=user-gesture-required".into());
         }
+        if let Some(name) = engine_language(self.settings["language"].as_str().unwrap_or("auto"), &language()) { unsafe { options.set_language(name.into()) } }
         unsafe { options.set_scheme_registrations(vec![Some(pdf::scheme())]) }
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let data = wide(&self.dir.join("web").to_string_lossy());
@@ -1243,6 +1244,12 @@ impl Browser {
     }
 }
 
+/// Sprache für die Texte von WebView2 und für `Accept-Language`. Passt die von Windows schon, bleibt sie samt ihrem Land:
+/// `de-AT` sagt einer Website mehr als `de`.
+fn engine_language(chosen: &str, windows: &str) -> Option<&'static str> {
+    let name = match chosen { "de" => "de", "en" => "en-US", _ => return None };
+    (windows.split('-').next() != Some(chosen)).then_some(name)
+}
 pub fn language() -> String {
     let mut buffer = [0u16; 85];
     let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buffer) } as usize;
@@ -1290,6 +1297,13 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_engine_keeps_the_country() {
+        assert_eq!(engine_language("auto", "fr-FR"), None);
+        assert_eq!(engine_language("de", "de-AT"), None);
+        assert_eq!(engine_language("en", "de-AT"), Some("en-US"));
+        assert_eq!(engine_language("de", ""), Some("de"));
+    }
     #[test]
     fn page_shortcuts() {
         let key = |k: VIRTUAL_KEY, ctrl, shift| shortcut(k.0, ctrl, shift, false);
