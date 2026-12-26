@@ -194,6 +194,11 @@ function fitted() {
   return S.fit === 'page' ? Math.min(w, h) : S.fit === 'width' ? w : Math.min(w, 1.25);
 }
 
+/** Stelle, die waagrecht in der Mitte steht, gemessen ab der Mitte der Seite. Ändert sich die Breite, bleibt sie dort. */
+let across = 0;
+const aside = () => { across = sheetW > scroller.clientWidth ? (scroller.scrollLeft + scroller.clientWidth / 2 - sheetW / 2) / S.scale : 0; };
+const center = () => { scroller.scrollLeft = sheetW / 2 + across * S.scale - scroller.clientWidth / 2; };
+
 let settle = 0, zooming = false;
 /** `x`, `y`: Punkt im Fenster der Seiten, der stehen bleibt. */
 export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
@@ -202,10 +207,12 @@ export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
   zoom = Math.min(maxZoom(), Math.max(.1, zoom));
   if (Math.abs(zoom - S.zoom) < 1e-4 && tops.length) return showZoom();
   const i = at(scroller.scrollTop + y), p = S.pages[i], old = S.scale;
-  const inside = p ? (scroller.scrollTop + y - tops[i]) / old : 0, across = (scroller.scrollLeft + x - sheetW / 2) / old;
+  const inside = p ? (scroller.scrollTop + y - tops[i]) / old : 0;
+  // Beim ersten Mal gibt es noch keine Stelle, dann steht die Seite in der Mitte.
+  const first = !sheetW, from = sheetW ? (scroller.scrollLeft + x - sheetW / 2) / old : 0;
   S.zoom = zoom; S.scale = zoom * 4 / 3;
   layout();
-  if (p) { scroller.scrollTop = tops[i] + inside * S.scale - y; scroller.scrollLeft = sheetW / 2 + across * S.scale - x; }
+  if (p) { scroller.scrollTop = tops[i] + inside * S.scale - y; if (first) center(); else { scroller.scrollLeft = sheetW / 2 + from * S.scale - x; aside(); } }
   zooming = true;
   clearTimeout(settle);
   settle = setTimeout(() => { zooming = false; draw(); }, 90);
@@ -216,7 +223,12 @@ export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
 const STEPS = [.1, .25, .33, .5, .67, .75, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8];
 export function step(by) {
   if (!by) return setZoom(1);
-  setZoom(by > 0 ? STEPS.find((s) => s > S.zoom + .005) ?? 8 : STEPS.findLast((s) => s < S.zoom - .005) ?? .1);
+  const zoom = by > 0 ? STEPS.find((s) => s > S.zoom + .005) ?? 8 : STEPS.findLast((s) => s < S.zoom - .005) ?? .1, was = S.fit;
+  // Wer wieder dort landet, wo das PDF von selbst stand, hat nichts Eigenes gewählt. Dann passt es sich weiter an.
+  S.fit = 'auto';
+  const own = fitted();
+  S.fit = was;
+  setZoom(zoom, Math.abs(own - zoom) < .005 ? 'auto' : null);
 }
 
 export function goTo(i, y = null, smooth = false) {
@@ -534,14 +546,15 @@ app.addEventListener('sharedbufferreceived', (e) => {
 });
 
 document.addEventListener('pointerdown', () => document.body.classList.remove('keys'), { passive: true });
-scroller.addEventListener('scroll', soon, { passive: true });
+let wasWide = 0;
+scroller.addEventListener('scroll', () => { if (scroller.clientWidth === wasWide) aside(); soon(); }, { passive: true });
 scroller.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
   e.preventDefault();
   const box = scroller.getBoundingClientRect();
   setZoom(S.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * .0035), null, e.clientX - box.left, e.clientY - box.top);
 }, { passive: false });
-new ResizeObserver(() => { if (!S.pages.length) return; const was = S.zoom; if (S.fit) setZoom(0, S.fit); if (S.zoom === was) layout(); soon(); }).observe(scroller);
+new ResizeObserver(() => { if (!S.pages.length) return; const was = S.zoom; if (S.fit) setZoom(0, S.fit); if (S.zoom === was) { layout(); center(); } wasWide = scroller.clientWidth; soon(); }).observe(scroller);
 matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { layout(); soon(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') document.body.classList.add('keys');
