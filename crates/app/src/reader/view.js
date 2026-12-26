@@ -55,6 +55,19 @@ globalThis.pellucidReader ??= (() => {
     return svg;
   }
 
+  /** Die Seite als Kopie, an der Readability schneiden darf. Manche Seiten packen jede Überschrift mit einem Verweis wie „Bearbeiten“
+   *  in einen eigenen Kasten. Readability hält den für eine Linkliste und wirft ihn samt Überschrift weg, darum steht sie hier für sich. */
+  function pageCopy() {
+    const page = document.cloneNode(true);
+    for (const h of page.querySelectorAll('h2, h3, h4, h5, h6')) {
+      const box = h.parentElement;
+      if (box?.nodeName !== 'DIV' || !h.textContent.trim() || box.querySelectorAll('h1, h2, h3, h4, h5, h6').length > 1 || box.querySelector('p, img, ul, ol, table')) continue;
+      if (box.textContent.trim().length - h.textContent.trim().length > 60) continue;
+      box.replaceWith(h);
+    }
+    return page;
+  }
+
   let view = null, draft = null;
   // Die App wartet mit `next()` auf die nächste Meldung. So braucht es keinen Rückkanal, den die Seite sehen könnte.
   const news = [];
@@ -67,7 +80,7 @@ globalThis.pellucidReader ??= (() => {
     if (view || draft && performance.now() - draft.at < 15000) return;
     const t0 = performance.now(), t = TEXT[german ? 'de' : 'en'];
     let article = null;
-    try { article = new Readability(document.cloneNode(true), { serializer: (el) => el, disableJSONLD: false }).parse(); } catch (e) { draft = { at: t0, why: String(e) }; return; }
+    try { article = new Readability(pageCopy(), { serializer: (el) => el, disableJSONLD: false }).parse(); } catch (e) { draft = { at: t0, why: String(e) }; return; }
     if (!article?.content || (article.length ?? 0) < 250) { draft = { at: t0, why: 'leer' }; return; }
     const parsed = performance.now();
 
