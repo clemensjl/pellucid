@@ -7,6 +7,7 @@ mod browser;
 mod browsers;
 mod caption;
 mod data;
+mod dialogs;
 mod extensions;
 mod full;
 mod groups;

@@ -21,6 +21,7 @@ fn defaults() -> Value {
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
         "preload": true, "turbo": false, "reader": false, "reader_look": {},
+        "download_dir": "", "download_ask": false,
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
     })
 }
@@ -51,7 +52,7 @@ pub fn private(stored: Option<Value>) -> Value {
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
-        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "turbo" | "reader" => value.is_boolean(),
+        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "turbo" | "reader" | "download_ask" => value.is_boolean(),
         "variant" => one_of(&["lite", "ai"]),
         "language" => one_of(&["auto", "de", "en"]),
         "theme" => one_of(&["auto", "light", "dark"]),
@@ -64,6 +65,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
             "startpage",
         ]),
         "sleep_minutes" => value.as_u64().is_some_and(|m| [0, 15, 30, 60].contains(&m)),
+        "download_dir" => text(&value, 1000).is_some_and(|d| d.is_empty() || std::path::Path::new(d).is_absolute()),
         "ai" => return ai(value),
         "reader_look" => reader_look(&value),
         _ => return Err(format!("Unbekannte Einstellung: {key}")),

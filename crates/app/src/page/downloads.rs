@@ -1,16 +1,16 @@
 //! Eigene Downloadverwaltung statt der Edge-Blase. SmartScreen prüft weiter mit.
 use serde_json::{Value, json};
-use std::{cell::Cell, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant, SystemTime}};
+use std::{cell::{Cell, RefCell}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, rc::Rc, sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant, SystemTime}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
-        UI::{Shell::{Common::ITEMIDLIST, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
+        UI::{Shell::{Common::ITEMIDLIST, FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
     },
     core::{BOOL, IUnknown, Interface, PCWSTR, Result, w},
 };
 
-use crate::{background, brand, browser::{Browser, START}, ipc::Reply, ui_thread, view::{View, text}, wide};
+use crate::{background, brand, browser::{Browser, START}, dialogs::{self, Ask}, ipc::Reply, ui_thread, view::{View, text}, wide};
 
 #[derive(Default)]
 pub struct Downloads {
@@ -22,10 +22,19 @@ pub struct Downloads {
     /// Views geschlossener Tabs, deren Download noch läuft. Mit der View würde er abbrechen.
     kept: Vec<(u32, View)>,
     pub quit_confirmed: bool,
+    /// Warten auf eine Antwort im Speichern-Dialog.
+    asked: Vec<Asked>,
+    /// Zuletzt an WebView2 gegebener Ordner.
+    folder: RefCell<Option<PathBuf>>,
     asking: bool,
     /// Hier ist die Rückfrage von WebView2 offen, siehe `check`.
     pub reviewing: Option<ICoreWebView2_9>,
 }
+
+struct Asked { id: u64, tab: u32, empty: bool, path: PathBuf, args: ICoreWebView2DownloadStartingEventArgs, op: ICoreWebView2DownloadOperation, deferral: ICoreWebView2Deferral }
+
+/// Einstellung `download_ask`. Als Schalter außerhalb, weil WebView2 die Antwort sofort will.
+static ASK: AtomicBool = AtomicBool::new(false);
 
 struct Download {
     id: u64,
@@ -103,6 +112,8 @@ impl Downloads {
     pub fn engine_gone(&mut self) {
         self.kept.clear();
         self.reviewing = None;
+        self.asked.clear();
+        self.folder.take();
         for d in &mut self.list {
             d.live = None;
             d.unknown = false;
@@ -122,7 +133,7 @@ impl Downloads {
     }
     pub fn running(&self) -> bool { self.list.iter().any(Download::active) }
     pub fn running_in(&self, tab: u32) -> bool {
-        self.list.iter().any(|d| d.active() && d.live.as_ref().is_some_and(|l| l.1 == tab))
+        self.asked.iter().any(|a| a.tab == tab) || self.list.iter().any(|d| d.active() && d.live.as_ref().is_some_and(|l| l.1 == tab))
     }
 }
 
@@ -169,13 +180,83 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
             let path = PathBuf::from(text(|p| args.ResultFilePath(p)));
             args.SetHandled(!risky(&path))?;
             // Steht dann abgebrochen in der Liste, dort kann der Nutzer ihn selbst starten.
-            if crate::ai_bridge::uninvited(tab) { args.SetCancel(true)? }
+            let uninvited = crate::ai_bridge::uninvited(tab);
+            if uninvited { args.SetCancel(true)? }
             // Ein Tab, der nur für diesen Download aufging, hat nie eine Seite gezeigt.
             let empty = web.is_some_and(|w| matches!(text(|p| w.Source(p)).as_str(), "" | "about:blank"));
-            ui_thread::later(move |b| started(b, tab, op, path, empty));
+            if !uninvited && ASK.load(Ordering::Relaxed) {
+                let deferral = args.GetDeferral()?;
+                ui_thread::later(move |b| choose(b, Asked { id: 0, tab, empty, path, args, op, deferral }));
+            } else {
+                ui_thread::later(move |b| started(b, tab, op, path, empty));
+            }
             Ok(())
         })), &mut token)
     }
+}
+
+/// Fragt nach Ort und Namen. Bis zur Antwort hält WebView2 die Übertragung an.
+fn choose(b: &mut Browser, mut asked: Asked) {
+    let list = &mut b.page.downloads;
+    list.next += 1;
+    asked.id = list.next;
+    let (id, path) = (asked.id, asked.path.clone());
+    list.asked.push(asked);
+    let (owner, title) = (b.hwnd.0 as isize, if b.german() { "Speichern unter" } else { "Save as" });
+    background(move || {
+        // Gleichzeitig gestartete kommen nacheinander dran, sonst liegen die Dialoge übereinander.
+        static ONE: Mutex<()> = Mutex::new(());
+        let turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        // Der Dialog beginnt nur in einem Ordner, den es gibt. WebView2 legt ihn sonst selbst erst beim Speichern an.
+        if let Some(dir) = path.parent() { _ = std::fs::create_dir_all(dir) }
+        let picked = dialogs::ask(owner, title, Ask::Save(&path));
+        drop(turn);
+        ui_thread::remote(move |b| {
+            let list = &mut b.page.downloads.asked;
+            let Some(a) = list.iter().position(|a| a.id == id).map(|i| list.remove(i)) else { return };
+            unsafe {
+                match &picked {
+                    Some(path) => {
+                        let wide = wide_path(path);
+                        _ = a.args.SetResultFilePath(PCWSTR(wide.as_ptr()));
+                        _ = a.args.SetHandled(!risky(path) && !risky(&a.path));
+                    }
+                    None => _ = a.args.SetCancel(true),
+                }
+                _ = a.deferral.Complete();
+            }
+            match picked {
+                Some(path) => started(b, a.tab, a.op, path, a.empty),
+                // Nie begonnen, also auch nichts für die Liste.
+                None => {
+                    drop_empty(b, a.tab, a.empty);
+                    release(b);
+                }
+            }
+        });
+    });
+}
+
+/// Gibt WebView2 den eingestellten Ordner. Leer heißt: der Downloads-Ordner von Windows.
+pub fn folder(b: &Browser, web: &ICoreWebView2) {
+    ASK.store(b.settings["download_ask"] == true, Ordering::Relaxed);
+    let dir = target(b);
+    if b.page.downloads.folder.borrow().as_ref() == Some(&dir) { return }
+    let path = wide_path(&dir);
+    let set = || -> Result<()> { unsafe { web.cast::<ICoreWebView2_13>()?.Profile()?.SetDefaultDownloadFolderPath(PCWSTR(path.as_ptr())) } };
+    match set() {
+        Ok(()) => _ = b.page.downloads.folder.replace(Some(dir)),
+        Err(e) => eprintln!("Downloadordner: {e}"),
+    }
+}
+fn target(b: &Browser) -> PathBuf {
+    static WINDOWS: LazyLock<PathBuf> = LazyLock::new(|| unsafe {
+        let Ok(path) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) else { return PathBuf::new() };
+        let dir = path.to_hstring().to_os_string();
+        CoTaskMemFree(Some(path.0 as _));
+        dir.into()
+    });
+    match b.settings["download_dir"].as_str().unwrap_or_default() { "" => WINDOWS.clone(), dir => Path::new(dir).components().collect() }
 }
 
 fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool) {
@@ -191,6 +272,10 @@ fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: 
     list.list.truncate(KEEP.max(list.list.iter().rposition(Download::active).map_or(0, |i| i + 1)));
     changed(b, id);
     super::save(b);
+    drop_empty(b, tab, empty);
+}
+
+fn drop_empty(b: &mut Browser, tab: u32, empty: bool) {
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()).filter(|_| empty) else { return };
     // Manche Seite füllt ein leeres Fenster per Skript, etwa mit einem Bericht zum Speichern. Der bleibt offen.
     view.eval("!document.body?.hasChildNodes()", move |b, unused| {
@@ -328,6 +413,17 @@ fn review(b: &mut Browser) {
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
+    if cmd == "download.dir" { return reply.send(Ok(json!(target(b)))) }
+    if cmd == "download.choose" {
+        let (owner, now, title) = (b.hwnd.0 as isize, target(b), if b.german() { "Ordner für Downloads" } else { "Folder for downloads" });
+        return background(move || {
+            let dir = dialogs::ask(owner, title, Ask::Folder(&now));
+            ui_thread::remote(move |b| match dir {
+                Some(dir) => crate::data::command(b, "settings.set", &json!({"key": "download_dir", "value": dir}), reply),
+                None => reply.ok(),
+            });
+        });
+    }
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
     let id = args["id"].as_u64().unwrap_or(0);
     if cmd == "download.restore" {

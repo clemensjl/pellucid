@@ -10,6 +10,8 @@
 .pg-row.wide { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px }
 .pg-row-text h3 { margin: 0; font: 550 var(--t-m)/1.4 var(--font) }
 .pg-row-text .pg-note { max-width: 66ch }
+.pg-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px }
+.pg-path { overflow-wrap: anywhere }
 .pg-stack { display: grid; gap: 12px }
 .pg-now { font-weight: 550; overflow-wrap: anywhere }
 .pg-about { padding: 10px 0; display: grid; gap: 6px }
@@ -60,7 +62,7 @@
   .pg-group > h2 { position: static; padding: 6px 0 2px }
   .pg-find { max-width: none }
 }
-@container doc (width < 520px) { .pg-row:has(.pg-seg, .pg-select, .pg-default) { grid-template-columns: minmax(0, 1fr); justify-items: start } }
+@container doc (width < 520px) { .pg-row:has(.pg-seg, .pg-select, .pg-default, .pg-act) { grid-template-columns: minmax(0, 1fr); justify-items: start } }
 /* Ziel aus der Schnellsuche */
 .pg-here { animation: pg-here 1.6s var(--out) }
 @keyframes pg-here { from, 45% { background: var(--press); box-shadow: 0 0 0 8px var(--press); border-radius: 2px } }

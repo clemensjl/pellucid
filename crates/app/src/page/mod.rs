@@ -174,6 +174,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
+        downloads::folder(b, web);
 
         let web8: ICoreWebView2_8 = web.cast()?;
         if b.tab(tab).is_some_and(|t| t.muted) { web8.SetIsMuted(true)? }
@@ -336,6 +337,8 @@ pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 pub fn settings_changed(b: &Browser) {
     // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
     for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
+    // Ohne offene Website übernimmt ihn die nächste.
+    if let Some(v) = b.tabs.iter().find_map(|t| t.view.as_ref()) { downloads::folder(b, &v.web) }
 }
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.

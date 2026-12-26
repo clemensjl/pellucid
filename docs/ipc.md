@@ -72,6 +72,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.print`, `page.devtools`, `page.view_source` | | |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
+| `download.dir` | | Ordner, in den gespeichert wird |
+| `download.choose` | | Ordnerwahl von Windows. Antwort wie `settings.set`, `null` bei Abbruch |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `ext.list` | | `{list, news}`. Eintrag: `{id, name, description, version, source: "chrome"/"edge"/"folder", origin, on, pinned, action, options, icon, rights, waiting}`. `action`: hat einen Knopf. `rights`: `{all, sites, files, can, technical}` (`sites` mit `*.` davor meint auch Unterdomains, `files` Dateien auf dem PC), den Text dazu macht `ui/extensions-words.js`. `waiting`: neue Fassung, die mehr dürfen will: `{version, more}` oder `null`. `news`: `{kind: "added"/"updated"/"failed", id, name}` oder `null` |
 | `ext.seen` | | `news` ist erzählt |
@@ -118,7 +120,7 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `download_dir` Ordner oder "" (Downloads-Ordner von Windows), `download_ask` bool (aus): vor jedem Download Ort und Namen wählen, `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## Privates Fenster (`private.rs`)
 Ein eigener Prozess derselben exe: `pellucid.exe --data-dir <Datenordner> --private <Nummer des Fensters, das es öffnet>`. Pellucid kennt je Prozess ein Fenster, einen Speicher und eine Laufzeit, darum ist das die kleinste Trennung, die nichts übersieht.

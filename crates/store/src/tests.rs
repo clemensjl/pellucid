@@ -405,6 +405,13 @@ fn quick_search() {
 }
 
 #[test]
+fn download_folder_is_absolute() {
+    for (value, good) in [(json!(""), true), (json!("D:\\Laden"), true), (json!("\\\\server\\frei"), true), (json!("..\\hier"), false), (json!(3), false)] {
+        assert_eq!(settings::check("download_dir", value.clone()).is_ok(), good, "{value}");
+    }
+}
+
+#[test]
 fn private_store_leaves_only_bookmarks_behind() {
     let dir = Dir::new("privat");
     {

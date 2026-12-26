@@ -35,6 +35,8 @@ export function render(root, ctx) {
         row('search', enginePick(ctx), { wide: true, words: 'google duckduckgo bing brave ecosia startpage' }),
         flip('suggest', 'search_suggest'),
         row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
+        folder(),
+        flip('ask', 'download_ask', false, 'speichern unter download herunterladen save as'),
         row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet brave opera vivaldi arc safari zephium lesezeichen bookmarks verlauf history import datei file html passwort password umziehen' }),
         row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
           await set('language', v); setLanguage(v, navigator.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
@@ -69,6 +71,18 @@ export function render(root, ctx) {
   function more() {
     const el = h('div', { 'data-find': 'ki ai anbieter provider modell model schlüssel key kurzbefehle commands claude openai codex ollama lm studio' });
     import('./settings-ai.js').then((m) => el.isConnected && el.append(...m.rows(ctx)), (e) => el.append(line('bad', t('pg.error', { why: e.message }))));
+    return el;
+  }
+
+  /** Zeigt den Ordner selbst statt einer Beschreibung. */
+  function folder() {
+    const at = h('p.pg-note.pg-path', {}, '\u00a0');
+    call('download.dir').then((dir) => { at.textContent = dir; }, () => { at.textContent = t('set.downloads_text'); });
+    const again = () => { draw(); [...root.querySelectorAll('[data-id="downloads"] button')].at(-1)?.focus(); };
+    const pick = h('button.pg-btn', { onclick: () => busy(pick, t('set.downloads_wait'), () => call('download.choose')).then((all) => { if (all) { state.settings = all; again(); } }, (e) => toast(ctx, t('pg.error', { why: e.message }))) }, t('set.downloads_go'));
+    const el = row('downloads', h('div.pg-act', {}, state.settings.download_dir && h('button.pg-btn', { onclick: () => set('download_dir', '').then(again) }, t('set.downloads_reset')), pick), { words: 'ordner speicherort herunterladen folder location save' });
+    el.dataset.id = 'downloads';
+    el.querySelector('.pg-note').replaceWith(at);
     return el;
   }
 
