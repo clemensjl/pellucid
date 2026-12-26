@@ -1,3 +1,33 @@
+// WebView2 meldet der Seite das Vollbild noch in alter Größe, Chrome erst zusammen mit der neuen. Ohne das hier baut sich
+// eine Seite wie YouTube zweimal um, und jedes Mal dauert mehrere hundert Millisekunden. Läuft auch in jedem Rahmen.
+(() => {
+  const full = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
+  const fills = () => innerWidth > screen.width - 3 && innerHeight > screen.height - 3;
+  // Mit F11 füllt die Seite den Bildschirm schon ohne eigenes Vollbild. Dann kommt beim Wechsel keine neue Größe.
+  let late = null, f11 = fills();
+  addEventListener('resize', () => { if (!full()) f11 = fills(); }, true);
+  const hold = (e) => {
+    if (!e.isTrusted) return;
+    late?.();
+    // Gleich zeichnet sich die Seite zum ersten Mal in neuer Form. So lange braucht der Browser für sein Standbild, sonst
+    // wäre darauf schon die umgebaute Seite. Video und Ton laufen dabei weiter.
+    const until = e.timeStamp + 40;
+    while (performance.now() < until);
+    if (f11 || full() && fills()) return;
+    e.stopImmediatePropagation();
+    const go = () => {
+      if (late !== go) return;
+      late = null;
+      clearTimeout(timer);
+      removeEventListener('resize', go, true);
+      e.target.dispatchEvent(new Event(e.type, { bubbles: true, composed: true }));
+    };
+    const timer = setTimeout(go, 150);
+    late = go;
+    addEventListener('resize', go, true);
+  };
+  for (const kind of ['fullscreenchange', 'webkitfullscreenchange']) addEventListener(kind, hold, true);
+})();
 // Läuft in jeder Seite. Meldet kurz vor einem möglichen Vollbild, wo das Video steht. Danach ist es zu spät:
 // Die Seite baut sich da schon um und antwortet erst, wenn sie damit fertig ist.
 (() => {
@@ -31,7 +61,4 @@
   addEventListener('mouseover', (e) => { if (e.isTrusted) frame(e.target); }, true);
   addEventListener('blur', (e) => { if (e.target === window) frame(document.activeElement); });
   addEventListener('scrollend', () => { if (!document.hasFocus() || document.activeElement?.localName === 'iframe') frame(document.activeElement); });
-  // Das Ereignis kommt, kurz bevor die Seite sich zum ersten Mal in neuer Form zeichnet. So lange braucht der Browser für
-  // sein Standbild, sonst wäre darauf schon die umgebaute Seite. Video und Ton laufen dabei weiter.
-  document.addEventListener('fullscreenchange', () => { const until = performance.now() + 60; while (performance.now() < until); }, true);
 })()

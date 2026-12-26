@@ -14,10 +14,10 @@ use windows::{Win32::{Foundation::*, Graphics::Gdi::ClientToScreen}, core::PCWST
 use crate::{browser::Browser, mini, ui_thread, view::{View, text}, wide, window};
 
 /// Dauer der Bewegung hinein und heraus, in Sekunden.
-const GROW: f64 = 0.22;
-const SHRINK: f64 = 0.20;
-/// Ausblenden des Standbilds. Davor bekommt das Fenster zwei Bilder Zeit, seine Größe zu zeigen.
-const FADE: f64 = 0.09;
+const GROW: f64 = 0.25;
+const SHRINK: f64 = 0.22;
+/// Ausblenden des Standbilds. Hinein bekommt das Fenster davor zwei Bilder Zeit, seine Größe zu zeigen, heraus hat es sie längst.
+const FADE: f64 = 0.06;
 const SETTLE: f64 = 0.034;
 /// Länger bleibt nichts verdeckt, egal wie weit die Seite ist.
 const PATIENCE: u32 = 1400;
@@ -198,8 +198,9 @@ fn reveal(b: &mut Browser, calm: bool) {
         b.full.scene = None;
         if !b.page_is_full() { rest(b) }
     };
+    let wait = if b.page_is_full() { SETTLE } else { 0.0 };
     match &b.full.scene {
-        Some(s) if !calm => { s.fade(SETTLE, FADE); ui_thread::after(((SETTLE + FADE) * 1000.0) as u32 + 20, done) }
+        Some(s) if !calm => { s.fade(wait, FADE); ui_thread::after(((wait + FADE) * 1000.0) as u32 + 20, done) }
         _ => done(b),
     }
 }

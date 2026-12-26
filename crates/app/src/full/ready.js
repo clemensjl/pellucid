@@ -15,7 +15,8 @@
     // Breite oder Höhe reicht, die andere Seite kann Balken haben. Ein Video in einem Rahmen ist von hier aus nicht zu
     // sehen. Dann und wenn es anders steht als erwartet, zählt nur, dass sich eine Weile nichts mehr bewegt.
     const there = !video || r && full?.localName !== 'iframe' && (near(r.width, video[0], 4) || near(r.height, video[1], 4));
-    if (!!full === on && near(innerWidth, page[0], 3) && near(innerHeight, page[1], 3) && same > 0 && (there || performance.now() - since > 200)) requestAnimationFrame(() => requestAnimationFrame(() => done(1)));
+    // Bekannter Platz: Steht das Video dort, darf der Rest der Seite noch nachrücken. Im nächsten Bild ist es gezeichnet.
+    if (!!full === on && near(innerWidth, page[0], 3) && near(innerHeight, page[1], 3) && (video && there || same > 0 && (there || performance.now() - since > 200))) requestAnimationFrame(() => done(1));
     else requestAnimationFrame(look);
   };
   look();
