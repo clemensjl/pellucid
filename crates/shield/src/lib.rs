@@ -215,7 +215,13 @@ impl Shield {
             let state = State::default();
             self.compile(&state, &self.engine_path(&state))
         });
-        *self.ready.write().unwrap() = Some(ready);
+        self.swap(ready);
+    }
+
+    /// Die alte Engine freizugeben dauert. Unter der Sperre hielte das jede Anfrage auf.
+    fn swap(&self, ready: Ready) {
+        let old = self.ready.write().unwrap().replace(ready);
+        drop(old);
     }
 
     pub fn ready(&self) -> bool { self.ready.read().unwrap().is_some() }
@@ -344,7 +350,7 @@ impl Shield {
                 _ = fs::remove_file(self.dir.join("state.json"));
                 return Err("Die neuen Listen sind unbrauchbar, die bisherigen bleiben.".into());
             }
-            *self.ready.write().unwrap() = Some(ready);
+            self.swap(ready);
             self.clean(&state, &path);
         }
         // Nur eine vollständige Prüfung zählt, sonst kommt der nächste Versuch früher.

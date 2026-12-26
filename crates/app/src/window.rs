@@ -284,9 +284,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_COPYDATA => {
-                let data = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+                // Die Nachricht kann von jedem Programm kommen. Ohne Adresse heißt: nur ein Fenster zeigen.
+                let Some(data) = (lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT).as_ref() else { return LRESULT(0) };
                 if data.dwData == OPEN_URL && data.cbData < 65536 {
-                    let bytes = std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize);
+                    let bytes = if data.lpData.is_null() { &[] } else { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
                     let url = String::from_utf8_lossy(bytes).into_owned();
                     ui_thread::later(move |b| b.open_from_outside(&url));
                 }

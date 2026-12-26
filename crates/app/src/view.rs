@@ -124,6 +124,12 @@ impl View {
         }
     }
 
+    /// Die Seite hält sich für gezeigt, ihr Fenster bleibt verborgen. Das nächste `show` gilt danach auf jeden Fall.
+    pub fn pretend(&self, on: bool) {
+        self.shown.set(None);
+        unsafe { _ = self.controller.SetIsVisible(on) };
+    }
+
     /// Meldet die sichtbare Seite noch einmal als gezeigt. Erweiterungen halten den zuletzt gezeigten Tab für den aktiven.
     pub fn again(&self) {
         if self.shown.get() == Some(true) { unsafe { _ = self.controller.SetIsVisible(false); _ = self.controller.SetIsVisible(true); } }

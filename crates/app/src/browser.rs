@@ -293,7 +293,9 @@ impl Browser {
     /// Startet die Laufzeit mit anderen Einstellungen neu. Dafür muss ihr alter Prozess erst ganz weg sein.
     pub fn change_engine(&mut self) {
         let Some(env) = self.env.clone() else { return };
-        let again = |b: &mut Browser| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.no_engine(&e) };
+        let again: fn(&mut Browser) = |b| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.no_engine(&e) };
+        let mut pid = 0;
+        if let Some(ui) = &self.ui { unsafe { _ = ui.web.BrowserProcessId(&mut pid) } }
         let mut token = 0;
         if let Ok(env) = env.cast::<ICoreWebView2Environment5>() {
             let gone = BrowserProcessExitedEventHandler::create(Box::new(move |_, _| { ui_thread::later(again); Ok(()) }));
@@ -304,7 +306,13 @@ impl Browser {
         page::engine_gone(self);
         self.drop_engine();
         self.old_engine = Some(env);
-        ui_thread::after(10_000, again);
+        // Falls die Nachricht ausbleibt. Lebt der alte Prozess noch, lehnt WebView2 die neuen Einstellungen ab.
+        fn check(pid: u32, left: u32, again: fn(&mut Browser)) {
+            ui_thread::after(1000, move |b| if b.old_engine.is_some() {
+                if left > 0 && turbo::runs(pid) { check(pid, left - 1, again) } else { again(b) }
+            });
+        }
+        check(pid, 60, again);
     }
     fn drop_engine(&mut self) {
         extensions::engine_gone(self);

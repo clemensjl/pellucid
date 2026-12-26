@@ -320,7 +320,7 @@ fn operable(b: &Browser, tab: u32, on: bool) {
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
     if !b.visible(tab) {
         if on { b.place(tab, view) }
-        unsafe { _ = view.controller.SetIsVisible(on) };
+        view.pretend(on);
     }
     devtools(&view.web, "Emulation.setFocusEmulationEnabled", &json!({"enabled": on}), |_| {});
 }
