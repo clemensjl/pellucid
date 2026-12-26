@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, preload, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -73,6 +73,7 @@ pub struct Browser {
     pub update: update::State,
     pub extensions: Extensions,
     pub mini: mini::Mini,
+    pub preload: preload::State,
     timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -171,7 +172,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), preload: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         if b.settings["restore"] == true || update::restarted() {
@@ -300,7 +301,7 @@ impl Browser {
     pub fn emit(&self, event: &str, data: Value) {
         self.send_ui(&json!({"event": event, "data": data}).to_string());
     }
-    fn emit_tabs(&self) {
+    pub fn emit_tabs(&self) {
         self.emit("tabs", json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active}));
         self.name_window();
         self.save_soon();
@@ -518,6 +519,7 @@ impl Browser {
         page::attach(self, id, &view);
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
+        preload::attach(self, id, &view);
         view.show(false);
         if let Some(t) = self.tab_mut(id) { t.view = Some(view) }
     }
@@ -788,6 +790,7 @@ impl Browser {
         self.settings = all;
         page::settings_changed(self);
         mini::settings_changed(self);
+        preload::settings_changed(self);
         self.emit("settings", self.settings.clone());
         ai_bridge::settings_changed(self);
         self.theme_changed();
@@ -882,6 +885,7 @@ impl Browser {
         self.tabs.clear();
         extensions::engine_gone(self);
         self.mini = Default::default();
+        self.preload = Default::default();
         self.ui = None;
         self.overlay = Overlay::default();
         unsafe { _ = DestroyWindow(self.hwnd) };

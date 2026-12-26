@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, preload, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -183,6 +183,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
             ui_thread::later(move |b| {
                 if fresh.as_bool() {
                     sleep::left(b, tab);
+                    preload::left(b, tab);
                     // Die Suche endet mit dem Dokument.
                     if let Some(f) = b.page.find.get_mut(&tab) { f.text.clear() }
                 }
@@ -210,6 +211,7 @@ pub fn engine_gone(b: &mut Browser) {
     state.permissions = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
+    preload::engine_gone(b);
     save(b);
 }
 
@@ -329,6 +331,7 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
+    preload::closed(b, tab);
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
     let view = match view {

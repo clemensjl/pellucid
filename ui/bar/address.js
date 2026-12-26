@@ -201,6 +201,14 @@ function complete() {
   const text = typed + fill.slice(typed.length - lead);
   if (input.value !== text) input.value = text;
   input.setSelectionRange(typed.length, text.length);
+  likely(rows[0].url);
+}
+/** Dieser Vorschlag steht schon fertig im Feld. Bleibt er kurz stehen, baut die App die Verbindung zu ihm auf. */
+let steady = 0;
+function likely(url) {
+  clearTimeout(steady);
+  if (state.settings.preload === false || typed.trim().length < 2) return;
+  steady = setTimeout(() => { if (active && rows[0]?.url === url) call('preload.address', { url }).catch(() => {}); }, 90);
 }
 function show() {
   if (!active || !rows.length) return hideList();

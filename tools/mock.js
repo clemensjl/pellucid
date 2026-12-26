@@ -92,6 +92,7 @@
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
     'update.status': () => ({ phase: 'none', current: '0.2.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
     'update.check': () => { s.update = { phase: 'ready', version: '0.3.0', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
+    'preload.address': () => null,
     'turbo.status': () => ({ active: false, freed: 1.2e9 }),
     'ai.providers': () => [
       { id: 'claude_code', name: 'Claude Code', needs: 'login', state: 'ready', detail: '' }, { id: 'codex', name: 'ChatGPT', needs: 'login', state: s.gpt ? 'ready' : 'signed_out', detail: '' },

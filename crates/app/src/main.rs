@@ -13,6 +13,7 @@ mod ipc;
 mod mini;
 mod overlay;
 mod page;
+mod preload;
 mod shield_bridge;
 mod ui_thread;
 mod update;

@@ -68,6 +68,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `permission.answer` | `request, allow, remember` | |
 | `mini.open` | `id?` | öffnet das Video des Tabs im Mini-Player, auch ein angehaltenes. Ohne Video kommt `mini.none` |
 | `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
+| `preload.address` | `url` | oberster Vorschlag, der schon fertig im Feld steht. Die App baut höchstens die Verbindung auf |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 | `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
@@ -91,6 +92,10 @@ Fensterknöpfe zeichnet die Oberfläche. Über dem Maximieren-Knopf liegt ein un
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
 Bekommt `mini.look {language, system, site}`, `mini.state {t, from, to, live, buffered, rate, paused, ended, waiting, muted, volume, …}` (Sekunden), `mini.focus` (bool), `mini.leave`, `mini.hidden`.
 Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
+
+## Extras
+Je Teil eine Einstellung. Ist sie aus, hängt nichts an den Tabs, läuft kein Zeitgeber und lädt kein Skript.
+- **Vorausladen** (`preload.rs`): Der Link unter der Maus kommt aus der Statuszeile von WebView2. Gleiche Herkunft: `speculationrules` mit `prefetch`, höchstens zwei zugleich, 24 je Dokument, nur wenn die Richtlinie der Seite es zulässt. Andere Website: nur die Verbindung, über eine unsichtbare View, deren Aufruf die App selbst mit 204 beantwortet. Was als harmlos gilt, entscheidet `judge`. Aus bei getakteter Verbindung, Akkusparmodus, unter 1 GB freiem Speicher und in Tabs der KI.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
