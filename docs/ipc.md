@@ -45,7 +45,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
-| `palette.query` | `nr, seq, text` | Antwort über das Ereignis `palette.rows` |
+| `palette.tabs` | | öffnet die Schnellsuche als Liste aller offenen Tabs (`only: "tabs"` in den Daten), in der Reihenfolge der Leiste |
+| `palette.query` | `nr, seq, text, only?` | Antwort über das Ereignis `palette.rows` |
 | `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse (ging er mit seiner Gruppe zu, kommt sie ganz zurück), `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |
 | `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
 | `pdf.do` | `what`: save, highlight, note, draw, sign, side | drückt den Knopf der PDF-Anzeige im vorderen Tab |

@@ -43,8 +43,14 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #strip { position: relative; flex: none; height: 100%; app-region: no-drag }
 #strip.over { overflow: auto hidden; scrollbar-width: none; mask: linear-gradient(90deg, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent) }
 #run { position: relative; height: 100% }
-#newbox { flex: none; width: 36px; height: 100%; display: grid; place-items: center; padding-top: 4px; app-region: no-drag }
-#new { width: 30px; height: 30px }
+#newbox { flex: none; height: 100%; display: flex; align-items: center; gap: 4px; padding: 4px 3px 0; app-region: no-drag }
+#newbox > .btn { width: 30px; height: 30px }
+/* Volle Leiste: An beiden Enden geht es weiter. */
+.end-btn { flex: none; display: none; place-items: center; width: 26px; height: 32px; margin-top: 6px; border-radius: var(--r-s); color: var(--ink-2); app-region: no-drag; transition: opacity var(--fast) }
+.full-row > .end-btn { display: grid }
+.end-btn[aria-disabled="true"] { opacity: .3 }
+@media (hover: hover) { .end-btn:not([aria-disabled="true"]):hover { background: var(--hover); color: var(--ink) } }
+.end-btn:not([aria-disabled="true"]):active { background: var(--press) }
 .tab { position: absolute; top: 0; left: 0; z-index: 1; height: 100%; padding: 6px 2px 2px; color: var(--ink-2); transition: transform var(--mid) var(--out) }
 #lit { position: absolute; top: 6px; left: 2px; height: 32px; border-radius: var(--r-m); background: var(--polish); box-shadow: var(--rim), 0 1px 3px rgb(10 16 24 / .09); transition: transform var(--mid) var(--out) }
 .still .tab, .still #lit, .still #new { transition: none }
@@ -78,13 +84,10 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 .tab-sound { margin-left: -6px }
 .tab:not(.noisy) .tab-sound { display: none }
 .small .tab:not(.on):not(:hover) .tab-close { display: none }
-.tight .face-in, .tab.pinned .face-in { padding: 0; justify-content: center; gap: 0 }
-.tight .tab-title, .tab.pinned .tab-title, .tab.pinned .tab-close, .tight .tab:not(.on) .tab-close { display: none }
-.tight .tab.on .tab-close { display: none; margin: 0 }
-.tight .tab.on:not(.pinned):hover .tab-close { display: grid }
-.tight .tab.on:not(.pinned):hover .tab-icon { display: none }
-.tight .tab-sound, .tab.pinned .tab-sound { position: absolute; right: -1px; bottom: -1px; width: 17px; height: 17px; margin: 0; background: var(--pane-solid); border-radius: 50% }
-.tight .tab-sound .ic, .tab.pinned .tab-sound .ic { width: 13px; height: 13px }
+.tight .tab:not(.wide) .face-in, .tab.pinned .face-in { padding: 0; justify-content: center; gap: 0 }
+.tight .tab:not(.wide) .tab-title, .tab.pinned .tab-title, .tab.pinned .tab-close, .tight .tab:not(.wide) .tab-close { display: none }
+.tight .tab:not(.wide) .tab-sound, .tab.pinned .tab-sound { position: absolute; right: -1px; bottom: -1px; width: 17px; height: 17px; margin: 0; background: var(--pane-solid); border-radius: 50% }
+.tight .tab:not(.wide) .tab-sound .ic, .tab.pinned .tab-sound .ic { width: 13px; height: 13px }
 .tab:focus-visible { outline: none }
 .tab:focus-visible .face-in { outline: 2px solid var(--focus); outline-offset: -2px }
 .dragging .tab { z-index: 0 }

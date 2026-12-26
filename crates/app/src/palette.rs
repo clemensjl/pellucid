@@ -13,7 +13,7 @@ use windows::core::{BOOL, Interface, PCWSTR, Result};
 
 use crate::{
     background,
-    browser::{Browser, resolve, search_url},
+    browser::{Browser, Tab, resolve, search_url},
     brand,
     groups::{self, Label},
     ipc::{self, Reply},
@@ -105,6 +105,19 @@ fn cut(text: &str) -> &str {
 }
 
 impl Sources {
+    fn only_tabs(self) -> Self {
+        let names = self.list.names.clone();
+        Sources { tabs: self.tabs, active: self.active, aside: vec![], closed: vec![], loads: vec![], list: Arc::new(List { items: vec![], names }) }
+    }
+
+    /// Alle passenden Tabs, der beste zuerst. Mit Tippfehlern erst, wenn sonst nichts passt.
+    fn tabs_for(&self, words: &Words) -> Vec<Hit> {
+        let mut hits = self.collect(words, false);
+        if hits.is_empty() { hits = self.collect(words, true) }
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        hits
+    }
+
     fn collect(&self, words: &Words, loose: bool) -> Vec<Hit> {
         let fit = |hay: &str, host, key| if loose { words.rate_loose(hay, host, key) } else { words.rate(hay, host, key) };
         let mut hits = Vec::new();
@@ -168,7 +181,10 @@ impl Sources {
 // ---- Öffnen
 
 /// `page`: Die Tastatur war in der Webseite, dorthin kehrt sie zurück.
-pub fn toggle(b: &mut Browser, page: bool) {
+pub fn toggle(b: &mut Browser, page: bool) { show(b, page, false) }
+
+/// `only_tabs`: die Liste aller Tabs statt der ganzen Suche.
+fn show(b: &mut Browser, page: bool, only_tabs: bool) {
     b.palette.asked += 1;
     if b.overlay.showing("palette") { return b.overlay.hide() }
     // Lag die Tastatur in einer anderen Fläche, gilt deren Rückweg.
@@ -181,7 +197,7 @@ pub fn toggle(b: &mut Browser, page: bool) {
     let (width, height) = (f64::from(r.right) / s, f64::from(r.bottom) / s);
     let (w, h) = ((width - 24.0).clamp(200.0, 640.0).floor(), (height - 24.0).clamp(160.0, 428.0).floor());
     let theme = if b.dark() { "dark" } else { "light" };
-    let data = data(b);
+    let data = data(b, only_tabs);
     let args = json!({
         "kind": "palette", "nr": data["nr"], "x": ((width - w) / 2.0).round(), "y": ((height - h) * 0.36).round(), "w": w, "h": h,
         "focus": true, "back": if bar { "bar" } else { "page" }, "data": data,
@@ -191,14 +207,15 @@ pub fn toggle(b: &mut Browser, page: bool) {
 }
 
 /// Alles für das erste Bild, damit es ohne weitere Frage vollständig ist.
-fn data(b: &Browser) -> Value {
+fn data(b: &Browser, only_tabs: bool) -> Value {
     let place = |id: u32| b.palette.recent.iter().position(|t| *t == id).unwrap_or(usize::MAX);
     let mut tabs: Vec<_> = b.tabs.iter().filter(|t| t.id != b.active).collect();
     tabs.sort_by_key(|t| place(t.id));
-    let mut rows: Vec<Value> = tabs.iter().take(ROWS + 1)
-        .map(|t| json!({"kind": "tab", "id": t.id, "title": cut(&t.title), "note": cut(bare(&t.url)), "url": t.url, "favicon": t.favicon, "group": group(&b.groups.label(t.group))})).collect();
+    let row = |t: &Tab| json!({"kind": "tab", "id": t.id, "title": cut(&t.title), "note": cut(bare(&t.url)), "url": t.url, "favicon": t.favicon, "group": group(&b.groups.label(t.group))});
+    // Die Liste aller Tabs steht wie in der Leiste, damit man sich darin zurechtfindet.
+    let mut rows: Vec<Value> = if only_tabs { b.tabs.iter().map(row).collect() } else { tabs.into_iter().take(ROWS + 1).map(row).collect() };
     // Der zuletzt geschlossene zuerst.
-    for c in b.closed.iter().rev().take(3) {
+    for c in b.closed.iter().rev().take(if only_tabs { 0 } else { 3 }) {
         if rows.len() > ROWS { break }
         let Some((url, title)) = c.pages().next() else { continue };
         let label = c.label();
@@ -209,7 +226,7 @@ fn data(b: &Browser) -> Value {
     let url = tab.map_or("", |t| t.url.as_str());
     let web = url.starts_with("http://") || url.starts_with("https://");
     json!({
-        "nr": format!("palette-{}", b.palette.nr), "rows": rows, "brand": brand::NAME, "search": b.settings["search"], "ai": b.settings["variant"] == "ai", "dark": b.dark(),
+        "nr": format!("palette-{}", b.palette.nr), "only": only_tabs.then_some("tabs"), "rows": rows, "brand": brand::NAME, "search": b.settings["search"], "ai": b.settings["variant"] == "ai", "dark": b.dark(),
         "marks": b.settings["bookmark_bar"] == true, "closed": b.closed.len(), "timing": b.timing,
         "groups": b.groups.json(), "aside": b.groups.aside_json(),
         "tab": {
@@ -324,6 +341,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             b.palette.list = Arc::new(List { items, names });
         }
         "palette.query" => query(b, args),
+        "palette.tabs" => show(b, false, true),
         // Erst schließen, dann handeln: Sonst nähme die Rückkehr der Tastatur dem Ziel den Fokus wieder weg.
         "palette.run" => {
             b.overlay.hide();
@@ -376,9 +394,10 @@ fn query(b: &mut Browser, args: &Value) {
         loads: b.page.downloads.names().map(|(id, name, url, done)| Load { id, name, url, done }).collect(),
         list: b.palette.list.clone(),
     };
+    let only_tabs = args["only"] == "tabs";
     let store = b.store.clone();
     background(move || {
-        let mut from = from;
+        let mut from = if only_tabs { from.only_tabs() } else { from };
         let words = Words::new(&text);
         let stop = || LATEST.load(Relaxed) != latest;
         for t in from.closed.iter_mut().filter(|t| t.title.is_empty()) { t.title = store.title_of(&t.url).unwrap_or_default() }
@@ -395,6 +414,7 @@ fn query(b: &mut Browser, args: &Value) {
             });
         };
         if words.is_empty() { return answer(vec![], true) }
+        if only_tabs { return answer(from.tabs_for(&words), true) }
         let few = |hits: Vec<Hit>, all: usize| if all < FEW { from.collect(&words, true) } else { hits };
         // Gleich nach dem Start ist der Verlauf noch nicht gelesen. Tabs und Befehle warten nicht auf ihn.
         if !store.ready() {
@@ -448,6 +468,17 @@ mod tests {
         let s = sources();
         let rows = s.merge(s.collect(&Words::new("schule"), false), vec![found("Moodle", "https://moodle.example/", 5.0)]);
         assert_eq!(rows.iter().map(|h| (h.kind, h.id.clone(), h.at)).collect::<Vec<_>>(), [(Kind::Aside, json!(9), 4)]);
+    }
+    #[test]
+    fn list_of_tabs_finds_only_open_tabs_and_all_of_them() {
+        let mut s = sources();
+        s.tabs.extend((10..40).map(|n| page(n, "Glas", "https://glas.example/")));
+        let s = s.only_tabs();
+        let hits = s.tabs_for(&Words::new("glas"));
+        assert_eq!(hits.len(), 32);
+        assert!(hits.iter().all(|h| h.kind == Kind::Tab));
+        assert_eq!(s.tabs_for(&Words::new("verlauf"))[0].id, json!(2));
+        assert!(s.tabs_for(&Words::new("moodle")).is_empty());
     }
     #[test]
     fn small_sources() {
