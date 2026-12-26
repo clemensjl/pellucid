@@ -2,10 +2,13 @@
 import { call, on } from './ipc.js';
 import { t, setLanguage } from './i18n.js';
 import './bar/words.js';
+import './bar/groups-words.js';
 import { state, activeTab, internal, extensionOf } from './bar/state.js';
 import { icon, hostOf } from './bar/icons.js';
 import * as float from './bar/float.js';
 import * as tabs from './bar/tabs.js';
+import * as groups from './bar/groups.js';
+import * as split from './bar/split.js';
 import * as address from './bar/address.js';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +73,7 @@ export function layout() {
   if (key === sent) return;
   sent = key;
   call('layout.set', { top, right, max });
+  split.layout();
 }
 
 // ---- Knöpfe
@@ -137,7 +141,7 @@ function menu(focusFirst) {
     new: () => call('tab.new'), reopen: () => call('tab.reopen'),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
-    full: () => call('win.fullscreen'), find, print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
+    full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
     at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
@@ -145,6 +149,7 @@ function menu(focusFirst) {
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
       { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
@@ -252,7 +257,7 @@ on('popup.blocked', (d) => {
   popups.set(d.tab, list.slice(-5));
   notices();
 });
-on('mini', async (d) => { (await load('./mini/stay.js'))?.show(main, d, ctx); });
+on('mini', async (d) => { (await load('./mini/stay.js'))?.show(d, ctx); });
 on('mini.none', () => address.chip('mini', { icon: 'mini', text: t('mini.none'), ttl: 2600, action: quiet }));
 on('page.failed', (d) => { const tab = state.tabs.find((x) => x.id === d.tab); if (tab) { tab.failed = true; notices(); } });
 
@@ -276,28 +281,35 @@ on('download', (d) => {
 
 // ---- Interne Seiten, Assistent, Lesezeichenleiste
 
-let page = { key: '', clean: null };
+const pages = new Map(); // Tab → {url, clean}
 let ready = false;
-async function drawPage() {
+/** Interne Seiten zeichnet die Oberfläche selbst, jede auf dem Platz ihres Tabs. */
+function drawPage() {
   if (!ready) return;
-  const tab = activeTab();
-  const key = internal(tab) && tab ? `${tab.id}|${tab.url}` : '';
-  if (key === page.key) return;
-  if (page.key.includes('pellucid:bookmarks')) { marks(); address.refreshStar(); }
-  page.clean?.();
-  page = { key, clean: null };
-  main.replaceChildren();
-  if (!key) return;
+  const seen = split.visible().map(byId).filter((x) => x && internal(x));
+  for (const [id, p] of pages) {
+    if (seen.some((x) => x.id === id && x.url === p.url)) continue;
+    pages.delete(id);
+    if (p.url.startsWith('pellucid:bookmarks')) { marks(); address.refreshStar(); }
+    p.clean?.();
+    split.seat(id).replaceChildren();
+  }
+  for (const tab of seen) if (!pages.has(tab.id)) fill(tab);
+}
+async function fill(tab) {
+  const page = { url: tab.url, clean: null };
+  pages.set(tab.id, page);
   const mod = await load('./pages/index.js');
-  if (page.key !== key) return;
-  if (mod) page.clean = mod.show(main, tab.url, ctx);
+  if (pages.get(tab.id) !== page) return;
+  const seat = split.seat(tab.id);
+  if (mod) page.clean = mod.show(seat, tab.url, ctx);
   else {
     const box = document.createElement('div');
     box.className = 'plain';
     const h = document.createElement('h1');
     h.textContent = tab.url === 'pellucid:start' ? state.brand : tabs.titleOf(tab);
     box.append(h);
-    main.append(box);
+    seat.append(box);
   }
 }
 let assistant = null;
@@ -337,13 +349,14 @@ function draw() {
   nav();
   tint();
   notices();
+  split.draw();
   drawPage();
 }
 const byId = (id) => state.tabs.find((x) => x.id === id);
 on('tabs', (d) => {
   const old = new Map(state.tabs.map((x) => [x.id, x]));
-  state.tabs = tabs.merge(d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x)));
-  state.active = d.active;
+  state.tabs = d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x));
+  Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split });
   for (const id of popups.keys()) if (!byId(id)) popups.delete(id);
   draw();
 });
@@ -359,7 +372,8 @@ on('tab', (d) => {
   if (old.failed && !d.loading) d.failed = true;
   state.tabs[i] = d;
   tabs.drawOne(d);
-  if (d.id === state.active) { address.draw(); nav(); tint(); notices(); drawPage(); }
+  if (d.id === state.active) { address.draw(); nav(); tint(); notices(); }
+  drawPage();
 });
 addEventListener('tab-change', draw);
 on('blocked', (d) => {
@@ -399,7 +413,7 @@ on('settings', (d) => {
 });
 on('theme', theme);
 on('shortcut', (name) => ({
-  find, bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
+  find, beside: split.shortcut, bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
 addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
@@ -413,7 +427,7 @@ function still() {
   clearTimeout(calm);
   calm = setTimeout(() => body.classList.remove('still'), 120);
 }
-addEventListener('resize', () => { still(); layout(); tabs.layout(); });
+addEventListener('resize', () => { still(); layout(); tabs.layout(); split.layout(); drawPage(); });
 
 // ---- Start
 

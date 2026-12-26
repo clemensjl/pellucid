@@ -1,12 +1,13 @@
 // Platz der Webseite im Hauptfenster, solange ihr Video im Mini-Player läuft: ein ruhiges Standbild und der Weg zurück.
 import sheet from './stay.css' with { type: 'css' };
 import { icon } from '../bar/icons.js';
+import { seat, visible } from '../bar/split.js';
 document.adoptedStyleSheets.push(sheet);
 
 let box = null;
-export function show(main, { tab, on, still }, { state, call, t }) {
+export function show({ tab, on, still }, { call, t }) {
   if (box?.dataset.tab === String(tab) || on) { box?.remove(); box = null; }
-  if (!on || tab !== state.active) return;
+  if (!on || !visible().includes(tab)) return;
   box = document.createElement('div');
   box.id = 'mini-stay';
   box.dataset.tab = tab;
@@ -23,5 +24,5 @@ export function show(main, { tab, on, still }, { state, call, t }) {
   const card = document.createElement('div');
   card.append(icon('mini'), note, back);
   box.append(card);
-  main.append(box);
+  seat(tab).append(box);
 }

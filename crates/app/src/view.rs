@@ -95,11 +95,17 @@ impl View {
         }
     }
 
+    /// Rückt nur den Rahmen, die Seite darin rechnet noch nicht neu. Danach gehört `bounds` gerufen.
+    pub fn slide(&self, r: RECT) {
+        self.at.set(None);
+        unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+
     pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
-    /// Fläche in den Maßen, die sie jetzt hat, am linken Rand und ab `top`.
-    pub fn place_in(&self, top: i32) -> RECT {
+    /// Fläche in den Maßen, die sie jetzt hat, von dieser Ecke aus.
+    pub fn place_in(&self, left: i32, top: i32) -> RECT {
         let c = window::client(self.host);
-        RECT { left: 0, top, right: c.right, bottom: top + c.bottom }
+        RECT { left, top, right: left + c.right, bottom: top + c.bottom }
     }
     /// Zieht mitsamt der laufenden Seite in ein anderes Fenster um.
     pub fn move_to(&self, parent: HWND, on_top: bool) {
@@ -118,6 +124,13 @@ impl View {
         }
     }
 
+    /// Meldet die sichtbare Seite noch einmal als gezeigt. Erweiterungen halten den zuletzt gezeigten Tab für den aktiven.
+    pub fn again(&self) {
+        if self.shown.get() == Some(true) { unsafe { _ = self.controller.SetIsVisible(false); _ = self.controller.SetIsVisible(true); } }
+    }
+    pub fn raise(&self) {
+        unsafe { _ = SetWindowPos(self.host, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
     /// Direkt unter diese andere View, damit sie noch zu sehen bleibt.
     pub fn below(&self, other: &View) {
         unsafe { _ = SetWindowPos(self.host, Some(other.host), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };

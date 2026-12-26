@@ -1,0 +1,28 @@
+/* Zwei Seiten nebeneinander. Zwischen ihnen und als schmaler Rand darüber scheint das Glas durch. */
+.seat { position: absolute; inset: 0; overflow: auto }
+#split { position: absolute; inset: 0; pointer-events: none }
+.split-mark { position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--ink-2); opacity: 0; transition: opacity var(--fast) }
+#split .split-mark + .split-mark { width: auto }
+.split-mark.on { opacity: 1 }
+.blur .split-mark.on { opacity: .45 }
+.split-grip { position: absolute; top: 0; bottom: 0; width: 10px; outline: 0 }
+.split-grip::before { content: ""; position: absolute; left: 3px; top: calc(50% - 22px); width: 4px; height: 44px; border-radius: 2px; background: var(--ink-3); opacity: .6; transition: opacity var(--fast), transform var(--fast) var(--out) }
+.dragging > .split-grip::before { opacity: 1; background: var(--ink); transform: scaleY(1.25) }
+.split-grip:focus-visible::before { opacity: 1; background: var(--ink); outline: 2px solid var(--focus); outline-offset: 2px }
+/* Hier landet der gezogene Tab. */
+.landing { position: absolute; top: 8px; bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 24px; font-size: var(--t-m); font-weight: 600; color: var(--ink) }
+.landing.left { left: 0 }
+.landing.right { right: 0 }
+.landing::before { content: ""; position: absolute; inset: 0 8px; border-radius: var(--r-l); background: var(--hover); box-shadow: inset 0 0 0 2px var(--ink-2); animation: landing var(--mid) var(--out) }
+.landing > * { position: relative; flex: none }
+.landing > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+@keyframes landing { from { opacity: 0; transform: scale(.97) } }
+/* In der Leiste teilen sich die beiden eine Scheibe. */
+.tab.beside .face-in::before { opacity: 1 }
+.tab.pair-l { padding-right: 0 }
+.tab.pair-r { padding-left: 0 }
+.tab.pair-l .face-in { border-radius: var(--r-m) 0 0 var(--r-m) }
+.tab.pair-r .face-in { border-radius: 0 var(--r-m) var(--r-m) 0 }
+.tab.pair-r::after { opacity: 0 }
+@media (forced-colors: active) { .split-mark.on, .split-grip::before { background: Highlight; forced-color-adjust: none } }
+@media (prefers-reduced-motion: reduce) { .landing::before { animation: none } .dragging > .split-grip::before { transform: none } }

@@ -178,27 +178,29 @@ pub fn main_back(b: &mut Browser) {
     // Beim Zurückholen aus der Taskleiste kommt die Meldung schon, bevor es wieder groß ist.
     if b.minimized() { return }
     b.mini.watch += 1;
-    if b.mini.held.as_ref().is_some_and(|h| h.tab == b.active && !h.by_hand) { give_back(b) }
+    if b.mini.held.as_ref().is_some_and(|h| b.visible(h.tab) && !h.by_hand) { give_back(b) }
 }
 
 fn look(b: &mut Browser, nr: u32, hits: u32) {
     if nr != b.mini.watch { return }
-    let tab = b.active;
+    // Nebeneinander zählt die Seite, die schon klein läuft oder zu hören ist.
+    let seen = b.visible_tabs();
+    let tab = seen.iter().copied().find(|t| holds(b, *t)).or(seen.iter().copied().find(|t| audible(b, *t))).unwrap_or(b.active);
     let gone = b.minimized();
     let mut hits = hits;
     if let Some(h) = b.mini.held.as_ref().filter(|h| h.tab == tab) {
         // Das andere Fenster ist wieder weg, ohne dass der Browser nach vorn kam.
-        let free = !gone && !h.by_hand && covered(b, &h.spot) < 0.15;
+        let free = !gone && !h.by_hand && covered(b, tab, &h.spot) < 0.15;
         hits = if free { hits + 1 } else { 0 };
         if hits >= 2 { hits = 0; give_back(b) }
     } else if b.mini.searching.is_none() && may_start(b, tab) {
         let loud = audible(b, tab);
         if let Some(m) = b.mini.miss.as_mut().filter(|_| !loud) { m.loud = false }
         // Erst grob über die ganze Seite, die Webseite selbst wird nur gefragt, wenn wirklich etwas davorliegt.
-        let near = || gone || covered(b, &whole(b)) > 0.05;
+        let near = || gone || covered(b, tab, &whole(b, tab)) > 0.05;
         let go = match b.mini.miss.as_ref().filter(|m| m.tab == tab && b.tab(tab).is_some_and(|t| t.url == m.url)) {
             None => near(),
-            Some(m) => m.free.is_some_and(|at| gone || covered(b, &at) > 0.6)
+            Some(m) => m.free.is_some_and(|at| gone || covered(b, tab, &at) > 0.6)
                 // Ohne Ton lohnt sich kein zweites Mal. Fängt welcher an, dann bald.
                 || loud && m.at.elapsed() >= if m.loud { m.pause() } else { Duration::from_secs(4) } && near(),
         };
@@ -208,15 +210,15 @@ fn look(b: &mut Browser, nr: u32, hits: u32) {
     ui_thread::after(LOOK, move |b| look(b, nr, hits));
 }
 
-fn whole(b: &Browser) -> Spot {
-    let (c, s) = (b.page_area(), window::scale(b.hwnd));
+fn whole(b: &Browser, tab: u32) -> Spot {
+    let (c, s) = (b.area_of(tab), window::scale(b.hwnd));
     let (w, h) = (frame::width(&c) / s, frame::height(&c) / s);
     Spot { w, h, shown: 1.0, dpr: s, inner: (w, h), ..Spot::default() }
 }
 
 /// Anteil des Videos, der hinter fremden Fenstern liegt, an 35 Stellen geprüft.
-fn covered(b: &Browser, at: &Spot) -> f64 {
-    let area = b.page_area();
+fn covered(b: &Browser, tab: u32, at: &Spot) -> f64 {
+    let area = b.area_of(tab);
     let mut zero = POINT { x: area.left, y: area.top };
     unsafe { _ = ClientToScreen(b.hwnd, &mut zero) };
     let me = std::process::id();
@@ -234,8 +236,8 @@ fn covered(b: &Browser, at: &Spot) -> f64 {
 /// Ist der Anlass noch gültig? Läuft, sobald das Video gefunden ist.
 fn still_wanted(b: &Browser, tab: u32, nr: u32, why: Why, at: &Spot) -> bool {
     nr == b.mini.nr && view(b, tab).is_some() && !ai_bridge::acting(b, tab) && (why == Why::Hand || wanted(b)) && match why {
-        Why::Left => b.active != tab,
-        Why::Away => b.active == tab && (b.minimized() || !window::is_active(b.hwnd) && covered(b, at) > 0.6),
+        Why::Left => !b.visible(tab),
+        Why::Away => b.visible(tab) && (b.minimized() || !window::is_active(b.hwnd) && covered(b, tab, at) > 0.6),
         Why::Hand => true,
     }
 }
@@ -282,7 +284,7 @@ fn life(tab: u32, nr: u32, why: Why) {
         });
         return;
     };
-    let go = ask(move |b| still_wanted(b, tab, nr, why, &spot).then(|| b.active == tab && !b.minimized()));
+    let go = ask(move |b| still_wanted(b, tab, nr, why, &spot).then(|| b.visible(tab) && !b.minimized()));
     let Some(Some(seen)) = go else { return ui_thread::remote(move |b| nothing(b, tab, nr, Some(spot))) };
     // Bleibt der leere Platz im Hauptfenster zu sehen, steht dort solange ein Standbild.
     let still = if seen { video.still() } else { None };
@@ -346,7 +348,7 @@ fn nothing(b: &mut Browser, tab: u32, nr: u32, spot: Option<Spot>) {
     if b.mini.parked.take_if(|t| *t == tab).is_some() { home(b, tab, None) }
     let Some(url) = b.tab(tab).map(|t| t.url.clone()) else { return };
     let n = b.mini.miss.as_ref().filter(|m| m.tab == tab && m.url == url).map_or(0, |m| m.n) + 1;
-    let free = spot.filter(|at| !b.minimized() && covered(b, at) <= 0.6);
+    let free = spot.filter(|at| !b.minimized() && covered(b, tab, at) <= 0.6);
     b.mini.miss = Some(Miss { tab, url, n, at: Instant::now(), loud: audible(b, tab), free });
 }
 
@@ -378,7 +380,7 @@ fn take(b: &mut Browser, tab: u32, nr: u32, why: Why, spot: Spot, state: Value, 
     let Some(rect) = b.mini.places.start(spot.w / spot.h, b.hwnd) else { return false };
     // Von der Seite selbst: Minimiert hat das Hauptfenster keine Größe.
     let page = (spot.inner.0 * spot.dpr / scale, spot.inner.1 * spot.dpr / scale);
-    let Some(old) = view(b, tab).map(|v| v.place_in(b.page_area().top)) else { return false };
+    let Some(old) = view(b, tab).map(|v| v.place_in(b.area_of(tab).left, b.area_of(tab).top)) else { return false };
     b.mini.parked = None;
     b.mini.searching = None;
     b.mini.miss = None;
@@ -487,8 +489,8 @@ fn home(b: &mut Browser, tab: u32, old: Option<RECT>) {
         devtools(&v.web, "", "Emulation.clearDeviceMetricsOverride", &json!({}), |_| {});
         v.move_to(b.hwnd, true);
         let c = window::client(b.hwnd);
-        if c.right > 0 && c.bottom > 0 { b.place(v) } else if let Some(old) = old { v.bounds(old) }
-        v.show(b.active == tab);
+        if c.right > 0 && c.bottom > 0 { b.place(tab, v) } else if let Some(old) = old { v.bounds(old) }
+        v.show(b.visible(tab));
         // Beim Umzug verliert die Seite die Tastatur. Hat sie inzwischen die Leiste, bleibt sie dort.
         let owed = b.mini.owed.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
         if b.active == tab && window::is_active(b.hwnd) && (owed || unsafe { GetFocus() } == b.hwnd) { v.focus() }
