@@ -74,6 +74,8 @@ def main():
         ('Microsoft WebView2 Loader', read(os.path.join(OWN, 'webview2-loader.txt'))),
         ('Mozilla Readability 0.6.0', read(os.path.join(OWN, 'readability.txt'))),
     ]
+    pdfium = os.path.join(OWN, 'pdfium')
+    parts += [(f'PDFium: {os.path.splitext(f)[0]}', read(os.path.join(pdfium, f))) for f in sorted(os.listdir(pdfium))]
     parts += sorted((('\n'.join(sorted(names)), text) for text, names in texts.items()), key=lambda x: x[0])
     line = '=' * 78
     out = '\n\n'.join(f'{line}\n{head}\n{line}\n\n{text}' for head, text in parts) + '\n'

@@ -15,6 +15,7 @@ mod mini;
 mod overlay;
 mod page;
 mod palette;
+mod pdf;
 mod preload;
 mod reader;
 mod shield_bridge;
@@ -43,6 +44,11 @@ pub fn background(job: impl FnOnce() + Send + 'static) {
 
 fn main() -> windows::core::Result<()> {
     let started = std::time::Instant::now();
+    // Der abgesicherte Prozess für PDFs. Er ist diese exe, macht aber nichts von dem, was hier folgt.
+    if std::env::args().nth(1).as_deref() == Some(pellucid_pdf::worker::SWITCH) {
+        pellucid_pdf::worker::run(&std::env::args().skip(2).collect::<Vec<_>>());
+        return Ok(());
+    }
     let mut urls = Vec::new();
     let mut dir = None;
     let mut uninstall = false;
@@ -66,6 +72,7 @@ fn main() -> windows::core::Result<()> {
         if uninstall {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
             update::uninstall(&dir);
+            pellucid_pdf::host::uninstall();
             return Ok(());
         }
         // Läuft Pellucid schon, bekommt das offene Fenster die Adresse. Testprofile laufen daneben.

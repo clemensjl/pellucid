@@ -14,6 +14,7 @@ ureq = { version = "3.6", default-features = false, features = ["native-tls-no-d
 pellucid-store = { path = "../store" }
 pellucid-shield = { path = "../shield" }
 pellucid-ai = { path = "../ai" }
+pellucid-pdf = { path = "../pdf" }
 # Prüft die Unterschrift der Updates. Eine Datei, keine weiteren Abhängigkeiten.
 ed25519-compact = { version = "2.6", default-features = false, features = ["std"] }
 webview2-com = "0.39.1"

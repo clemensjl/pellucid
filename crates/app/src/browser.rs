@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -74,6 +74,7 @@ pub struct Browser {
     pub split: split::Split,
     pub started: Instant,
     pub page: page::State,
+    pub pdf: pdf::State,
     pub update: update::State,
     pub extensions: Extensions,
     pub mini: mini::Mini,
@@ -180,7 +181,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         b.groups.restore_aside(&session);
@@ -487,6 +488,7 @@ impl Browser {
 
     pub fn close(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
+        if !pdf::may_close(self, id) { return }
         mini::forget(self, id);
         let beside = self.partner(id);
         let gone = self.tabs.remove(i);
@@ -520,6 +522,7 @@ impl Browser {
     }
 
     pub fn go(&mut self, id: u32, url: &str) {
+        if !pdf::may_go(self, id, url) { return self.emit_tab(id) }
         self.wake_view(id);
         mini::release(self, id);
         self.save_soon();
@@ -535,8 +538,8 @@ impl Browser {
             page::closing(self, id, view);
             if self.active == id { self.page_fullscreen(false) }
             self.arrange();
-        } else if let Some(v) = &tab.view {
-            v.navigate(url);
+        } else if tab.view.is_some() {
+            pdf::open(self, id, url);
             self.focus_tab(id);
         } else {
             self.wake(id);
@@ -546,6 +549,7 @@ impl Browser {
 
     fn wake_view(&mut self, id: u32) {
         if let Some(t) = self.tab_mut(id) { page::rouse(t) }
+        pdf::roused(self, id);
     }
 
     /// Weckt einen schlafenden Tab oder legt seine WebView an, falls er noch keine hat.
@@ -556,6 +560,7 @@ impl Browser {
         let Some(tab) = self.tab_mut(id) else { return };
         if tab.internal() || tab.view.is_some() || tab.loading { return }
         tab.loading = true;
+        pdf::prepare(self, id);
         View::create(&env, hwnd, false, move |b, view| {
             let Ok(view) = view else { return b.patch(id, |t| t.loading = false) };
             let Some(url) = b.awaits_view(id) else { return };
@@ -563,7 +568,7 @@ impl Browser {
             if let Some(t) = b.tab_mut(id) { t.veiled = true }
             // Länger als das wartet niemand vor einer leeren Fläche, ohne zu wissen, ob etwas kommt.
             ui_thread::after(1000, move |b| b.unveil(id));
-            if let Some(v) = b.tab(id).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
+            pdf::open(b, id, &url);
             if b.visible(id) { b.arrange() }
             if b.active == id { b.focus_page() }
         });
@@ -769,6 +774,7 @@ impl Browser {
 
     /// `fresh`: neues Dokument. Sonst hat die Seite nur ihre Adresse gewechselt, wie YouTube beim nächsten Video.
     fn navigated(&mut self, id: u32, url: String, fresh: bool) {
+        let url = pdf::navigated(self, id, url);
         let page = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
         let Some(tab) = self.tab_mut(id) else { return };
         if page(&tab.url) != page(&url) {
@@ -961,12 +967,13 @@ impl Browser {
     }
 
     pub fn quit(&mut self) {
-        if !page::may_quit(self) || update::before_quit(self) { return }
+        if !pdf::may_quit(self) || !page::may_quit(self) || update::before_quit(self) { return }
         // Nach einem Update bleibt dieser Prozess noch kurz. Er darf dann nichts mehr tun, auch nicht in der Datenbank.
         ai_bridge::end_all(self);
         import_bridge::cancel();
         self.store.save_session(&self.session());
         self.tabs.clear();
+        self.pdf = Default::default();
         extensions::engine_gone(self);
         self.mini = Default::default();
         self.preload = Default::default();
@@ -1084,7 +1091,11 @@ impl Browser {
         }
     }
 
+    /// Suchleiste, verlangt aus einer eigenen Anzeige im Tab.
+    pub fn command_find(&mut self) { self.shortcut("find") }
+
     fn navigate_command(&mut self, id: u32, cmd: &str) {
+        if matches!(cmd, "reload" | "hard") && pdf::reload(self, id) { return }
         let Some(tab) = self.tab(id) else { return };
         let Some(view) = &tab.view else { return };
         unsafe {

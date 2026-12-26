@@ -1,0 +1,4 @@
+The Rust Standard Library is dual-licensed under Apache 2.0 and MIT terms.
+Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+Unicode data in library/core/src/unicode: Unicode-3.0, Copyright 1991-2024 Unicode, Inc.
+Full notice of all parts: https://doc.rust-lang.org/COPYRIGHT-library.html
