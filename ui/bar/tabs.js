@@ -322,7 +322,7 @@ function menuFor(tab, at, focusFirst) {
   const right = state.tabs.slice(i + 1).filter((x) => !x.pinned);
   const inner = tab.url.startsWith('pellucid:');
   open('menu', {
-    at, w: 284, h: 520, onPick: ({ id }) => ({
+    at, w: 304, h: 520, onPick: ({ id }) => ({
       reload: () => call('nav.reload', { id: tab.id }),
       copy: () => call('tab.duplicate', { id: tab.id }),
       pin: () => call('tab.pin', { id: tab.id, on: !tab.pinned }),

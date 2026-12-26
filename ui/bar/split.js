@@ -116,7 +116,7 @@ on('split.share', (d) => {
 
 export const items = (tab) => (pairOf(tab.id)
   ? [{ id: 'swap', label: t('split.swap'), icon: 'swap' }, { id: 'part', label: t('split.part') }]
-  : [{ id: 'beside', label: t('split.open'), icon: 'split', hint: `${t('key.ctrl')}+${t('key.shift')}+D` }]);
+  : [{ id: 'beside', label: t(tab.id === state.active ? 'split.open' : 'split.beside'), icon: 'split', hint: tab.id === state.active ? `${t('key.ctrl')}+${t('key.shift')}+D` : '' }]);
 export const acts = (tab, at, focusFirst) => ({
   swap: () => call('split.swap', { tab: tab.id }),
   part: () => call('split.close', { tab: tab.id }),
