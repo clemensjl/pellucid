@@ -10,7 +10,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
@@ -19,6 +19,11 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `tab.reopen` | `group?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe |
 | `tab.focus` | | gibt die Tastatur an die Webseite zurück |
 | `tab.move` | `id, index, group?` | `index` zählt ohne den Tab selbst. Ohne `group` gehört er zur Gruppe, wenn er zwischen zwei ihrer Tabs landet |
+| `split.open` | `tab, beside, side?` | stellt `tab` neben `beside`, `side`: "left" oder "right" (Vorgabe), und macht ihn aktiv. Gehört einer schon zu einem Paar, löst sich dieses |
+| `split.close/swap` | `tab?` | Teilung aufheben, Seiten tauschen. Ohne `tab` das Paar des aktiven Tabs |
+| `split.share` | `share` | Anteil der linken Seite, 0.05 bis 0.95. Jede Seite bleibt mindestens 320 CSS-Pixel breit |
+| `split.focus` | `tab` | macht die andere sichtbare Seite aktiv, ohne die Tastatur zu holen (Klick in eine interne Seite) |
+| `split.preview` | `beside, side?` | beim Ziehen eines Tabs an den Rand: zeigt `beside` auf einer Hälfte und lässt `side` frei. Ohne `side` steht `beside` wieder allein |
 | `group.new` | `tabs:[id], name?, color?` | id. Farben: blue, teal, green, amber, red, pink, violet, gray (`--group-…` in `tokens.css`) |
 | `group.add` | `id, tabs` | hängt Tabs hinten an |
 | `group.set` | `id, name?, color?, collapsed?` | Steht der aktive Tab in einer Gruppe, die zugeht, kommt der zuletzt benutzte sichtbare nach vorn |
@@ -83,8 +88,10 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active, groups, aside}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
+
+`split`: `[{left, right, share}]`, Tabs, die nebeneinander offen sind. Sie stehen in der Leiste beisammen und in derselben Gruppe, außer einer ist angeheftet. `tab.move` bewegt beide. `active` ist immer genau ein Tab, der andere ist nur zu sehen. In Rust gilt darum: Ob eine Seite zu sehen ist, sagt `b.visible(id)` und nicht `b.active == id`, wo sie liegt, sagt `b.area_of(id)` und nicht `b.page_area()`. In der Oberfläche sagen das `visible()` und `seat(id)` aus `ui/bar/split.js`. Im gespeicherten Tab steht der Partner als `beside {tab, share}`, `tab` ist die Stelle in der Liste.
 `ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.

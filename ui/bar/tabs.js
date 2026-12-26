@@ -7,6 +7,7 @@ import { icon, siteIcon, hostOf } from './icons.js';
 import { open } from './float.js';
 import { strip, run, lit, bar, els, set } from './strip.js';
 import * as groups from './groups.js';
+import * as split from './split.js';
 import * as drag from './drag.js';
 
 const PIN = 40;
@@ -68,13 +69,14 @@ function paint(el, tab) {
     sound.setAttribute('aria-label', t(tab.muted ? 'tab.unmute' : 'tab.mute'));
   });
   for (const key of ['loading', 'pinned', 'asleep']) set(el, key, tab[key], (v) => el.classList.toggle(key, v));
-  const group = groups.of(tab);
-  set(el, 'label', [text, group && groups.nameOf(group), tab.asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
+  const group = groups.of(tab), pair = split.pairOf(tab.id);
+  set(el, 'beside', !!pair, (v) => el.classList.toggle('beside', v));
+  set(el, 'label', [text, pair && t('split.label'), group && groups.nameOf(group), tab.asleep && t('tab.asleep')].filter(Boolean).join(', '), (v) => { el.ariaLabel = v; });
 }
 
 // ---- Bauplan und Lage
 
-/** `{tab, pinned}`, `{chip, packed}`, `{end}`. Tabs eingeklappter Gruppen stehen in `inside` ihres Schilds. */
+/** `{tab, pinned, join}`, `join` 'l' oder 'r' bei zwei Tabs, die nebeneinander offen sind und hier beisammenstehen. `{chip, packed}`, `{end}`. Tabs eingeklappter Gruppen stehen in `inside` ihres Schilds. */
 export function pieces() {
   const list = [];
   let group = null, chip = null;
@@ -87,7 +89,12 @@ export function pieces() {
       group = g;
     }
     if (chip?.packed) chip.inside.push(tab.id);
-    else list.push({ tab: tab.id, pinned: tab.pinned });
+    else {
+      const p = split.pairOf(tab.id), before = list.at(-1);
+      const right = p?.right === tab.id && before?.tab === p.left && !before.pinned && !tab.pinned;
+      if (right) before.join = 'l';
+      list.push({ tab: tab.id, pinned: tab.pinned, join: right ? 'r' : '' });
+    }
   }
   end();
   return list;
@@ -140,6 +147,7 @@ export function layout(list = drag.pieces() ?? pieces()) {
   strip.style.width = `${shown}px`;
   run.style.width = `${total}px`;
   const chips = new Map();
+  const bright = drag.carries() || state.active;
   let current = null;
   list.forEach((p, i) => {
     if (p.end) { current.to = p.x; current = null; return; }
@@ -164,10 +172,11 @@ export function layout(list = drag.pieces() ?? pieces()) {
     widen(el, p.w);
     const next = list[i + 1];
     set(el, 'last', !next || !next.tab, (v) => el.classList.toggle('last', v));
-    if (p.tab === state.active) widen(lit, p.w - 4);
+    set(el, 'join', p.join, (v) => { el.classList.toggle('pair-l', v === 'l'); el.classList.toggle('pair-r', v === 'r'); });
+    if (p.tab === bright) widen(lit, p.w - 4);
     if (drag.holds(p)) return;
     move(el, p.x);
-    if (p.tab === state.active) move(lit, p.x);
+    if (p.tab === bright) move(lit, p.x);
   });
   groups.lines(chips);
   // Der Plus-Knopf sitzt im Layout schon am Ziel und gleitet nur optisch nach.
@@ -287,6 +296,7 @@ function menuFor(tab, at, focusFirst) {
       mute: () => call('tab.mute', { id: tab.id, on: !tab.muted }),
       group: () => groups.choose(tab, at, focusFirst),
       ungroup: () => groups.leave(tab),
+      ...split.acts(tab, at, focusFirst),
       close: () => closeTab(tab.id),
       others: () => others.forEach((x) => call('tab.close', { id: x.id })),
       right: () => right.forEach((x) => call('tab.close', { id: x.id })),
@@ -299,6 +309,7 @@ function menuFor(tab, at, focusFirst) {
       { id: 'mute', label: t(tab.muted ? 'tab.unmute' : 'tab.mute'), icon: tab.muted ? 'sound' : 'muted', off: inner },
       { id: 'mini', label: t('tab.mini'), icon: 'mini', off: inner || tab.asleep },
       { sep: true },
+      ...split.items(tab),
       ...groups.items(tab),
       { sep: true },
       { id: 'close', label: t('tab.close'), icon: 'close', hint: `${t('key.ctrl')}+W` },

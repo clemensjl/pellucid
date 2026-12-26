@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{collections::{HashMap, HashSet}, time::{Duration, Instant, SystemTime}};
 
-use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page};
+use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page, split};
 
 /// Namen der Farben, die Werte dazu stehen in `ui/tokens.css`.
 const COLORS: [&str; 8] = ["blue", "teal", "green", "amber", "red", "pink", "violet", "gray"];
@@ -89,7 +89,8 @@ pub fn tidy(b: &mut Browser) {
     let used: HashSet<u32> = b.tabs.iter().map(|t| t.group).collect();
     b.groups.list.retain(|g| used.contains(&g.id));
     let now: Vec<_> = b.tabs.iter().map(|t| (t.id, t.pinned, t.group)).collect();
-    let want = order(&now);
+    let mut want = order(&now);
+    split::tidy(b, &mut want);
     if want.iter().eq(now.iter().map(|t| &t.0)) { return }
     let at: HashMap<u32, usize> = want.into_iter().enumerate().map(|(i, id)| (id, i)).collect();
     b.tabs.sort_by_key(|t| at.get(&t.id).copied().unwrap_or(usize::MAX));
@@ -105,6 +106,7 @@ fn revive(b: &mut Browser, tabs: &[Value], at: usize, group: u32) -> Vec<u32> {
         if let Some(tab) = b.tabs.pop() { let to = (at + i).min(b.tabs.len()); b.tabs.insert(to, tab) }
         ids.push(id);
     }
+    split::restore(b, &ids, tabs);
     ids
 }
 
@@ -128,6 +130,8 @@ fn close_all(b: &mut Browser, ids: &[u32]) {
         ai_bridge::closed(b, *id);
     }
     tidy(b);
+    split::refresh(b);
+    b.arrange();
     b.changed();
 }
 
@@ -181,16 +185,17 @@ pub fn shift(b: &mut Browser, ids: &[u32], index: usize) {
 }
 
 /// Gruppe einer neuen Stelle, wenn niemand eine nennt: Zwischen zwei Tabs derselben gehört man dazu, am Rand der eigenen bleibt man.
-pub fn group_at(b: &Browser, id: u32, index: usize) -> u32 {
-    let rest: Vec<u32> = b.tabs.iter().filter(|t| t.id != id).map(|t| t.group).collect();
+pub fn group_at(b: &Browser, ids: &[u32], index: usize) -> u32 {
+    let rest: Vec<u32> = b.tabs.iter().filter(|t| !ids.contains(&t.id)).map(|t| t.group).collect();
     let (left, right) = (index.checked_sub(1).and_then(|i| rest.get(i)).copied().unwrap_or(0), rest.get(index).copied().unwrap_or(0));
-    let own = b.tab(id).map_or(0, |t| t.group);
+    let own = ids.first().and_then(|id| b.tab(*id)).map_or(0, |t| t.group);
     if left == right || own == left { left } else if own == right { right } else { 0 }
 }
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let id = args["id"].as_u64().unwrap_or(0) as u32;
     let tabs: Vec<u32> = args["tabs"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|v| v as u32).filter(|id| b.tab(*id).is_some()).collect();
+    let tabs = split::whole(b, &tabs);
     match cmd {
         "group.new" => {
             let Some(first) = tabs.first().copied() else { return reply.send(Err("Kein Tab".into())) };
@@ -233,7 +238,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "group.close" | "group.aside" => {
             let ids = members(b, id);
             let (Some(g), Some(at)) = (b.groups.list.iter().find(|g| g.id == id), b.tabs.iter().position(|t| t.group == id)) else { return reply.ok() };
-            let tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
+            let mut tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
+            split::mark(b, &ids, &mut tabs);
             let (name, color) = (g.name.clone(), g.color.clone());
             if cmd == "group.close" { b.closed.push(Closed { tabs, at, group: Some((id, name, color)), whole: true }) }
             else { b.groups.aside.insert(0, Aside { id, name, color, time: now(), tabs }) }

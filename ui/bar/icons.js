@@ -56,6 +56,8 @@ const paths = {
   group: '<rect x="3.400" y="3.400" width="13.200" height="13.200" rx="3.200" stroke-dasharray="2.600 2.500"/><rect x="7" y="7" width="6" height="6" rx="1.600"/>',
   shelf: '<path d="M3.600 11.200h3.600l1.200 2h3.200l1.200-2h3.600"/><path d="M5.600 4.600h8.800l2 6.600v2.800a1.600 1.600 0 0 1-1.600 1.600H5.200a1.600 1.600 0 0 1-1.600-1.600v-2.800Z"/>',
   pen: '<path d="M4.400 15.600l.7-3.100 7.700-7.700a1.700 1.700 0 0 1 2.400 2.400l-7.700 7.700Z"/>',
+  split: '<rect x="3.400" y="4.400" width="13.200" height="11.200" rx="2"/><path d="M10 4.400v11.200"/>',
+  swap: '<path d="M4 7.400h11.600M12.800 4.600l2.800 2.800-2.800 2.800M16 12.800H4.400M7.200 10l-2.800 2.800 2.800 2.800"/>',
   quit: '<path d="M10 3.600v6.200M6.400 5.600a5.900 5.900 0 1 0 7.200 0"/>',
 };
 // Suchmaschinen, vereinfacht nachgezeichnet, damit sie bei 20 Pixeln klar bleiben.

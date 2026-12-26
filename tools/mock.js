@@ -1,4 +1,4 @@
-// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside
+// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside, ?split (Tab 2 und 3 nebeneinander, ?split=start: zwei Startseiten)
 // Das Overlay liegt als Rahmen über der Seite und spricht über das Elternfenster.
 (() => {
   if (parent !== window && parent.mock) {
@@ -11,7 +11,7 @@
   const emit = (event, data) => listeners.forEach((f) => f({ data: { event, data } }));
   const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: true, blocked: 12, asleep: false, group: 0, ...more });
   const s = {
-    groups: [], aside: [],
+    groups: [], aside: [], split: [],
     tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
     active: 1,
     settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
@@ -31,14 +31,28 @@
     }
   }
   if (q.has('aside')) s.aside = [{ id: 70, name: 'Privat', color: 'red', time: Date.now() - 3 * 864e5, count: 5, title: 'x' }, { id: 71, name: q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamten' : '', color: 'blue', time: Date.now(), count: 1, title: 'Eine Seite ohne Gruppenname' }];
+  if (q.has('split')) {
+    if (q.get('split') === 'start') s.tabs[s.tabs.findIndex((t) => t.id === 2)] = tab(2, 'pellucid:start', '');
+    s.split = [q.get('split') === 'start' ? { left: 1, right: 2, share: .5 } : { left: 2, right: 3, share: .5 }];
+    if (!q.has('active')) s.active = 2;
+  }
+  const pairOf = (id) => s.split.find((p) => p.left === id || p.right === id);
   const tidy = () => {
+    s.split = s.split.filter((p) => s.tabs.some((t) => t.id === p.left) && s.tabs.some((t) => t.id === p.right));
+    for (const p of s.split) {
+      const right = s.tabs.find((t) => t.id === p.right), left = s.tabs.find((t) => t.id === p.left);
+      if (right.pinned || left.pinned) continue;
+      right.group = left.group;
+      s.tabs = s.tabs.filter((t) => t !== right);
+      s.tabs.splice(s.tabs.indexOf(left) + 1, 0, right);
+    }
     const out = s.tabs.filter((t) => t.pinned), rest = s.tabs.filter((t) => !t.pinned);
     for (const t of out) t.group = 0;
     for (const t of rest) if (!out.includes(t)) out.push(...(t.group ? rest.filter((x) => x.group === t.group) : [t]));
     s.tabs = out;
     s.groups = s.groups.filter((g) => out.some((t) => t.group === g.id));
   };
-  const tabs = () => { tidy(); emit('tabs', structuredClone({ tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside.map(({ tabs, ...a }) => a) })); };
+  const tabs = () => { tidy(); emit('tabs', structuredClone({ tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside.map(({ tabs, ...a }) => a), split: s.split })); };
   const shift = (ids, index) => { const moved = s.tabs.filter((t) => ids.includes(t.id)); s.tabs = s.tabs.filter((t) => !ids.includes(t.id)); s.tabs.splice(index, 0, ...moved); };
   const away = (gone) => { if (gone.includes(s.active)) s.active = (s.tabs.find((t) => !gone.includes(t.id) && !s.groups.some((g) => g.id === t.group && g.collapsed)) ?? { id: handlers['tab.new']({}) }).id; };
   const take = (id) => { const g = s.groups.find((g) => g.id === id), all = s.tabs.filter((t) => t.group === id); away(all.map((t) => t.id)); s.tabs = s.tabs.filter((t) => t.group !== id); return { ...g, tabs: all, count: all.length, time: Date.now(), title: all[0]?.title }; };
@@ -59,7 +73,7 @@
     'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
     'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
     'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
     'tab.select': (a) => { s.active = a.id; const g = s.groups.find((g) => g.id === s.tabs.find((t) => t.id === a.id)?.group); if (g) g.collapsed = false; tabs(); },
     'group.new': (a) => { const id = Math.max(0, ...s.groups.map((g) => g.id)) + 1; const at = s.tabs.findIndex((t) => t.id === a.tabs[0]); group(id, a.name ?? '', 'green'); s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = id; }); shift(a.tabs, at); tabs(); return id; },
@@ -71,10 +85,15 @@
     'group.aside': (a) => { s.aside.unshift(take(a.id)); tabs(); },
     'group.back': (a) => { const g = s.aside.find((g) => g.id === a.id); s.aside = s.aside.filter((x) => x !== g); bring({ ...g, tabs: g.tabs ?? [tab(700 + g.id, 'https://zurueck.example/', 'Zurückgeholt', '', { group: g.id })] }); },
     'group.forget': (a) => { s.dropped = s.aside.find((g) => g.id === a.id); s.aside = s.aside.filter((g) => g.id !== a.id); tabs(); }, 'group.keep': () => { s.aside.push(s.dropped); tabs(); },
+    'split.open': (a) => { s.split = s.split.filter((p) => ![p.left, p.right].some((id) => id === a.tab || id === a.beside)); s.split.push(a.side === 'left' ? { left: a.tab, right: a.beside, share: .5 } : { left: a.beside, right: a.tab, share: .5 }); s.active = a.tab; tabs(); },
+    'split.focus': (a) => { s.active = a.tab; tabs(); }, 'split.close': (a) => { s.split = s.split.filter((p) => p !== pairOf(a.tab ?? s.active)); tabs(); },
+    'split.swap': (a) => { const p = pairOf(a.tab ?? s.active); [p.left, p.right, p.share] = [p.right, p.left, 1 - p.share]; tabs(); },
+    'split.share': (a) => { const p = pairOf(s.active); p.share = a.share; emit('split.share', { left: p.left, share: p.share, dragging: false }); },
+    'split.preview': (a) => { s.active = a.beside; tabs(); },
     'tab.pin': (a) => { const t = s.tabs.find((t) => t.id === a.id); t.pinned = a.on; s.tabs.sort((x, y) => y.pinned - x.pinned); tabs(); },
     'tab.mute': (a) => { const t = s.tabs.find((t) => t.id === a.id); t.muted = a.on; emit('tab', { ...t }); },
     'tab.close': (a) => { s.tabs = s.tabs.filter((t) => t.id !== a.id); if (s.active === a.id) s.active = s.tabs[0]?.id; tabs(); },
-    'tab.move': (a) => { const i = s.tabs.findIndex((t) => t.id === a.id); const [t] = s.tabs.splice(i, 1); if (a.group !== undefined) t.group = a.group; s.tabs.splice(a.index, 0, t); tabs(); },
+    'tab.move': (a) => { const p = pairOf(a.id), ids = p ? [p.left, p.right] : [a.id]; if (a.group !== undefined) for (const t of s.tabs) if (ids.includes(t.id)) t.group = a.group; shift(ids, a.index); tabs(); },
     'nav.go': (a) => { Object.assign(s.tabs.find((t) => t.id === (a.id ?? s.active)), { url: a.text, title: a.text }); tabs(); },
     'settings.set': (a) => { s.settings = { ...s.settings, [a.key]: a.value }; emit('settings', s.settings); return s.settings; },
     'overlay.show': (a) => {

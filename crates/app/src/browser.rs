@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, split, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -38,7 +38,7 @@ pub struct Tab {
     /// View ist da, aber angehalten.
     pub napping: bool,
     /// Frische View, die noch nichts gezeichnet hat. Sie liegt neben dem Fenster, sonst blitzt sie weiß auf.
-    veiled: bool,
+    pub veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
     moves: u32,
     /// Kennung der Gruppe, 0 ohne.
@@ -71,6 +71,7 @@ pub struct Browser {
     pub ai: ai_bridge::Ai,
     pub closed: Vec<groups::Closed>,
     pub groups: groups::Groups,
+    pub split: split::Split,
     pub started: Instant,
     pub page: page::State,
     pub update: update::State,
@@ -84,8 +85,9 @@ pub struct Browser {
     /// Unsichtbares Fenster über dem Maximieren-Knopf der Oberfläche, für die Andock-Vorschau von Windows.
     max_button: Option<caption::MaxButton>,
     max_place: Option<caption::Place>,
-    /// Verlassener Tab, der noch zu sehen ist, bis der neue sein erstes Bild hat.
-    leaving: Option<u32>,
+    /// Verlassene Tabs, die noch zu sehen sind, bis die neuen ihr erstes Bild haben. `turn` zählt die Wechsel.
+    leaving: Vec<u32>,
+    turn: u32,
     full_page: bool,
     /// Das Fenster ist nur wegen der Webseite im Vollbild, nicht wegen F11.
     full_for_page: bool,
@@ -173,17 +175,19 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
             restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         b.groups.restore_aside(&session);
         if b.settings["restore"] == true || update::restarted() {
             let groups = b.groups.restore(&session);
+            let mut ids = vec![];
             for t in session["tabs"].as_array().into_iter().flatten() {
                 let group = t["group"].as_u64().and_then(|i| groups.get(i as usize)).copied().unwrap_or(0);
-                b.restore_tab(t, group);
+                ids.push(b.restore_tab(t, group));
             }
+            split::restore(&mut b, &ids, session["tabs"].as_array().map_or(&[], |t| t));
             let i = session["active"].as_u64().unwrap_or(0) as usize;
             b.active = b.tabs.get(i).or(b.tabs.last()).map_or(0, |t| t.id);
             groups::tidy(&mut b);
@@ -259,7 +263,7 @@ impl Browser {
         });
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
-        self.wake(self.active);
+        for t in self.visible_tabs() { self.wake(t) }
         extensions::engine_ready(self);
     }
 
@@ -308,7 +312,7 @@ impl Browser {
     }
     /// Alles, was die Tab-Leiste zeigt.
     fn strip(&self) -> Value {
-        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json()})
+        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
     }
     /// Tabs oder Gruppen haben sich geändert.
     pub fn changed(&self) {
@@ -394,9 +398,15 @@ impl Browser {
 
     pub fn select(&mut self, id: u32) {
         if self.tab(id).is_none() { return }
+        self.activate(id);
+        self.focus_content();
+    }
+    /// Wie `select`, lässt aber die Tastatur, wo sie ist.
+    pub fn activate(&mut self, id: u32) {
+        if self.tab(id).is_none() { return }
         extensions::close_popup(self);
         let before = std::mem::replace(&mut self.active, id);
-        for i in [before, id] {
+        for i in [Some(before), Some(id), self.partner(before), self.partner(id)].into_iter().flatten() {
             if let Some(t) = self.tab_mut(i) { t.last_used = Instant::now() }
         }
         self.overlay.hide();
@@ -407,41 +417,56 @@ impl Browser {
             if let Some(v) = self.tab(before).and_then(|t| t.view.as_ref()) { v.eval("document.exitFullscreen()", |_, _| {}) }
             self.page_fullscreen(false);
         }
-        if before != id { self.hand_over(before) }
+        let (old, now) = (std::mem::take(&mut self.split.shown), self.visible_tabs());
+        let gone: Vec<u32> = old.iter().copied().filter(|t| !now.contains(t)).collect();
+        let fresh: Vec<u32> = now.iter().copied().filter(|t| !old.contains(t)).collect();
+        self.split.shown = now;
+        if before != id { self.hand_over(&gone, &fresh) }
+        // Weckt den Tab daneben und legt den Teiler an.
+        split::refresh(self);
         self.arrange();
-        mini::release(self, id);
-        if before != id { ai_bridge::switched(self, before) }
+        for t in fresh.into_iter().chain([id]) { mini::release(self, t) }
+        for t in gone { ai_bridge::switched(self, t) }
         self.changed();
-        self.focus_content();
     }
 
-    /// Der alte Tab bleibt stehen, bis der neue gezeichnet hat, sonst klafft dazwischen das leere Fenster.
-    fn hand_over(&mut self, before: u32) {
+    /// Die alten Seiten bleiben stehen, bis die neuen gezeichnet haben, sonst klafft dazwischen das leere Fenster.
+    fn hand_over(&mut self, gone: &[u32], fresh: &[u32]) {
         self.leave();
-        let view = |id| self.tab(id).and_then(|t| t.view.as_ref());
-        let Some(old) = view(before) else { return };
-        let new = view(self.active).filter(|_| self.tab(self.active).is_some_and(|t| !t.veiled));
-        // Steckt der alte schon im Mini-Player, klafft hier nichts, was er verdecken könnte.
-        let new = new.filter(|_| old.parent() == self.hwnd && !ai_bridge::acting(self, before));
-        let Some(new) = new else { return mini::left(self, before) };
-        let id = self.active;
-        let done = move |b: &mut Browser| if b.active == id && b.leaving == Some(before) { b.leave() };
-        if new.parent() == self.hwnd {
-            new.below(old);
-            new.painted(false, move |b, _| done(b));
-            ui_thread::after(150, done);
-        } else {
-            // Kommt erst noch aus dem Mini-Player zurück und legt sich dann selbst obenauf.
-            ui_thread::after(450, done);
+        self.turn += 1;
+        let turn = self.turn;
+        let view = |id: &u32| self.tab(*id).and_then(|t| t.view.as_ref());
+        let new: Vec<&View> = fresh.iter().filter(|t| self.tab(**t).is_some_and(|t| !t.veiled)).filter_map(view).collect();
+        let ready = !new.is_empty() && new.len() == fresh.len();
+        // Steckt eine alte schon im Mini-Player, klafft hier nichts, was sie verdecken könnte.
+        let (stay, hide): (Vec<u32>, Vec<u32>) = gone.iter().filter(|t| view(t).is_some())
+            .partition(|t| ready && view(t).is_some_and(|v| v.parent() == self.hwnd) && !ai_bridge::acting(self, **t));
+        if let Some(low) = stay.first().and_then(view) {
+            for v in stay.iter().filter_map(view) { v.raise() }
+            let done = move |b: &mut Browser| if b.turn == turn { b.leave() };
+            if new.iter().all(|v| v.parent() == self.hwnd) {
+                let open = Rc::new(Cell::new(new.len()));
+                for v in new {
+                    v.below(low);
+                    let open = open.clone();
+                    v.painted(false, move |b, _| { open.set(open.get().saturating_sub(1)); if open.get() == 0 { done(b) } });
+                }
+                ui_thread::after(150, done);
+            } else {
+                // Kommt erst noch aus dem Mini-Player zurück und legt sich dann selbst obenauf.
+                ui_thread::after(450, done);
+            }
         }
-        self.leaving = Some(before);
+        self.leaving = stay;
+        for t in hide { mini::left(self, t) }
     }
     fn leave(&mut self) {
-        let Some(id) = self.leaving.take() else { return };
-        if id == self.active { return }
-        mini::left(self, id);
-        // Die KI kann inzwischen dort angefangen haben.
-        ai_bridge::switched(self, id);
+        for id in std::mem::take(&mut self.leaving) {
+            if self.visible(id) { continue }
+            mini::left(self, id);
+            // Die KI kann inzwischen dort angefangen haben.
+            ai_bridge::switched(self, id);
+        }
     }
 
     /// Schaut nach, ob die frische Seite schon Inhalt zeigt.
@@ -451,12 +476,13 @@ impl Browser {
     }
     fn unveil(&mut self, id: u32) {
         let Some(tab) = self.tab_mut(id) else { return };
-        if std::mem::take(&mut tab.veiled) && self.active == id { self.arrange() }
+        if std::mem::take(&mut tab.veiled) && self.visible(id) { self.arrange() }
     }
 
     pub fn close(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
         mini::forget(self, id);
+        let beside = self.partner(id);
         let gone = self.tabs.remove(i);
         if !gone.internal() { groups::closing(self, &gone, i) }
         page::closing(self, id, gone.view);
@@ -469,11 +495,13 @@ impl Browser {
         }
         if self.active == id {
             // Wie in Chrome: zurück zum Ausgangs-Tab, sonst zum Nachbarn.
-            let next = gone.opener.filter(|o| self.tab(*o).is_some()).unwrap_or_else(|| self.tabs[i.min(self.tabs.len() - 1)].id);
+            let next = beside.or(gone.opener).filter(|o| self.tab(*o).is_some()).unwrap_or_else(|| self.tabs[i.min(self.tabs.len() - 1)].id);
             groups::tidy(self);
             self.select(next);
         } else {
             groups::tidy(self);
+            split::refresh(self);
+            self.arrange();
             self.changed();
         }
     }
@@ -530,7 +558,8 @@ impl Browser {
             // Länger als das wartet niemand vor einer leeren Fläche, ohne zu wissen, ob etwas kommt.
             ui_thread::after(1000, move |b| b.unveil(id));
             if let Some(v) = b.tab(id).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
-            if b.active == id { b.arrange(); b.focus_page() }
+            if b.visible(id) { b.arrange() }
+            if b.active == id { b.focus_page() }
         });
     }
 
@@ -548,6 +577,9 @@ impl Browser {
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
         view.show(false);
+        let mut token = 0;
+        let focused = FocusChangedEventHandler::create(Box::new(move |_, _| { ui_thread::later(move |b| split::focused(b, id)); Ok(()) }));
+        unsafe { _ = view.controller.add_GotFocus(&focused, &mut token) };
         if let Some(t) = self.tab_mut(id) { t.view = Some(view) }
     }
 
@@ -627,7 +659,11 @@ impl Browser {
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }
                 ui_thread::later(move |b| {
                     if on.as_bool() && ai_bridge::no_fullscreen(b, id) { b.leave_page_fullscreen(id) }
-                    else if b.active == id { b.page_fullscreen(on.as_bool()) }
+                    else if b.visible(id) {
+                        // Das Video der anderen Seite bekommt das ganze Fenster, dafür muss sie die aktive sein.
+                        if on.as_bool() && b.active != id { b.activate(id) }
+                        if b.active == id { b.page_fullscreen(on.as_bool()) }
+                    }
                 });
                 Ok(())
             })), &mut token)?;
@@ -764,23 +800,27 @@ impl Browser {
         if c.right == 0 || c.bottom == 0 { return }
         if let Some(ui) = &self.ui { ui.bounds(c); ui.show(true) }
         if let Some(m) = &self.max_button { m.place(self.max_place, c.right, window::scale(self.hwnd)) }
-        let Some(tab) = self.tab(self.active) else { return };
-        let Some(view) = &tab.view else { return };
-        if tab.veiled {
-            // Gleich groß, aber links neben dem Fenster: Die Seite rechnet und zeichnet, zu sehen ist sie nicht.
-            let r = self.page_area();
-            view.bounds(RECT { left: r.left - r.right, right: r.left, ..r });
-        } else {
-            self.place(view);
+        for id in self.visible_tabs() {
+            let Some(tab) = self.tab(id) else { continue };
+            let Some(view) = &tab.view else { continue };
+            if tab.veiled {
+                // Gleich groß, aber links neben dem Fenster: Die Seite rechnet und zeichnet, zu sehen ist sie nicht.
+                let r = self.area_of(id);
+                view.bounds(RECT { left: r.left - r.right, right: 0, ..r });
+            } else {
+                self.place(id, view);
+            }
+            view.show(true);
         }
-        view.show(true);
+        self.place_handle();
     }
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
-    pub fn place(&self, view: &View) {
+    pub fn place(&self, id: u32, view: &View) {
         // Im Mini-Player bestimmt der die Größe.
-        if view.parent() == self.hwnd { view.bounds(self.page_area()) }
+        if view.parent() == self.hwnd { view.bounds(self.area_of(id)) }
     }
-    /// Platz der Webseite in der Fensterfläche.
+    pub fn page_full(&self) -> bool { self.full_page }
+    /// Platz für Webseiten in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
         if self.full_page { return c }
@@ -790,6 +830,7 @@ impl Browser {
     pub fn window_changed(&mut self) {
         extensions::close_popup(self);
         self.overlay.hide();
+        split::refresh(self);
         self.arrange();
         if self.minimized() { mini::main_left(self) } else if window::is_active(self.hwnd) { mini::main_back(self) }
         self.emit("win", self.win_state());
@@ -799,8 +840,8 @@ impl Browser {
         extensions::close_popup(self);
         self.overlay.hide();
         self.save_soon();
-        let views = self.ui.iter().chain(self.tab(self.active).and_then(|t| t.view.as_ref()));
-        for v in views { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
+        let pages = self.visible_tabs();
+        for v in self.ui.iter().chain(pages.iter().filter_map(|t| self.tab(*t)?.view.as_ref())) { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
         if active { mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
@@ -826,6 +867,7 @@ impl Browser {
     fn page_fullscreen(&mut self, on: bool) {
         if std::mem::replace(&mut self.full_page, on) == on { return }
         if on { self.full_for_page = self.restore_placement.is_none() }
+        split::refresh(self);
         if on == self.restore_placement.is_some() || !self.full_for_page {
             self.arrange();
             self.emit("win", self.win_state());
@@ -878,11 +920,12 @@ impl Browser {
         let r = place.rcNormalPosition;
         // Minimiert steht nur im Merker, ob das Fenster davor maximiert war.
         let maximized = place.showCmd == SW_SHOWMAXIMIZED.0 as u32 || place.showCmd == SW_SHOWMINIMIZED.0 as u32 && place.flags.contains(WPF_RESTORETOMAXIMIZED);
-        let tabs: Vec<_> = self.tabs.iter().map(|t| {
+        let mut tabs: Vec<_> = self.tabs.iter().map(|t| {
             let mut tab = groups::record(t);
             if let Some(i) = self.groups.place(t.group) { tab["group"] = json!(i) }
             tab
         }).collect();
+        split::mark(self, &self.tabs.iter().map(|t| t.id).collect::<Vec<_>>(), &mut tabs);
         json!({
             "tabs": tabs, "active": self.index(self.active).unwrap_or(0), "groups": self.groups.session(), "aside": self.groups.session_aside(),
             "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": maximized},
@@ -1004,7 +1047,7 @@ impl Browser {
             } else {
                 // Alles Übrige (Suchen, Lesezeichen, Verlauf, Downloads, Assistent) regelt die Oberfläche.
                 // Für ihre Eingabefelder braucht sie die Tastatur, die sonst bei der Webseite bliebe.
-                if matches!(name, "assistant" | "find") && let Some(ui) = &self.ui { ui.focus() }
+                if matches!(name, "assistant" | "find" | "beside") && let Some(ui) = &self.ui { ui.focus() }
                 self.emit("shortcut", json!(name));
             }
         }
@@ -1058,9 +1101,10 @@ impl Browser {
             "tab.reopen" => groups::reopen(self, args["group"].as_u64().map(|v| v as u32)),
             "tab.move" => if self.tab(id).is_some() {
                 let index = args["index"].as_u64().unwrap_or(0) as usize;
-                let group = args["group"].as_u64().map_or_else(|| groups::group_at(self, id, index), |g| g as u32);
-                if let Some(t) = self.tab_mut(id) { t.group = group }
-                groups::shift(self, &[id], index);
+                let ids = split::whole(self, &[id]);
+                let group = args["group"].as_u64().map_or_else(|| groups::group_at(self, &ids, index), |g| g as u32);
+                for id in &ids { if let Some(t) = self.tab_mut(*id) { t.group = group } }
+                groups::shift(self, &ids, index);
                 self.changed();
             },
             "tab.pin" => if let Some(t) = self.tab_mut(id) {
@@ -1085,6 +1129,7 @@ impl Browser {
                 self.top = args["top"].as_f64().unwrap_or(self.top);
                 self.right = args["right"].as_f64().unwrap_or(self.right);
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
+                split::refresh(self);
                 self.arrange();
             }
             "overlay.ready" => {
@@ -1140,6 +1185,7 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (false, true, false, VK_F3) | (true, true, false, VK_G) => "page.find_previous",
         (true, false, false, VK_F) => "find",
         (true, false, false, VK_D) => "bookmark",
+        (true, true, false, VK_D) => "beside",
         (true, false, false, VK_H) => "history",
         (true, false, false, VK_J) => "downloads",
         (true, false, false, VK_E) => "assistant",

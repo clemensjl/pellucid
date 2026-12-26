@@ -9,7 +9,7 @@ use windows::Win32::{
 };
 
 use super::{listen, manifest::ACTION_PAGE};
-use crate::{browser::Browser, page, ui_thread, view::View, window};
+use crate::{browser::Browser, page, split, ui_thread, view::View, window};
 
 /// Grenzen wie in Chrome, in CSS-Pixeln.
 const MIN: f64 = 25.0;
@@ -43,6 +43,7 @@ pub fn open(b: &mut Browser, id: &str, corner: (f64, f64)) {
     window::apply_glass(hwnd, b.dark(), true);
     b.extensions.popup = Some(Popup { id: id.into(), hwnd, view: None, corner, size: (MIN, MIN), shown: false });
     b.emit("ext.popup", json!({"id": id}));
+    split::front(b);
     let id = id.to_owned();
     View::create(&env, hwnd, false, move |b, view| {
         let blank = b.tab(b.active).is_none_or(|t| t.view.is_none());

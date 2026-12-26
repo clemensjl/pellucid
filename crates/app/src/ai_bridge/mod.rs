@@ -15,7 +15,7 @@ use std::{
 use webview2_com::{DOMContentLoadedEventHandler, DevToolsProtocolEventReceivedEventHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::core::{Interface, PCWSTR};
 
-use crate::{background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}, wide};
+use crate::{background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}, wide, window};
 use host::{Host, SELECTION, WORLD, Watch, devtools};
 
 /// Solange darf eine Freigabe-Frage offen stehen, danach gilt sie als Nein.
@@ -229,8 +229,9 @@ fn selected(b: &mut Browser, tab: u32, json: &str) {
     let mut zoom = 1.0;
     if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { unsafe { _ = v.controller.ZoomFactor(&mut zoom) } }
     let at = |k: &str| s[k].as_f64().unwrap_or(0.0) * zoom;
+    let (area, scale) = (b.area_of(tab), window::scale(b.hwnd));
     b.emit("ai.selection", json!({
-        "tab": tab, "text": s["text"].as_str().unwrap_or_default(), "editable": s["editable"] == true, "x": at("x"), "y": at("y") + b.top,
+        "tab": tab, "text": s["text"].as_str().unwrap_or_default(), "editable": s["editable"] == true, "x": at("x") + f64::from(area.left) / scale, "y": at("y") + f64::from(area.top) / scale,
     }));
 }
 
@@ -316,8 +317,8 @@ fn set_acting(b: &mut Browser, chat: &str, tab: Option<u32>) {
 /// Damit die KI weiterarbeiten kann, wenn man in einen anderen Tab wechselt: Die Seite hält sich für sichtbar und fokussiert.
 fn operable(b: &Browser, tab: u32, on: bool) {
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
-    if b.active != tab {
-        if on { b.place(view) }
+    if !b.visible(tab) {
+        if on { b.place(tab, view) }
         unsafe { _ = view.controller.SetIsVisible(on) };
     }
     devtools(&view.web, "Emulation.setFocusEmulationEnabled", &json!({"enabled": on}), |_| {});

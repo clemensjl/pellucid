@@ -3,6 +3,7 @@
 import { call } from '../ipc.js';
 import { state } from './state.js';
 import * as groups from './groups.js';
+import * as split from './split.js';
 import * as tabs from './tabs.js';
 import { strip, run, lit, bar, els } from './strip.js';
 
@@ -10,20 +11,24 @@ import { strip, run, lit, bar, els } from './strip.js';
 const DWELL = 220;
 let held = null; // {tab | chip, el, moves: [{el, dx}], px, now, live, list, me, slot, into, since, armed}
 
-export const pieces = () => (held?.live ? held.list : null);
-export const holds = (p) => !!held?.live && (p === held.me || !!held.chip && held.me.parts.includes(p));
+export const pieces = () => (held?.live ? flat(held.list) : null);
+/** Tab, mit dem die helle Scheibe unterwegs ist. Die Vorschau am Rand macht zwischendurch einen anderen aktiv. */
+export const carries = () => (held?.live ? held.lit : 0);
+export const holds = (p) => !!held?.live && (p === held.me || !!held.me.parts?.includes(p));
 
 /** Stücke für diesen Zug. Zieht man eine Gruppe, sind auch die anderen je ein Block. */
 function plan(what) {
-  const flat = tabs.pieces();
-  tabs.measure(flat);
-  if (what.tab) return { list: flat, me: flat.find((p) => p.tab === what.tab) };
+  const all = tabs.pieces(), single = [];
+  tabs.measure(all);
+  // Zwei Tabs, die nebeneinander offen sind, bewegen sich zusammen.
+  for (const p of all) if (p.join === 'r') single.push({ parts: [single.pop(), p] }); else single.push(p);
+  if (what.tab) return { list: single, me: single.find((p) => p.tab === what.tab || p.parts?.some((x) => x.tab === what.tab)) };
   const list = [];
   let block = null;
-  for (const p of flat) {
+  for (const p of single) {
     if (p.chip) list.push(block = { group: p.chip, parts: [p] });
-    else if (block) block.parts.push(p);
-    else list.push({ parts: [p], pinned: p.pinned });
+    else if (block) block.parts.push(...(p.parts ?? [p]));
+    else list.push(p.parts ? p : { parts: [p], pinned: p.pinned });
     if (p.end || p.packed) block = null;
   }
   return { list, me: list.find((b) => b.group === what.chip) };
@@ -63,7 +68,7 @@ function find(x, w, share) {
 
 /** Tab oder eingeklappte Gruppe genau unter dem Gezogenen. */
 function under(x, w) {
-  if (held.chip || held.me.pinned) return null;
+  if (held.me.parts || held.me.pinned) return null;
   const { list, me } = held, i = list.indexOf(me);
   if (inGroup(list, me)) return null;
   return [list[i + 1], list[i - 1]].find((p) => p && !p.pinned && (p.tab || p.packed) && Math.abs(x + w / 2 - edge(p).mid) < .3 * Math.min(p.w, w)) ?? null;
@@ -83,19 +88,22 @@ run.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || held || e.target.closest('.tab-btn, input')) return;
   const tab = tabs.tabAt(e), g = !tab && groups.at(e);
   if (!tab && !g) return;
+  const before = state.active;
   if (tab) tabs.select(tab.id);
-  held = { tab: tab?.id, chip: g?.id, el: tab ? els.get(tab.id) : groups.chip(g.id), px: e.clientX, now: e.clientX, live: false };
+  held = { tab: tab?.id, chip: g?.id, el: tab ? els.get(tab.id) : groups.chip(g.id), px: e.clientX, py: e.clientY, now: e.clientX, y: e.clientY, before, live: false };
   run.setPointerCapture(e.pointerId);
 });
 run.addEventListener('pointermove', (e) => {
   if (!held) return;
   held.now = e.clientX;
-  if (held.live || Math.abs(e.clientX - held.px) < 5) return;
+  held.y = e.clientY;
+  if (held.live || (Math.abs(e.clientX - held.px) < 5 && Math.abs(e.clientY - held.py) < 14)) return;
   const { list, me } = plan(held);
   if (!me || list.length < 2) return;
   Object.assign(held, { list, me, live: true, start: edge(me).x, scroll: strip.scrollLeft });
   held.moves = (me.parts ?? [me]).filter((p) => !p.end).flatMap((p) => [{ el: p.chip ? groups.chip(p.chip) : els.get(p.tab), dx: p.x - held.start }, ...(p.inside ?? []).map((id) => ({ el: els.get(id), dx: 0 }))]).filter((m) => m.el);
-  if ((me.parts ?? [me]).some((p) => p.tab === state.active)) held.moves.push({ el: lit, dx: held.moves.find((m) => m.el === els.get(state.active))?.dx ?? 0 });
+  if ((me.parts ?? [me]).some((p) => p.tab === state.active)) held.lit = state.active;
+  if (held.lit) held.moves.push({ el: lit, dx: held.moves.find((m) => m.el === els.get(state.active))?.dx ?? 0 });
   if (held.chip) held.moves.push({ el: groups.line(held.chip), dx: 0, line: true });
   bar.classList.remove('settling');
   bar.classList.add('dragging');
@@ -127,10 +135,25 @@ function follow() {
     m.el.style.transform = `translateX(${to}px)`;
     m.el.was.x = to;
   }
-  aim(under(raw, w));
+  dock();
+  aim(held.side ? null : under(raw, w));
   held.frame = requestAnimationFrame(follow);
 }
 
+/** Hängt der Tab über dem linken oder rechten Rand der Seite, macht sie dort schon Platz. */
+function dock() {
+  if (!held.tab || held.me.parts) return;
+  const { tab, before } = held;
+  let side = split.side(held.now, held.y);
+  const beside = side && split.neighbour(tab, before, side);
+  if (!beside) side = null;
+  if (side === (held.side ?? null)) return;
+  held.side = side;
+  held.beside = beside;
+  held.el.classList.toggle('joining', !!side);
+  split.preview(state.tabs.find((x) => x.id === tab), side);
+  call('split.preview', side ? { beside, side } : { beside: tab });
+}
 function aim(into) {
   if (into !== held.into) { mark(false); held.into = into; held.since = performance.now(); }
   if (into && !held.armed && performance.now() - held.since > DWELL) mark(true);
@@ -153,6 +176,13 @@ function finish(cancel) {
   }
   cancelAnimationFrame(h.frame);
   const { armed, into, list, me } = h;
+  if (h.side) {
+    h.el.classList.remove('joining');
+    split.preview(null, null);
+    if (cancel) call('split.preview', { beside: h.tab });
+    else call('split.open', { tab: h.tab, beside: h.beside, side: h.side });
+    cancel = true;
+  }
   if (armed) mark(false);
   else if (!cancel) { find(h.start + h.now - h.px + strip.scrollLeft - h.scroll, edge(me).w, 0); }
   held = null;
@@ -168,14 +198,14 @@ function finish(cancel) {
 }
 /** Meldet die neue Stelle und zeigt sie sofort. */
 function send(list, me) {
-  const index = before(list, me), group = me.tab ? inGroup(list, me) : 0;
-  const ids = me.tab ? [me.tab] : state.tabs.filter((x) => x.group === me.group).map((x) => x.id);
+  const index = before(list, me), whole = !!me.group, group = whole ? 0 : inGroup(list, me);
+  const ids = whole ? state.tabs.filter((x) => x.group === me.group).map((x) => x.id) : (me.parts ?? [me]).map((p) => p.tab);
   const moved = state.tabs.filter((x) => ids.includes(x.id)), rest = state.tabs.filter((x) => !ids.includes(x.id));
   const first = moved[0];
-  if (!first || (state.tabs.indexOf(first) === index && (!me.tab || first.group === group))) return;
-  if (me.tab) first.group = group;
+  if (!first || (state.tabs.indexOf(first) === index && (whole || first.group === group))) return;
+  if (!whole) for (const x of moved) x.group = group;
   state.tabs = rest.toSpliced(index, 0, ...moved);
-  if (me.tab) call('tab.move', { id: me.tab, index, group }); else call('group.move', { id: me.group, index });
+  if (!whole) call('tab.move', { id: first.id, index, group }); else call('group.move', { id: me.group, index });
 }
 run.addEventListener('pointerup', () => finish(false));
 run.addEventListener('pointercancel', () => finish(true));

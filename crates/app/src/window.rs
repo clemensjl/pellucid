@@ -11,7 +11,7 @@ use windows::{
     core::{PCWSTR, Result, w},
 };
 
-use crate::{brand, caption, ui_thread, wide};
+use crate::{brand, caption, split, ui_thread, wide};
 
 const MAIN: PCWSTR = w!("PellucidMain");
 const POPUP: PCWSTR = w!("PellucidPopup");
@@ -46,7 +46,7 @@ pub fn register() -> Result<()> {
             LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
         };
         let (large, small) = (icon(SM_CXICON), icon(SM_CXSMICON));
-        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc)] {
+        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc), (split::HANDLE, split::handle_proc as WndProc)] {
             let class = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc),

@@ -275,7 +275,7 @@ impl Host {
                 b.wake(tab);
                 crate::mini::release(b, tab);
                 // Im Hintergrund geladene Tabs hatten noch nie eine Größe.
-                if b.active != tab && let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { b.place(v) }
+                if !b.visible(tab) && let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { b.place(tab, v) }
                 b.tab(tab).map(|t| t.view.is_some() && !t.loading && !crate::mini::holds(b, tab))
             })?;
             match state {
