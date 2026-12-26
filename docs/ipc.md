@@ -71,6 +71,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `page.save_as` | | „Speichern unter“ von WebView2, im PDF das der Anzeige |
+| `page.tasks` | | Aufgabenübersicht von WebView2, ein eigenes Fenster |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.dir` | | Ordner, in den gespeichert wird |

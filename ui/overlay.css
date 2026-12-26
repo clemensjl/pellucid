@@ -49,10 +49,12 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .m-item:active { background: var(--press) }
 .m-item[aria-haspopup] > .ic:last-child { width: 14px; height: 14px; color: var(--ink-3) }
 .m-item > .m-dot { margin: 0 4px }
-.m-item[aria-disabled="true"] { color: var(--ink-3); opacity: .6 }
+.m-item[aria-disabled="true"] { color: var(--ink-3) }
+.m-item[aria-disabled="true"] > .ic { color: inherit; opacity: .7 }
 .m-sep { height: 1px; margin: 5px 8px; background: var(--line) }
 .m-zoom { display: flex; align-items: center; height: 36px; padding-left: 8px; gap: 2px; font-size: var(--t-s) }
-.m-zoom.off { opacity: .5 }
+.m-zoom.off { color: var(--ink-3) }
+.m-zoom.off [aria-disabled="true"], .m-zoom.off > .ic { color: inherit; opacity: .7 }
 .m-zoom > .ic { width: 18px; height: 18px; color: var(--ink-2); margin-right: 9px }
 .m-zoom output { width: 44px; text-align: center; font-variant-numeric: tabular-nums }
 .m-zoom .o-icon:focus { background: var(--press); outline: 0 }

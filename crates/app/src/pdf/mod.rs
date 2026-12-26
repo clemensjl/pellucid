@@ -537,6 +537,7 @@ pub fn page_command(b: &mut Browser, tab: u32, cmd: &str, args: &Value, reply: R
             event(b, tab, json!({"ev": "zoom", "delta": args["delta"]}));
         }
         "page.zoom" => reply.send(Ok(json!({"percent": d.percent}))),
+        "page.save_as" => { event(b, tab, json!({"ev": "press", "what": "save"})); reply.ok() }
         _ => { event(b, tab, json!({"ev": "print"})); reply.ok() }
     }
 }

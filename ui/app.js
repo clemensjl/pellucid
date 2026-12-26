@@ -135,14 +135,16 @@ function openDownloads() {
   float.toggle('downloads', { at: $('downloads'), align: 'end', w: 348, h: 440, onPick: (d) => d.all && ctx.newTab('pellucid:downloads') });
 }
 function menu(focusFirst) {
-  const inner = internal(activeTab());
+  // Bleibt sichtbar und sagt, warum es hier nicht geht.
+  const off = internal(activeTab()) && t('menu.off');
   const ctrl = t('key.ctrl');
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
     new: () => call('tab.new'), private: () => call('app.private').catch(quiet), reopen: () => call('tab.reopen'),
     history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
-    full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
+    full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet),
+    save: () => call('page.save_as').catch(quiet), devtools: () => call('page.devtools'), tasks: () => call('page.tasks'), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
     at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : id.startsWith('closed:') ? call('tab.reopen', { closed: Number(id.slice(7)) }) : acts[id]?.()),
@@ -160,9 +162,14 @@ function menu(focusFirst) {
       { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
       ...(state.private ? [] : [{ id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' }]),
       { sep: true },
-      { row: 'zoom', off: inner, percent: zooms.get(state.active) ?? 100 },
-      { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off: inner },
-      { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off: inner },
+      { row: 'zoom', off,  percent: zooms.get(state.active) ?? 100 },
+      { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off },
+      { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off },
+      { id: 'tools', label: t('menu.tools'), icon: 'tools', sub: [
+        { id: 'save', label: t('menu.save'), icon: 'download', off },
+        { id: 'devtools', label: t('menu.devtools'), icon: 'code', hint: 'F12', off },
+        { id: 'tasks', label: t('menu.tasks'), icon: 'tasks' },
+      ] },
       { sep: true },
       { id: 'settings', label: t('menu.settings'), icon: 'settings' },
       { id: 'quit', label: state.private ? t('menu.quit_private') : t('menu.quit', { brand: state.brand }), icon: 'quit' },

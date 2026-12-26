@@ -1,4 +1,4 @@
-// Menü aus einer Liste: {id, label, icon?, dot?, url?, hint?, check?, off?}, {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
+// Menü aus einer Liste: {id, label, icon?, dot?, url?, hint?, check?, off?} (`off`: true oder der Grund), {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
 // `sub`: Untermenü, das den Platz des Menüs einnimmt. Eine Liste wie oben oder ein Name aus SUBS.
 import { icon, siteIcon, hostOf } from '../bar/icons.js';
 import { el } from './dom.js';
@@ -30,7 +30,7 @@ function draw(root, data, ctx, open, up, at) {
     if (item.row === 'zoom') { list.append(zoom(item, ctx)); continue; }
     if (item.row === 'colors') { list.append(colors(item, ctx)); continue; }
     const node = el('button', {
-      class: 'm-item', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined, 'aria-haspopup': item.sub ? 'menu' : undefined, 'aria-label': item.back ? ctx.t('menu.back', { name: item.label }) : undefined, 'data-id': item.id,
+      class: 'm-item', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined, 'aria-haspopup': item.sub ? 'menu' : undefined, 'aria-label': item.back ? ctx.t('menu.back', { name: item.label }) : undefined, 'data-id': item.id, title: typeof item.off === 'string' ? item.off : undefined,
       onclick: (e) => pick(item, e.ctrlKey), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
     }, item.back ? icon('back') : item.url ? siteIcon(item.favicon ?? '', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.sub ? icon('forward') : item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
     if (!item.url && !item.icon && !item.dot && !item.back) node.firstChild.style.visibility = 'hidden';
@@ -80,6 +80,6 @@ function zoom(item, ctx) {
   full.ariaDisabled = null;
   full.onclick = () => ctx.pick({ id: 'full' });
   out.textContent = item.percent ? `${item.percent} %` : '';
-  return el('div', { class: `m-zoom${item.off ? ' off' : ''}`, role: 'group', 'aria-label': ctx.t('menu.zoom') }, icon('zoom'), el('span', { class: 'm-label', text: ctx.t('menu.zoom') }),
+  return el('div', { class: `m-zoom${item.off ? ' off' : ''}`, role: 'group', 'aria-label': ctx.t('menu.zoom'), title: typeof item.off === 'string' ? item.off : undefined }, icon('zoom'), el('span', { class: 'm-label', text: ctx.t('menu.zoom') }),
     button('minus', 'menu.out', () => set(-1)), out, button('plus', 'menu.in', () => set(1)), el('i'), full);
 }

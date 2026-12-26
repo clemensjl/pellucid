@@ -588,7 +588,7 @@ fn answer_find(b: &mut Browser, id: u32) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let id = args["id"].as_u64().map_or(b.active, |v| v as u32);
     if cmd.starts_with("download.") { return downloads::command(b, cmd, args, reply) }
-    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print") { return pdf::page_command(b, id, cmd, args, reply) }
+    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print" | "page.save_as") { return pdf::page_command(b, id, cmd, args, reply) }
     let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
     match cmd {
         "page.find" => {
@@ -605,6 +605,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        // Den Dialog zeigt WebView2 selbst, samt der Wahl zwischen ganzer Seite und nur HTML.
+        "page.save_as" => if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_25>().ok()) {
+            let done = ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())));
+            if let Err(e) = unsafe { web.ShowSaveAsUI(&done) } { return reply.send(Err(e.message())) }
+        },
+        // Eine für alle Tabs, darum über die Oberfläche: Die gibt es auch auf der Startseite.
+        "page.tasks" => if let Some(web) = b.ui.as_ref().and_then(|v| v.web.cast::<ICoreWebView2_6>().ok()) { unsafe { _ = web.OpenTaskManagerWindow() } },
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
