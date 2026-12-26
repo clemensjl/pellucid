@@ -159,7 +159,7 @@
     'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
     'download.dir': () => s.settings.download_dir || 'C:\\Users\\du\\Downloads', 'download.choose': () => { s.settings.download_dir = 'D:\\Sehr langer Ordnername für Unterlagen aus der Schule\\Netzwerktechnik\\Downloads'; emit('settings', s.settings); return s.settings; },
     'download.restore': () => handlers['download.list'](),
-    'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
+    'page.is_pdf': () => q.has('pdf'), 'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
     'update.status': () => ({ phase: 'none', current: '0.2.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
     'update.check': () => { s.update = { phase: 'ready', version: '0.3.0', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
     'preload.address': () => null,

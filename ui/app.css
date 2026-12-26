@@ -181,11 +181,13 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 @media (max-width: 720px) { .chip:not(.bare) span { display: none } .chip:not(.bare) { padding: 0 4px } }
 @media (max-width: 560px) { #forward { display: none } }
 
-/* Suchen auf der Seite: Das Adressfeld wird für die Dauer zum Suchfeld. */
+/* Suchen auf der Seite: in der PDF-Anzeige im Adressfeld, sonst als eigenes Feld über der Seite. */
 #find { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 0 3px 0 8px; border-radius: inherit; background: var(--field-on); box-shadow: var(--ring), var(--lift); animation: chip var(--mid) var(--out) }
 #find input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; border: 0; outline: 0; background: none; user-select: text; -webkit-user-select: text }
 #find output { font-size: var(--t-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 4px }
 #find.none output { color: var(--danger) }
+#find.over { inset: auto; width: min(360px, 100% - 48px); height: 40px; padding: 0 5px 0 10px; border-radius: var(--r-m); background: var(--field-on); box-shadow: inset 0 0 0 1px var(--ink-3); animation: none }
+#find.over:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink-2) }
 #address.finding > :not(#find) { visibility: hidden }
 
 /* ---- Lesezeichenleiste */

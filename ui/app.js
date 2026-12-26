@@ -433,7 +433,7 @@ on('shortcut', (name) => ({
   find, beside: split.shortcut, group: () => groups.create([state.active]), bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
-addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
+addEventListener('address-wanted', () => { findModule?.yieldAddress(); if (state.win.fullscreen) { peek = true; layout(); } });
 addEventListener('ask-wanted', () => { if (state.win.fullscreen && !peek) { peek = true; layout(); } });
 addEventListener('address-left', () => { if (peek) { peek = false; layout(); } nextAsk(); });
 

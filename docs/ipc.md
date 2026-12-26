@@ -38,6 +38,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `nav.back/forward/reload/hard/stop` | `id?` | |
 | `win.min/max/close/fullscreen/resize_top` | `corner?` | `resize_top` zieht am oberen Rand, mit `corner` an der rechten oberen Ecke |
 | `win.menu` | | Fenstermenü (Verschieben, Größe, Schließen) an der Maus |
+| `layout.find` | `tab, top, right, w, h, round` | spart in dieser Webseite oben rechts Platz für das Suchfeld aus, das die Oberfläche darunter zeichnet. `top` und `right` von der Ecke der Seite aus, `round` der Eckenradius. Ohne `w` schließt sich die Seite wieder |
 | `layout.set` | `top?, right?, max?` | Höhe der Leisten, Breite der KI-Spalte. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
 | `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
 | `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
@@ -71,6 +72,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `page.is_pdf` | `id?` | zeigt der Tab die PDF-Anzeige? Dort sucht man im Adressfeld, sonst in einem Feld über der Seite |
 | `page.save_as` | | „Speichern unter“ von WebView2, im PDF das der Anzeige |
 | `page.tasks` | | Aufgabenübersicht von WebView2, ein eigenes Fenster |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |

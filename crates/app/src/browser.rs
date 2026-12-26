@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, private, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, pdf, preload, private, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, Hole, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -95,6 +95,8 @@ pub struct Browser {
     leaving: Vec<u32>,
     turn: u32,
     full_page: bool,
+    /// Tab und Ausschnitt, in dem gerade das Suchfeld liegt.
+    find_box: Option<(u32, Hole)>,
     /// Das Fenster ist nur wegen der Webseite im Vollbild, nicht wegen F11.
     full_for_page: bool,
     restore_placement: Option<WINDOWPLACEMENT>,
@@ -182,7 +184,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
             restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -845,7 +847,9 @@ impl Browser {
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
     pub fn place(&self, id: u32, view: &View) {
         // Im Mini-Player bestimmt der die Größe.
-        if view.parent() == self.hwnd { view.bounds(self.area_of(id)) }
+        if view.parent() != self.hwnd { return }
+        view.hole(self.find_box.filter(|f| f.0 == id).map(|f| f.1));
+        view.bounds(self.area_of(id));
     }
     /// Platz für Webseiten in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
@@ -1222,6 +1226,13 @@ impl Browser {
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
                 split::refresh(self);
                 self.arrange();
+            }
+            // Platz für das Suchfeld, das die Oberfläche über eine Seite zeichnet. Ohne `w` ist er wieder zu.
+            "layout.find" => {
+                let s = window::scale(self.hwnd);
+                let px = |k: &str| args[k].as_f64().map(|v| (v.clamp(0.0, 4000.0) * s).round() as i32);
+                self.find_box = px("w").zip(px("h")).map(|(w, h)| (args["tab"].as_u64().unwrap_or(0) as u32, Hole { w, h, top: px("top").unwrap_or(0), right: px("right").unwrap_or(0), round: px("round").unwrap_or(0) }));
+                for t in &self.tabs { if let Some(v) = &t.view && v.parent() == self.hwnd { v.hole(self.find_box.filter(|f| f.0 == t.id).map(|f| f.1)) } }
             }
             "overlay.ready" => {
                 self.overlay.loaded();

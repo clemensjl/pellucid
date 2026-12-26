@@ -605,6 +605,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.is_pdf" => return reply.send(Ok(json!(pdf::shows(b, id)))),
         // Den Dialog zeigt WebView2 selbst, samt der Wahl zwischen ganzer Seite und nur HTML.
         "page.save_as" => if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_25>().ok()) {
             let done = ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())));
