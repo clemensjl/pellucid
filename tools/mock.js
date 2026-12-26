@@ -26,8 +26,8 @@
   if (q.has('groups')) {
     if (+q.get('groups')) for (let g = 1; g <= 10; g++) { group(g, `Gruppe ${g}`, ['blue', 'teal', 'green', 'amber', 'red', 'pink', 'violet', 'gray'][g % 8], { collapsed: g % 2 === 0 }); for (let i = 0; i < +q.get('groups') / 10; i++) s.tabs.push(tab(g * 100 + i, `https://beispiel${g}-${i}.at/`, `Beispielseite ${g} ${i}`, '', { group: g })); }
     else {
-      group(1, 'Schule', 'teal'); group(2, q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk' : 'Arbeit', 'amber', { collapsed: true }); group(3, '', 'violet');
-      s.tabs.push(tab(40, 'https://git.htl-klu.at/', 'GitLab', '', { group: 1 }), tab(41, 'https://moodle.example/', 'Moodle: Netzwerktechnik', '', { group: 1 }), tab(42, 'https://a.example/', 'Angebot', '', { group: 2 }), tab(43, 'https://b.example/', 'Rechnung', '', { group: 2 }), tab(44, 'https://c.example/', 'Kalender', '', { group: 3 }), tab(45, 'https://d.example/', 'Frei'));
+      group(1, 'Reise', 'teal'); group(2, q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk' : 'Arbeit', 'amber', { collapsed: true }); group(3, '', 'violet');
+      s.tabs.push(tab(40, 'https://bahn.example/', 'Fahrplan', '', { group: 1 }), tab(41, 'https://hotel.example/', 'Hotel am See', '', { group: 1 }), tab(42, 'https://a.example/', 'Angebot', '', { group: 2 }), tab(43, 'https://b.example/', 'Rechnung', '', { group: 2 }), tab(44, 'https://c.example/', 'Kalender', '', { group: 3 }), tab(45, 'https://d.example/', 'Frei'));
     }
   }
   if (q.has('aside')) s.aside = [{ id: 70, name: 'Privat', color: 'red', time: Date.now() - 3 * 864e5, count: 5, title: 'x' }, { id: 71, name: q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamten' : '', color: 'blue', time: Date.now(), count: 1, title: 'Eine Seite ohne Gruppenname' }];
@@ -64,7 +64,7 @@
     extension('a', 'NordPass® Password Manager & Digital Vault', '#00bdb2', q.get('ext') === 'wait' ? { waiting: { version: '8.0.0', more: { all: false, sites: [], can: ['nativeMessaging', 'history'], technical: [] } } } : {}),
     extension('b', 'uBlock Origin Lite', '#800', { version: '2026.12.20.1', rights: { all: true, sites: [], can: ['declarativeNetRequest'], technical: ['scripting'] } }),
     extension('c', 'Dark Reader', '#223', { on: false }),
-    extension('d', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#a60', { icon: '', source: 'folder', origin: 'C:\\Users\\jemand\\Documents\\Projekte\\sehr-langer-ordnername\\meine-erweiterung', pinned: false, action: false, options: false, rights: { all: false, files: true, sites: ['*.orf.at', 'derstandard.at', 'willhaben.at', 'github.com', 'jele.at', '*.donaudampfschifffahrtselektrizitaetenhauptbetriebswerk.example'], can: ['seltsamesRecht', 'favicon'], technical: [] } }),
+    extension('d', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#a60', { icon: '', source: 'folder', origin: 'C:\\Users\\jemand\\Documents\\Projekte\\sehr-langer-ordnername\\meine-erweiterung', pinned: false, action: false, options: false, rights: { all: false, files: true, sites: ['*.orf.at', 'derstandard.at', 'willhaben.at', 'github.com', 'beispiel.example', '*.donaudampfschifffahrtselektrizitaetenhauptbetriebswerk.example'], can: ['seltsamesRecht', 'favicon'], technical: [] } }),
   ] : [] };
   const ext = (id, change) => { const e = s.extensions.list.find((e) => e.id === id); if (e) Object.assign(e, change); emit('ext', structuredClone(s.extensions)); };
   const later = (value, ms) => new Promise((r) => setTimeout(r, ms, value));
@@ -73,7 +73,7 @@
     'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
     'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
     'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.0.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
     'tab.select': (a) => { s.active = a.id; const g = s.groups.find((g) => g.id === s.tabs.find((t) => t.id === a.id)?.group); if (g) g.collapsed = false; tabs(); },
     'group.new': (a) => { const id = Math.max(0, ...s.groups.map((g) => g.id)) + 1; const at = s.tabs.findIndex((t) => t.id === a.tabs[0]); group(id, a.name ?? '', 'green'); s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = id; }); shift(a.tabs, at); tabs(); return id; },
@@ -136,9 +136,9 @@
     'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
     'history.delete': () => ({ url: 'https://orf.at/', title: 'news.ORF.at', visits: 1, time: Date.now() }), 'history.restore': () => ({ id: 9 }),
     'history.top': () => [{ url: 'https://orf.at/', title: 'news.ORF.at' }, { url: 'https://de.wikipedia.org/', title: 'Wikipedia' }, { url: 'https://github.com/', title: 'GitHub' }, { url: 'https://www.derstandard.at/', title: 'derStandard.at' }],
-    'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }, { id: 2, url: 'https://www.willhaben.at/', title: 'willhaben', folder: '' }, { id: 3, url: 'https://git.htl-klu.at/', title: 'GitLab', folder: 'Schule' }, { id: 4, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas', folder: 'Schule/Chemie' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
+    'bookmark.list': () => [{ id: 1, url: 'https://orf.at/', title: 'news.ORF.at', folder: '' }, { id: 2, url: 'https://www.willhaben.at/', title: 'willhaben', folder: '' }, { id: 3, url: 'https://bahn.example/', title: 'Fahrplan', folder: 'Reise' }, { id: 4, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas', folder: 'Reise/Murano' }], 'bookmark.has': () => false, 'bookmark.set': (a) => ({ on: a.on }),
     'import.sources': () => (q.has('nobrowser') ? [] : [
-      { id: 'chrome', name: 'Google Chrome', icon: '', default: true, what: ['bookmarks', 'history'], profiles: [{ id: 'Default', name: 'Privat', main: true, search: 'duckduckgo' }, { id: 'Profile 1', name: 'Schule', main: false, search: null }] },
+      { id: 'chrome', name: 'Google Chrome', icon: '', default: true, what: ['bookmarks', 'history'], profiles: [{ id: 'Default', name: 'Privat', main: true, search: 'duckduckgo' }, { id: 'Profile 1', name: 'Arbeit', main: false, search: null }] },
       { id: 'firefox', name: 'Firefox', icon: '', default: false, what: ['bookmarks', 'history'], profiles: [{ id: 'a', name: 'default-release', main: true, search: null }] },
       { id: 'tor', name: 'Tor Browser', icon: '', default: false, what: ['bookmarks'], profiles: [{ id: 'b', name: 'default', main: true, search: null }] },
       { id: 'app:x', name: q.has('long') ? 'Donaudampfschifffahrtsgesellschaftsbrowser Professional Edition 2027' : 'Unbekannter Browser', icon: '', default: false, what: [], profiles: [] }]),
@@ -154,11 +154,11 @@
       s.stopImport = () => { clearInterval(s.importing); fail(new Error('cancelled')); };
     }),
     'import.cancel': () => s.stopImport?.(), 'import.file': () => ({ bookmarks: 57, history: 0, new_bookmarks: 0, new_history: 0, capped: false, search: null, missing: [] }),
-    'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
+    'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Protokoll der Vereinssitzung im November endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
     'download.restore': () => handlers['download.list'](),
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
-    'update.status': () => ({ phase: 'none', current: '0.2.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
-    'update.check': () => { s.update = { phase: 'ready', version: '0.3.0', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
+    'update.status': () => ({ phase: 'none', current: '0.0.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
+    'update.check': () => { s.update = { phase: 'ready', version: '0.0.1', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
     'preload.address': () => null,
     'turbo.status': () => ({ active: false, freed: 1.2e9 }),
     'reader.status': () => [], 'reader.prepare': () => null, 'reader.toggle': () => null,

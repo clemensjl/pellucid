@@ -1,23 +1,25 @@
 # Pellucid: Entwurf
 
-Stand 25.12.2026.
+*English: This document explains why Pellucid is built the way it is, how its parts fit together, and which risks remain when the AI assistant works on a page. It is written in German; the [README](../README.md) has the short version in English.*
+
+Stand: Version 0.3.0, Dezember 2026.
 
 ## Wozu
-Ein schlanker Open-Source-Browser für Windows. Er startet schnell, ist ohne Erklärung bedienbar und hat wahlweise gar keine KI oder eine, deren Anbieter man selbst wählt.
+Ein schlanker Open-Source-Browser für Windows. Er soll schnell starten, ohne Erklärung bedienbar sein und wahlweise gar keine KI haben oder eine, deren Anbieter man selbst wählt.
 
-## Das darf nicht passieren
-- langsamer Start; Messlatte sind die großen Browser auf demselben PC
+## Was vermieden werden soll
+- langsamer Start; Maßstab sind die großen Browser auf demselben PC
 - Adressleiste oder Tabs links, Tabs doppelt
 - Adressleiste ohne Vorschläge
 - Fensterknöpfe, die erst beim Hochfahren der Maus erscheinen
 - Links, die als kleines Fenster statt als Tab aufgehen
 - eigener Arbeitsmodus, unübersichtliche Einstellungen
 
-## Das soll bleiben
+## Was ihn ausmacht
 Startseite mit ausgeschnittenem Namen vor einem Pixel-Hintergrund, Zähler für blockierte Werbung und Tracker, Suchmaschine poppt beim Klick in die Leiste auf. Alles in eigener Gestaltung.
 
 ## Verworfene Wege
-- **Einen bestehenden Browser wie Zephium umbauen:** viele Funktionen sofort, aber über 260.000 Zeilen, die niemand mehr überblickt. Einzelne Teile stammen von dort und sind im Code genannt.
+- **Einen bestehenden Browser wie Zephium umbauen:** viele Funktionen sofort, aber über 260.000 Zeilen, zu viel für ein kleines Projekt. Einzelne Teile stammen von [dort](https://github.com/zephium-browser/Zephium) und sind im Code und in `assets/lists/NOTICE` genannt.
 - **Tauri oder wry:** weniger eigener Fenstercode, aber mehr Startzeit und kein direkter Zugriff auf alle WebView2-Funktionen.
 - **CEF oder Chromium-Fork:** volle Kontrolle beim Blocken, dafür über 100 MB und eigene Sicherheitsupdates.
 - **Gewählt:** eigenes Win32-Fenster und WebView2 direkt über `webview2-com`. Die Engine hält Windows aktuell.
@@ -29,6 +31,7 @@ Startseite mit ausgeschnittenem Namen vor einem Pixel-Hintergrund, Zähler für 
 | `crates/app/src/update` | Updates, Einrichten und Entfernen, siehe `docs/update.md` |
 | `crates/store` | SQLite: Verlauf, Lesezeichen, Einstellungen, Sitzung, Vorschläge, Import |
 | `crates/shield` | Ad-Block auf Braves `adblock`, Listen, Kosmetik, Aktualisierung |
+| `crates/pdf` | PDF-Prozess mit PDFium, siehe `docs/pdf.md` |
 | `crates/ai` | Anbieter, Gespräch, Agent, Freigaben. Kennt kein WebView2, nur den Trait `PageHost` |
 | `ui/` | HTML, CSS, JS ohne Framework und ohne Build-Schritt, in die exe eingebettet |
 
@@ -44,7 +47,7 @@ Zwei Varianten im Setup, jederzeit in den Einstellungen umschaltbar. In **Lite**
 
 Funktionen: Fragen zur Seite, Fragen über mehrere Tabs (`@Tab`), Zusammenfassung mit Sprung zur Textstelle, Schreibhilfe und Erklärung für markierten Text, eigene Kurzbefehle (`/name`), Agent, der sichtbar im Tab arbeitet.
 
-Anbieter: Anthropic, OpenAI, jeder OpenAI-kompatible Dienst, Ollama und LM Studio, Claude Code, ChatGPT-Abo. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung.
+Anbieter: Anthropic, OpenAI, OpenRouter, jeder OpenAI-kompatible Dienst, Ollama und LM Studio, Claude Code, ChatGPT-Abo. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung.
 - Claude Code: das unveränderte, vom Nutzer selbst angemeldete Programm. Keine eigene Anmeldung, keine Tokens lesen, kein Claude-Logo. Hinweis im Setup, dass der API-Schlüssel der eindeutig freigegebene Weg ist.
 - ChatGPT und Codex: „Sign in with ChatGPT“ in einem Tab. Das ist der einzige Weg, den OpenAI für neue quelloffene Programme vorsieht.
 
@@ -80,7 +83,7 @@ Farbloses Glas, das einen Hauch der Farbe der offenen Website annimmt. Hell und 
 - Bewegung unter 300 ms, unterbrechbar, aus bei reduzierter Bewegung.
 
 ## Grenzen
-YouTube-Werbung wird blockiert, soweit die Listen es hergeben, ohne Garantie. Kein Sync, kein Sprachmodus, keine mobile Version in 0.2.
+YouTube-Werbung wird blockiert, soweit die Listen es hergeben, ohne Garantie. Kein Sync, kein Sprachmodus, keine mobile Version.
 
 ## Lizenz
-Der eigene Code steht unter MPL-2.0. Filterlisten behalten ihre Lizenz (EasyList CC BY-SA 3.0, uBlock GPL-3.0) und liegen als unveränderte Daten bei. Die fertige `pellucid.exe` enthält beides und wird deshalb unter GPL-3.0 weitergegeben; die MPL-2.0 erlaubt das ausdrücklich (Abschnitt 3.3), der Quelltext liegt offen.
+Der eigene Code steht unter MPL-2.0. Filterlisten behalten ihre Lizenz (EasyList wahlweise GPL-3.0 oder CC BY-SA 3.0, uBlock GPL-3.0) und liegen als unveränderte Daten bei. Die fertige `pellucid.exe` enthält beides und wird deshalb unter GPL-3.0 weitergegeben; die MPL-2.0 erlaubt das ausdrücklich (Abschnitt 3.3), der Quelltext liegt offen.

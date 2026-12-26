@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem / Sicherheitslücke
+    url: https://github.com/clemensjl/pellucid/security/policy
+    about: Please report it privately. / Bitte nicht öffentlich melden.

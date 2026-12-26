@@ -6,7 +6,7 @@ $exe = Join-Path $ziel 'pellucid.exe'
 if (Get-Process pellucid -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) { throw 'Pellucid läuft noch. Bitte zuerst beenden.' }
 Push-Location $repo
 try {
-    cargo build --release
+    cargo build --release --locked
     if ($LASTEXITCODE) { throw 'Der Bau ist fehlgeschlagen.' }
     $bau = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
 } finally { Pop-Location }

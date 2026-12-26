@@ -121,7 +121,7 @@ fn edits_survive_saving() {
     d.apply(json!({"do": "highlight", "page": 0, "rects": [[40, 80, 60, 25]], "color": [255, 220, 80]}));
     d.apply(json!({"do": "ink", "page": 0, "strokes": [[20, 200, 100, 220, 200, 200]], "color": [20, 60, 200], "width": 3}));
     d.apply(json!({"do": "note", "page": 0, "x": 200, "y": 100, "text": "Bitte prüfen"}));
-    d.apply(json!({"do": "field", "page": 0, "index": 0, "text": "Clemens ß"}));
+    d.apply(json!({"do": "field", "page": 0, "index": 0, "text": "Weiß"}));
     d.apply(json!({"do": "field", "page": 0, "index": 1, "on": true}));
     d.apply(json!({"do": "move", "page": 2, "to": 0}));
     d.apply(json!({"do": "delete", "pages": [2]}));
@@ -135,7 +135,7 @@ fn edits_survive_saving() {
     assert_eq!(t["runs"][0]["s"], "Eins");
     let marks = t["marks"].as_array().unwrap();
     let find = |k: &str| marks.iter().find(|m| m["kind"] == k).unwrap_or_else(|| panic!("{k} fehlt: {marks:?}"));
-    assert_eq!((find("text")["text"].as_str(), find("check")["on"].as_bool(), find("note")["text"].as_str()), (Some("Clemens ß"), Some(true), Some("Bitte prüfen")));
+    assert_eq!((find("text")["text"].as_str(), find("check")["on"].as_bool(), find("note")["text"].as_str()), (Some("Weiß"), Some(true), Some("Bitte prüfen")));
     assert!(find("highlight")["b"][0].as_f64().is_some_and(|x| (x - 40.0).abs() < 1.0) && find("ink")["n"].is_number());
     assert!(e.tile(1)[2] > clean[2] + 50_000);
     // Rückgängig bis zum Anfang.
