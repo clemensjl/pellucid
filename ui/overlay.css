@@ -38,7 +38,10 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .s-row:hover .o-icon, .s-row.at .o-icon { opacity: 1 }
 
 /* Menüs */
-.m-list { padding: 5px }
+.m-list { padding: 5px; max-height: var(--room, none); overflow: hidden auto; scrollbar-width: thin; outline: 0 }
+.m-item[aria-haspopup] > .ic:last-child { width: 14px; height: 14px; color: var(--ink-3) }
+.m-up { font-weight: 600 }
+.field-menu { position: fixed; z-index: 9; top: 0; left: 0; border-radius: 10px; background: var(--pane-solid); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / .22) }
 .m-item { display: flex; align-items: center; gap: 11px; width: 100%; height: 34px; padding: 0 10px 0 8px; border-radius: 7px; font-size: var(--t-s); text-align: left; outline: 0 }
 .m-item > .ic, .m-item > img, .m-item > .letter { flex: none; color: var(--ink-2) }
 .m-item > .ic { width: 18px; height: 18px }
@@ -127,3 +130,12 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 @media (hover: hover) { .g-line:not(.g-gone):hover { background: var(--hover) } }
 .g-gone { gap: 10px; padding: 0 12px 0 32px; color: var(--ink-2) }
 @media (forced-colors: active) { .m-dot, .m-colors button, .g-row > i { forced-color-adjust: none } }
+
+/* Fragen der Seiten */
+.d-box { display: grid; max-height: var(--room, none); overflow: hidden auto; scrollbar-width: thin }
+.d-text { margin: 6px 0 0; font-size: var(--t-m); line-height: 1.5; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; max-height: 40vh; min-height: 0; overflow: hidden auto; scrollbar-width: thin; outline: 0 }
+.d-box > .o-note { margin-top: 6px }
+.d-box > .b-input:not([id]) { margin-top: 12px }
+.d-wrong { color: var(--danger) }
+.d-box > .p-check { margin: 14px 0 0 }
+.d-act { margin-top: 16px }

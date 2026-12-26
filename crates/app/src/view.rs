@@ -2,7 +2,7 @@
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
-    Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
+    Win32::{Foundation::{HWND, POINT, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
@@ -101,6 +101,13 @@ impl View {
         unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
+    /// Ein Punkt der Seite auf dem Bildschirm. WebView2 nennt ihn in Pixeln ohne die Vergrößerung von Windows.
+    pub fn on_screen(&self, at: POINT) -> POINT {
+        let mut scale = 1.0;
+        if let Ok(c) = self.controller.cast::<ICoreWebView2Controller3>() { unsafe { _ = c.RasterizationScale(&mut scale) } }
+        let px = |v: i32| (f64::from(v) * scale).round() as i32;
+        window::to_screen(self.host, POINT { x: px(at.x), y: px(at.y) })
+    }
     pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
     /// Fläche in den Maßen, die sie jetzt hat, von dieser Ecke aus.
     pub fn place_in(&self, left: i32, top: i32) -> RECT {

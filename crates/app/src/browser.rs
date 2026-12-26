@@ -45,6 +45,8 @@ pub struct Tab {
     pub veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
     pub moves: u32,
+    /// Warum die Seite sich nicht öffnen ließ: `{kind, code}`, sonst `null`. Solange zeichnet die Oberfläche an ihrer Stelle.
+    pub error: Value,
     /// Kennung der Gruppe, 0 ohne.
     pub group: u32,
 }
@@ -59,7 +61,7 @@ impl Tab {
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": safety == "secure", "safety": safety, "blocked": self.blocked,
-            "asleep": asleep, "group": self.group,
+            "asleep": asleep, "group": self.group, "error": self.error,
         })
     }
     /// Lädt er, schläft er? Beides zugleich gibt es nicht: Wer noch keine Seite hat, aber gerade eine bekommt, lädt.
@@ -254,6 +256,7 @@ impl Browser {
             // hält sein erstes Bild gut 100 ms zurück. Chrome und Edge machen es von Haus aus so, WebView2 nicht.
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --enable-features=SpareRendererForSitePerProcess --autoplay-policy=user-gesture-required".into());
         }
+        if let Some(name) = engine_language(self.settings["language"].as_str().unwrap_or("auto"), &language()) { unsafe { options.set_language(name.into()) } }
         unsafe { options.set_scheme_registrations(vec![Some(pdf::scheme())]) }
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let data = wide(&self.dir.join("web").to_string_lossy());
@@ -346,6 +349,7 @@ impl Browser {
         self.overlay = Overlay::default();
         for t in &mut self.tabs {
             t.view = None;
+            t.error = Value::Null;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
         mini::reset(self);
@@ -413,7 +417,7 @@ impl Browser {
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
-            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, error: Value::Null,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
         });
@@ -482,6 +486,8 @@ impl Browser {
         for t in fresh.into_iter().chain([id]) { mini::release(self, t) }
         for t in gone { ai_bridge::switched(self, t) }
         self.changed();
+        // Erst wenn die alte Fläche ganz zu ist.
+        ui_thread::later(move |b| page::dialogs::show(b, id));
     }
 
     /// Die alten Seiten bleiben stehen, bis die neuen gezeichnet haben, sonst klafft dazwischen das leere Fenster.
@@ -576,6 +582,7 @@ impl Browser {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
         tab.moves += 1;
+        let failed = !std::mem::take(&mut tab.error).is_null();
         if url.starts_with("pellucid:") {
             mini::forget(self, id);
             let Some(tab) = self.tab_mut(id) else { return };
@@ -591,6 +598,7 @@ impl Browser {
         } else {
             self.wake(id);
         }
+        if failed { self.arrange() }
         self.emit_tab(id);
     }
 
@@ -855,6 +863,7 @@ impl Browser {
         for id in self.visible_tabs() {
             let Some(tab) = self.tab(id) else { continue };
             let Some(view) = &tab.view else { continue };
+            if !tab.error.is_null() { view.show(false); continue }
             if tab.veiled {
                 // Gleich groß, aber links neben dem Fenster: Die Seite rechnet und zeichnet, zu sehen ist sie nicht.
                 let r = self.area_of(id);
@@ -1041,12 +1050,12 @@ impl Browser {
 
     pub fn focus_page(&self) { self.focus_tab(self.active) }
     fn focus_tab(&self, id: u32) {
-        let Some(v) = self.tab(id).and_then(|t| t.view.as_ref()) else { return };
+        let Some(v) = self.tab(id).filter(|t| t.error.is_null()).and_then(|t| t.view.as_ref()) else { return };
         if v.parent() == self.hwnd { v.focus() } else { self.mini.focus_later() }
     }
     /// Tastatur in die Leiste oder in die Webseite.
     pub fn focus(&self, bar: bool) {
-        if bar || self.tab(self.active).is_none_or(|t| t.view.is_none()) {
+        if bar || self.tab(self.active).is_none_or(|t| t.view.is_none() || !t.error.is_null()) {
             if let Some(ui) = &self.ui { ui.focus() }
         } else {
             self.focus_page();
@@ -1131,7 +1140,7 @@ impl Browser {
             "last" => pick(self, n - 1),
             "address" => self.focus_address(),
             "fullscreen" => self.toggle_fullscreen(),
-            "window_menu" => caption::ask_menu(self.hwnd, false),
+            "window_menu" => caption::ask_menu(self.hwnd),
             "window_close" => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default()) },
             _ => if let Some(d) = name.strip_prefix("tab") {
                 if let Ok(d) = d.parse::<usize>() { pick(self, d - 1) }
@@ -1152,7 +1161,10 @@ impl Browser {
     pub fn command_find(&mut self) { self.shortcut("find") }
 
     fn navigate_command(&mut self, id: u32, cmd: &str) {
-        if matches!(cmd, "reload" | "hard") && pdf::reload(self, id) { return }
+        if matches!(cmd, "reload" | "hard") {
+            page::dialogs::forgive(self, id);
+            if pdf::reload(self, id) { return }
+        }
         let Some(tab) = self.tab(id) else { return };
         let Some(view) = &tab.view else { return };
         unsafe {
@@ -1218,13 +1230,18 @@ impl Browser {
             },
             "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.url.clone()) { self.open(&url, Some(id), false); },
             "nav.go" => {
-                let url = resolve(args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
+                let (words, engine) = (args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
+                let url = if args["search"] == true { search_url(words, engine) } else { resolve(words, engine) };
                 self.overlay.hide();
                 self.go(id, &url);
             }
             "win.min" => unsafe { _ = ShowWindow(self.hwnd, SW_MINIMIZE) },
             "win.max" => self.toggle_max(),
-            "win.menu" => caption::ask_menu(self.hwnd, true),
+            "win.menu" => {
+                let mut at = Default::default();
+                if unsafe { GetCursorPos(&mut at) }.is_err() { at = window::to_screen(self.hwnd, at) }
+                page::menu::caption(self, at)
+            }
             "win.close" => self.quit(),
             "win.resize_top" => window::resize_top(self.hwnd, args["corner"] == true),
             "win.fullscreen" => self.toggle_fullscreen(),
@@ -1243,10 +1260,13 @@ impl Browser {
             "overlay.warmed" => self.overlay.warmed(),
             "overlay.show" => self.overlay.show(args.clone()),
             "overlay.place" => self.overlay.place(self.hwnd, args),
-            "overlay.hide" => self.overlay.hide(),
+            // Esc meldet sich doppelt, von der Fläche und als Taste. Das zweite Mal gilt nicht der nächsten Fläche.
+            "overlay.hide" => if args["nr"].is_null() || self.overlay.is_nr(&args["nr"]) { self.overlay.hide() },
             // Nachricht der einen vertrauenswürdigen Fläche an die andere.
             "overlay.post" => self.overlay.send(&json!({"event": "overlay.post", "data": args}).to_string()),
-            "overlay.pick" => self.emit("overlay.pick", args.clone()),
+            // Das Rechtsklickmenü hat Rust geöffnet, seine Antwort bleibt hier.
+            "overlay.pick" => if !page::menu::pick(self, args) { self.emit("overlay.pick", args.clone()) },
+            "overlay.seen" => page::menu::seen_now(self),
             _ => match cmd.strip_prefix("nav.") {
                 Some(nav) => { self.wake_view(id); self.navigate_command(id, nav) }
                 None => return reply.send(Err(format!("{cmd} gibt es nicht"))),
@@ -1256,6 +1276,12 @@ impl Browser {
     }
 }
 
+/// Sprache für die Texte von WebView2 und für `Accept-Language`. Passt die von Windows schon, bleibt sie samt ihrem Land:
+/// `de-AT` sagt einer Website mehr als `de`.
+fn engine_language(chosen: &str, windows: &str) -> Option<&'static str> {
+    let name = match chosen { "de" => "de", "en" => "en-US", _ => return None };
+    (windows.split('-').next() != Some(chosen)).then_some(name)
+}
 pub fn language() -> String {
     let mut buffer = [0u16; 85];
     let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buffer) } as usize;
@@ -1308,7 +1334,7 @@ mod tests {
         let mut t = Tab {
             id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
-            opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0,
+            opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0, error: Value::Null,
         };
         // (lädt, schläft)
         assert_eq!(t.rest(false, false), (false, true));
@@ -1325,6 +1351,13 @@ mod tests {
     fn own_pages_have_names() {
         assert_eq!((page_name("pellucid:licenses", true), page_name("pellucid:history", false)), (Some("Lizenzen"), Some("History")));
         assert_eq!((page_name(START, true), page_name("https://example.org/settings", true)), (None, None));
+    }
+    #[test]
+    fn the_engine_keeps_the_country() {
+        assert_eq!(engine_language("auto", "fr-FR"), None);
+        assert_eq!(engine_language("de", "de-AT"), None);
+        assert_eq!(engine_language("en", "de-AT"), Some("en-US"));
+        assert_eq!(engine_language("de", ""), Some("de"));
     }
     #[test]
     fn page_shortcuts() {

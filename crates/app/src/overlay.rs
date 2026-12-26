@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2Environment};
 use windows::Win32::{
-    Foundation::{HWND, POINT},
-    Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+    Foundation::{HWND, POINT, RECT},
+    Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow},
     UI::WindowsAndMessaging::*,
 };
 
@@ -28,6 +28,25 @@ pub struct Overlay {
     /// Hat die Tastatur schon, das Bild kommt gleich.
     ahead: bool,
     pub open: bool,
+    /// Bildschirmpunkt eines Menüs an der Maus. Es klappt dort nach der Seite auf, die Platz hat.
+    screen: Option<POINT>,
+}
+
+/// Arbeitsfläche des Bildschirms an diesem Punkt und der Teil davon, den das Fenster belegt.
+fn desk(main: HWND, at: POINT) -> (RECT, RECT) {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { _ = GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info) };
+    let (all, c, corner) = (info.rcWork, window::client(main), window::to_screen(main, POINT::default()));
+    (all, RECT { left: corner.x.max(all.left), top: corner.y.max(all.top), right: (corner.x + c.right).min(all.right), bottom: (corner.y + c.bottom).min(all.bottom) })
+}
+/// Eine Richtung: Anfang bei `at` oder, wenn dahinter kein Platz ist, dort das Ende. Passt beides nicht, so weit wie nötig hereingerückt.
+fn turn(at: i32, size: i32, from: i32, to: i32) -> i32 {
+    if at + size <= to { at.max(from) } else if at - size >= from { at.min(to) - size } else { (to - size).max(from) }
+}
+/// Bleibt im Fenster. Ist das zu klein, zählt der Bildschirm.
+fn corner(at: POINT, w: i32, h: i32, (all, own): (RECT, RECT)) -> POINT {
+    let (x, y) = (if own.right - own.left >= w { own } else { all }, if own.bottom - own.top >= h { own } else { all });
+    POINT { x: turn(at.x, w, x.left, x.right), y: turn(at.y, h, y.top, y.bottom) }
 }
 
 impl Overlay {
@@ -48,6 +67,25 @@ impl Overlay {
         });
     }
 
+    pub fn is(&self, hwnd: HWND) -> bool { self.hwnd == Some(hwnd) }
+    pub fn take_focus(&self) {
+        let (Some(hwnd), Some(view)) = (self.hwnd.filter(|_| self.open), &self.view) else { return };
+        window::focus_popup(hwnd);
+        view.focus();
+    }
+    pub fn is_nr(&self, nr: &Value) -> bool { *nr == self.nr }
+    pub fn view(&self) -> Option<&View> { self.view.as_ref() }
+    /// Ein Punkt des Bildschirms in der eigenen Fläche, in CSS-Pixeln.
+    pub fn inside(&self, at: POINT) -> (f64, f64) {
+        let Some(hwnd) = self.hwnd else { return (0.0, 0.0) };
+        let (at, s) = (window::to_client(hwnd, at), window::scale(hwnd));
+        (f64::from(at.x) / s, f64::from(at.y) / s)
+    }
+    /// So hoch darf ein Menü an dieser Stelle werden, in CSS-Pixeln.
+    pub fn room(&self, main: HWND, at: POINT) -> f64 {
+        let r = desk(main, at).0;
+        (f64::from(r.bottom - r.top) / window::scale(main)).floor()
+    }
     pub fn web(&self) -> Option<&ICoreWebView2> { self.view.as_ref().map(|v| &v.web) }
     pub fn send(&self, json: &str) {
         if let Some(v) = &self.view { v.send(json) }
@@ -74,7 +112,10 @@ impl Overlay {
             return;
         }
         self.wanted = true;
+        // Eine Fläche löst die andere ab, ohne dass jemand geschlossen hat.
+        if let Some(old) = self.nr.as_str().filter(|old| args["nr"] != **old).map(str::to_owned) { ui_thread::later(move |b| page::menu::closed(b, &old)) }
         self.nr = args["nr"].clone();
+        self.screen = args["screen"][0].as_i64().zip(args["screen"][1].as_i64()).map(|(x, y)| POINT { x: x as i32, y: y as i32 });
         self.focus = args["focus"] == true;
         self.back_to_bar = args["back"] == "bar";
         self.send(&json!({"event": "overlay.show", "data": args}).to_string());
@@ -123,7 +164,8 @@ impl Overlay {
             _ = ClientToScreen(main, &mut at);
             // Nie über den Rand des Bildschirms hinaus.
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if GetMonitorInfoW(MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+            if let Some(point) = self.screen { at = corner(point, w, h, desk(main, point)) }
+            else if GetMonitorInfoW(MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
                 let r = info.rcWork;
                 at = POINT { x: at.x.min(r.right - w).max(r.left), y: at.y.min(r.bottom - h).max(r.top) };
             }
@@ -150,7 +192,12 @@ impl Overlay {
         ui_thread::later(move |b| {
             b.emit("overlay.closed", json!({"nr": nr}));
             // Die Tastatur kehrt dorthin zurück, wo sie vor dem Öffnen war.
-            if had_focus { b.focus(to_bar) }
+            if had_focus && !page::menu::back(b, &nr) { b.focus(to_bar) }
+            // Erst danach wirken Befehle wie „Einfügen“ an der richtigen Stelle.
+            page::menu::closed(b, nr.as_str().unwrap_or_default());
+            page::menu::leave_field(b);
+            // Wartet eine Frage der Seite, kommt sie nach einem Menü wieder nach vorn. Wer sie selbst weggeklickt hat, holt sie sich.
+            if !nr.as_str().is_some_and(|nr| nr.starts_with("dialog-")) { ui_thread::later(|b| page::dialogs::show(b, b.active)) }
         });
     }
 
@@ -161,5 +208,23 @@ impl Overlay {
 
     pub fn theme(&self, dark: bool) {
         if let Some(hwnd) = self.hwnd { window::apply_glass(hwnd, dark, true) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn menus_turn_at_the_edge() {
+        let screen = RECT { left: 0, top: 0, right: 2560, bottom: 1400 };
+        let own = RECT { left: 100, top: 100, right: 1100, bottom: 900 };
+        let at = |x, y, w, h| { let p = corner(POINT { x, y }, w, h, (screen, own)); (p.x, p.y) };
+        assert_eq!(at(200, 200, 250, 300), (200, 200));
+        assert_eq!(at(1000, 800, 250, 300), (750, 500));
+        // Weder darunter noch darüber Platz.
+        assert_eq!(at(200, 500, 250, 700), (200, 200));
+        // Höher als das Fenster: Der Bildschirm zählt.
+        assert_eq!(at(200, 500, 250, 850), (200, 500));
+        assert_eq!(at(200, 890, 250, 850), (200, 40));
     }
 }

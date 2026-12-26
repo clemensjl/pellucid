@@ -41,13 +41,14 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `nav.go` | `text, id?` | Adresse oder Suche |
 | `nav.back/forward/reload/hard/stop` | `id?` | |
 | `win.min/max/close/fullscreen/resize_top` | `corner?` | `resize_top` zieht am oberen Rand, mit `corner` an der rechten oberen Ecke |
-| `win.menu` | | Fenstermenü (Verschieben, Größe, Schließen) an der Maus |
+| `win.menu` | | eigenes Menü der Titelleiste an der Maus. Alt+Leertaste und die Taskleiste öffnen weiter das Fenstermenü von Windows |
 | `layout.set` | `top?, right?, max?` | Höhe der Leisten, Breite der KI-Spalte. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
 | `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
 | `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
 | `overlay.warm`, `overlay.warmed` | `kind, w, h, data, ui` | Fläche einmal verhüllt zeichnen, damit das erste Öffnen nicht ruckelt. `overlay.warmed` meldet das Overlay danach selbst |
 | `overlay.hide`, `overlay.post` (beliebig) | | an das Overlay |
-| `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche |
+| `overlay.pick` (beliebig) | `nr` | vom Overlay an die Oberfläche. Gehört `nr` dem Rechtsklickmenü (`menu-7`), bleibt es in Rust (`page/menu.rs`) |
+| `overlay.seen` | | das Rechtsklickmenü ist gezeichnet, nur mit `--timing` |
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
@@ -185,3 +186,9 @@ Oberfläche des Assistenten:
 - `ai.jump` und `ai.write` antworten mit einem Fehler, wenn es die Stelle oder das Eingabefeld nicht mehr gibt.
 - `overlay.pick {from: "bookmark", url, on}` ohne `nr`: Die Lesezeichen-Fläche hat selbst gespeichert.
 - Leiste an markiertem Text: `ai.*`-Ereignisse kommen nur in der Oberfläche an. `selection_host.js` reicht sie weiter: `overlay.pick {from: "selection", nr, do, …}` und `overlay.post {to: "selection", id, type, …}`. `nr` ist hier ein Text (`sel1`), damit er nie einer Fläche der Leiste gleicht.
+- Rechtsklickmenü: Rust öffnet es selbst mit `overlay.show {kind: "menu", nr: "menu-7", screen: [x, y], still, …}`. `screen` ist der Bildschirmpunkt, an dem es aufklappt, `still` lässt die Einblendung weg. Einträge wie in `ui/overlay/menu.js`, `id` ist die Stelle in der Liste, die Rust sich merkt. Eingabefelder des Overlays bekommen es über `overlay.field {nr, items, x, y}` in die eigene Fläche.
+- `ai.menu {tab, do, text, x, y}` an die Oberfläche: im Rechtsklickmenü gewählt, `do` ist `explain`, `translate` oder `ask`. Nur in der KI-Variante.
+- `error` an einem Tab: `{kind, code}`, wenn sich seine Seite nicht öffnen ließ, sonst `null`. `kind`: dns, offline, timeout, refused, reset, loop, http (mit `code`), file, other. Solange ist die View verborgen und `ui/pages/failed.js` zeichnet an ihrem Platz. Warnungen vor Zertifikaten zählen nicht dazu, die zeigt WebView2.
+- `nav.go` mit `search: true`: `text` ist immer eine Suche, auch wenn er wie eine Adresse aussieht.
+- Fragen der Seiten (`alert`, `confirm`, `prompt`, `beforeunload`, Anmeldung per HTTP) öffnet Rust im Overlay (`kind: "dialog"`, `nr: "dialog-3"`). Antwort: `page.dialog_answer {request, ok, text?, user?, password?, quiet?}` direkt aus dem Overlay, damit Passwörter nie durch die Oberfläche gehen. `dialog {tab, who}` meldet eine offene Frage, `who: null` das Ende; `page.dialog_show {id}` holt sie nach vorn.
+- `overlay.hide {nr?}`: mit `nr` nur, wenn noch diese Fläche offen ist.

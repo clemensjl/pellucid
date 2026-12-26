@@ -30,7 +30,7 @@ export function render(root, ctx) {
         row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
         row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet brave opera vivaldi arc safari zephium lesezeichen bookmarks verlauf history import datei file html passwort password umziehen' }),
         row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
-          await set('language', v); setLanguage(v, navigator.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
+          await set('language', v); setLanguage(v, state.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
         }), { words: 'sprache language deutsch english' }),
       ]],
       ['look', [

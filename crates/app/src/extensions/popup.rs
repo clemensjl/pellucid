@@ -105,6 +105,15 @@ pub fn sized(b: &mut Browser, what: &Value) {
     }
 }
 
+pub fn view(b: &Browser) -> Option<&View> { b.extensions.popup.as_ref()?.view.as_ref() }
+/// Die Tastatur kehrt ins Popup zurück, etwa aus dessen Rechtsklickmenü.
+pub fn focus(b: &Browser) -> bool {
+    let Some((p, view)) = b.extensions.popup.as_ref().and_then(|p| Some((p, p.view.as_ref()?))) else { return false };
+    window::focus_popup(p.hwnd);
+    view.focus();
+    true
+}
+
 /// Das Popup-Fenster `hwnd` ist nicht mehr vorn.
 pub fn left(b: &mut Browser, hwnd: HWND) { if is(b, hwnd) { close(b) } }
 

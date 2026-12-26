@@ -58,6 +58,8 @@ impl Groups {
         let used = |c: &&str| self.list.iter().filter(|g| g.color == **c).count();
         COLORS.into_iter().min_by_key(used).unwrap_or("blue").into()
     }
+    /// Kennung, Name und Farbe der offenen Gruppen.
+    pub fn names(&self) -> Vec<(u32, String, String)> { self.list.iter().map(|g| (g.id, g.name.clone(), g.color.clone())).collect() }
     /// Für die Oberfläche.
     pub fn json(&self) -> Value { json!(self.list.iter().map(|g| json!({"id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed})).collect::<Vec<_>>()) }
     pub fn aside_json(&self) -> Value { json!(self.aside.iter().map(|a| json!({"id": a.id, "name": a.name, "color": a.color, "time": a.time, "count": a.tabs.len(), "title": a.tabs.first().map_or("", |t| t["title"].as_str().unwrap_or_default())})).collect::<Vec<_>>()) }

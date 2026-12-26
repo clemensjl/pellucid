@@ -19,7 +19,7 @@ function place(size = {}) {
   const h = Math.min(now.h, Math.ceil(size.h ?? root.firstElementChild?.scrollHeight ?? now.h));
   call('overlay.place', { nr: now.nr, x: now.right ? now.x + now.w - w : now.x, y: now.y, w, h });
 }
-const hide = () => call('overlay.hide');
+const hide = () => call('overlay.hide', { nr: now?.nr });
 const ctx = {
   call, on, t, place, hide,
   /** Antwort an die Oberfläche. Schließt die Fläche, außer `stay` ist gesetzt. */
@@ -35,7 +35,8 @@ on('overlay.show', async (a) => {
   try { mod = await load(a.kind); } catch (e) { console.warn(e.message); return hide(); }
   if (now?.nr !== a.nr) return;
   now.mod = mod;
-  root.className = fresh ? 'in' : '';
+  root.className = fresh && !a.still ? 'in' : '';
+  root.style.setProperty('--room', `${a.h}px`);
   root.style.width = `${a.w}px`;
   root.style.transformOrigin = `${a.origin ?? 0}px 0`;
   if (fresh) root.replaceChildren();
@@ -59,7 +60,35 @@ on('overlay.warm', async (a) => {
   call('overlay.warmed');
 });
 on('overlay.post', (m) => { if (now?.mod && (m.nr === undefined || m.nr === now.nr)) now.mod.update?.(m, ctx); });
+// Rechtsklick in ein Eingabefeld dieser Fläche: Das Menü liegt in ihr selbst, ein zweites Overlay gibt es nicht.
+let field = null;
+on('overlay.field', async ({ nr, items, x, y }) => {
+  const from = document.activeElement;
+  field?.remove();
+  const box = field = document.createElement('div');
+  box.className = 'field-menu';
+  document.body.append(box);
+  let done = false;
+  const end = (id) => {
+    if (done) return;
+    done = true;
+    box.remove();
+    if (field === box) field = null;
+    from?.focus();
+    call('overlay.pick', { nr, id });
+  };
+  const set = ({ w, h }) => { box.style.translate = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px ${Math.max(4, y + h > innerHeight - 4 && y - h > 4 ? y - h : Math.min(y, innerHeight - h - 4))}px`; };
+  const mod = await load('menu');
+  if (done || field !== box) return;
+  box.style.setProperty('--room', `${innerHeight - 8}px`);
+  const size = mod.render(box, { items, fit: true }, { ...ctx, place: set, pick: ({ id }) => end(id) });
+  set({ ...size, h: Math.min(size.h, innerHeight - 8) });
+  box.addEventListener('focusout', (e) => { if (!box.contains(e.relatedTarget)) end(); });
+  box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); end(); } });
+});
 on('overlay.hidden', () => {
+  field?.remove();
+  field = null;
   now?.mod?.leave?.();
   now = null;
   root.replaceChildren();

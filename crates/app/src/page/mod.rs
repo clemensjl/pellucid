@@ -1,10 +1,14 @@
 //! Funktionen rund um die geladene Webseite. Je Thema ein Modul, hier die Verdrahtung.
 pub mod default_app;
 mod downloads;
-mod menu;
+pub mod dialogs;
+mod entries;
+mod failure;
+pub mod menu;
 mod permissions;
 pub mod safety;
 mod sleep;
+mod spelling;
 
 use serde_json::{Value, json};
 use std::{
@@ -24,6 +28,8 @@ use crate::{background, browser::{Browser, Tab}, extensions, icons, ipc::Reply, 
 pub struct State {
     pub downloads: downloads::Downloads,
     permissions: permissions::Permissions,
+    menu: menu::Menu,
+    dialogs: dialogs::Dialogs,
     sleep: sleep::Sleep,
     find: HashMap<u32, Find>,
     /// Zoom je Website in Prozent. 100 steht nicht drin.
@@ -117,6 +123,9 @@ const NO_PAGE_FADE: &str = r#"addEventListener('pageswap', ({ viewTransition: fa
   fade.skipTransition();
 }, true)"#;
 
+/// Manche Seiten sperren den Rechtsklick. Mit Umschalt kommt unser Menü trotzdem, wie in Firefox.
+const OWN_MENU: &str = "addEventListener('contextmenu', (e) => { if (e.isTrusted && e.shiftKey && e.button === 2) e.stopImmediatePropagation(); }, true)";
+
 /// Fragt den Rahmen, aus dem der neue Tab kommt. Antwort: `[Mittelklick oder Strg, Umschalt]` oder `null`.
 pub fn ask_click(b: &Browser, tab: u32, args: &ICoreWebView2NewWindowRequestedEventArgs, done: impl FnOnce(&mut Browser, String) + 'static) {
     let mut frame = 0;
@@ -161,7 +170,7 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
     if let Err(e) = icons::watch(tab, &view.web) { eprintln!("Symbol: {e}") }
     if let Err(e) = safety::watch(tab, &view.web) { eprintln!("Verbindung: {e}") }
-    if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
+    if let Err(e) = menu::watch(menu::From::Tab(tab), &view.web) { eprintln!("Menü: {e}") }
     if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
 }
 
@@ -169,11 +178,13 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;
     let mut token = 0;
     unsafe {
-        for js in [LAST_CLICK, NO_PAGE_FADE] {
+        for js in [LAST_CLICK, NO_PAGE_FADE, OWN_MENU] {
             let js = wide(js);
             web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
         }
         palette::watch(tab, web)?;
+        failure::watch(tab, web)?;
+        dialogs::watch(tab, web)?;
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
@@ -195,7 +206,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
         })), &mut token)?;
 
         web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-            ui_thread::later(move |b| permissions::left(b, tab));
+            ui_thread::later(move |b| { permissions::left(b, tab); menu::left(b, tab); dialogs::left(b, tab) });
             Ok(())
         })), &mut token)?;
         web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |_, args| {
@@ -231,6 +242,8 @@ pub fn engine_gone(b: &mut Browser) {
     let state = &mut b.page;
     (state.find, state.zoom_set, state.frames) = Default::default();
     state.permissions = Default::default();
+    state.menu = Default::default();
+    state.dialogs = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
     preload::engine_gone(b);
@@ -269,14 +282,21 @@ fn helper(b: &mut Browser, then: impl FnOnce(&mut Browser, Result<ICoreWebView2>
 pub fn watch_ui(web: &ICoreWebView2) {
     if let Err(e) = watch_process(UI, web) { eprintln!("Oberfläche: {e}") }
     if let Err(e) = downloads::watch_bubble(web) { eprintln!("Oberfläche: {e}") }
+    watch_fields(menu::From::Bar, web);
+}
+/// Eingabefelder der Oberfläche bekommen dasselbe Menü. Überall sonst dort regelt das Skript den Rechtsklick.
+fn watch_fields(from: menu::From, web: &ICoreWebView2) {
+    let on = unsafe { web.Settings().and_then(|s| s.SetAreDefaultContextMenusEnabled(true)) };
+    if let Err(e) = on.and_then(|_| menu::watch(from, web)) { eprintln!("Menü: {e}") }
 }
 pub fn watch_overlay(web: &ICoreWebView2) {
     if let Err(e) = watch_process(OVERLAY, web) { eprintln!("Overlay: {e}") }
+    watch_fields(menu::From::Overlay, web);
 }
 /// Popup einer Erweiterung: Rechtsklick und Farben wie auf Webseiten.
 pub fn watch_popup(b: &Browser, web: &ICoreWebView2) {
     color_scheme(b, web);
-    if let Err(e) = menu::watch(OVERLAY, web) { eprintln!("Popup: {e}") }
+    if let Err(e) = menu::watch(menu::From::Popup, web) { eprintln!("Popup: {e}") }
 }
 pub fn watch_mini(web: &ICoreWebView2) {
     if let Err(e) = watch_process(MINI, web) { eprintln!("Mini-Player: {e}") }
@@ -383,6 +403,8 @@ pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
 /// Der Tab geht zu. Lädt er gerade etwas herunter, lebt seine View unsichtbar bis zum Ende weiter.
 pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
+    menu::left(b, tab);
+    dialogs::left(b, tab);
     pdf::closed(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
@@ -609,6 +631,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "page.view_source" => view_source(b, id),
         "page.distrust" => return safety::distrust(b, id, reply),
         "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
+        "page.dialog_answer" => dialogs::answer(b, args),
+        "page.dialog_show" => dialogs::show(b, id),
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
