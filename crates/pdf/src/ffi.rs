@@ -104,6 +104,10 @@ functions! {
     FPDFAnnot_GetRect: fn(Ptr, *mut RectF) -> i32;
     FPDFAnnot_AddInkStroke: fn(Ptr, *mut PointF, usize) -> i32;
     FPDFAnnot_SetBorder: fn(Ptr, f32, f32, f32) -> i32;
+    FPDFAnnot_GetBorder: fn(Ptr, *mut f32, *mut f32, *mut f32) -> i32;
+    FPDFAnnot_GetInkListCount: fn(Ptr) -> u32;
+    FPDFAnnot_GetInkListPath: fn(Ptr, u32, *mut PointF, u32) -> u32;
+    FPDFAnnot_RemoveInkList: fn(Ptr) -> i32;
     FPDFAnnot_SetStringValue: fn(Ptr, *const i8, *const u16) -> i32;
     FPDFAnnot_GetStringValue: fn(Ptr, *const i8, *mut u16, u32) -> u32;
     FPDFAnnot_SetFlags: fn(Ptr, i32) -> i32;

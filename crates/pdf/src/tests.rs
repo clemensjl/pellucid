@@ -259,3 +259,37 @@ fn compare_tiles(pdf: &[u8], page: i32, scale: f64) -> usize {
     // Rundung an der Grenze darf einen Bildpunkt eine Spur heller machen, fehlen darf nichts.
     parts.iter().zip(&whole).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8)).count()
 }
+/// Verschieben und vergrößern trifft dieselbe Anmerkung, auch gedreht und nach dem Speichern.
+#[test]
+fn marks_move_and_grow() {
+    let mut d = Doc::open(&sample(&["Hallo"]));
+    d.event("open");
+    d.apply(json!({"do": "ink", "page": 0, "strokes": [[100, 200, 140, 220]], "color": [20, 60, 200], "width": 1, "sign": true}));
+    d.apply(json!({"do": "note", "page": 0, "x": 200, "y": 100, "text": "Hier"}));
+    let mark = |d: &mut Doc, kind: &str| {
+        let m = d.ask(json!({"cmd": "text", "page": 0}))["marks"].as_array().unwrap().iter().find(|m| m["kind"] == kind).unwrap_or_else(|| panic!("{kind} fehlt")).clone();
+        (m["n"].clone(), [0, 1, 2, 3].map(|i| m["b"][i].as_f64().unwrap()))
+    };
+    let near = |a: [f64; 4], b: [f64; 4]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.6), "{a:?} statt {b:?}");
+    let before = d.tile(0);
+    let (n, b) = mark(&mut d, "sign");
+    near(b, [99.0, 199.0, 42.0, 22.0]);
+    d.apply(json!({"do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [-50, 60], "k": 2}));
+    let (m, b) = mark(&mut d, "sign");
+    assert_eq!(m, n);
+    near(b, [49.0, 259.0, 84.0, 44.0]);
+    assert!(d.tile(0)[0] > before[0], "gezeichnet wird noch das alte Bild");
+    let (n, b) = mark(&mut d, "note");
+    d.apply(json!({"do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [10, 20], "k": 1}));
+    near(mark(&mut d, "note").1, [b[0] + 10.0, b[1] + 20.0, b[2], b[3]]);
+    d.ask(json!({"cmd": "turn", "turn": 1}));
+    let (n, b) = mark(&mut d, "sign");
+    d.apply(json!({"turn": 1, "do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [30, 5], "k": 0.5}));
+    let after = mark(&mut d, "sign").1;
+    near(after, [b[0] + 30.0, b[1] + 5.0, b[2] / 2.0, b[3] / 2.0]);
+    let saved = d.save();
+    let mut e = Doc::open(&saved);
+    e.event("open");
+    e.ask(json!({"cmd": "turn", "turn": 1}));
+    near(mark(&mut e, "sign").1, after);
+}

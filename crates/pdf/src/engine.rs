@@ -31,7 +31,9 @@ unsafe extern "C" fn no_hint(_: *mut Hints, _: usize, _: usize) {}
 pub enum Op {
     Highlight { page: i32, rects: Vec<[f32; 4]>, color: [u32; 3] },
     Note { page: i32, x: f32, y: f32, text: String },
-    Ink { page: i32, strokes: Vec<Vec<f32>>, color: [u32; 3], width: f32 },
+    Ink { page: i32, strokes: Vec<Vec<f32>>, color: [u32; 3], width: f32, #[serde(default)] sign: bool },
+    /// Verschiebt eine Zeichnung oder Notiz um `by` und vergrößert eine Zeichnung `k`-fach, von der Ecke `at` aus.
+    Shift { page: i32, index: i32, at: [f32; 2], by: [f32; 2], k: f32 },
     /// Entfernt eine Anmerkung.
     Erase { page: i32, index: i32 },
     /// Neuer Text einer Notiz.
@@ -69,6 +71,19 @@ pub struct Engine {
 }
 
 pub enum Opened { Yes, Waiting, Password, Broken }
+
+/// So heißt eine Unterschrift in der Datei, damit sie auch später noch als solche zu erkennen ist.
+const SIGNATURE: &str = "Signature";
+fn is_sign(name: &[u16]) -> bool { name.iter().take_while(|c| **c != 0).copied().eq(SIGNATURE.encode_utf16()) }
+/// Rahmen und Strich einer Zeichnung. `SetBorder` wirft auch das alte Bild weg, PDFium zeichnet dann ein neues.
+unsafe fn frame(f: &Pdfium, a: Ptr, mut r: RectF, width: f32) {
+    let edge = width.clamp(0.2, 40.0);
+    (r.left, r.bottom, r.right, r.top) = (r.left - edge, r.bottom - edge, r.right + edge, r.top + edge);
+    unsafe {
+        (f.FPDFAnnot_SetRect)(a, &mut r);
+        (f.FPDFAnnot_SetBorder)(a, 0.0, 0.0, edge);
+    }
+}
 
 const SCALE: i32 = 32;
 fn utf16(get: impl Fn(*mut u16, u32) -> u32) -> String {
@@ -470,9 +485,13 @@ impl Engine {
                     let b = self.boxed(page, nr, &r);
                     if kind != 20 {
                         let (text, cut) = clip(|p, n| (f.FPDFAnnot_GetStringValue)(a, c"Contents".as_ptr() as _, p, n), &mut left);
-                        out.push(json!({"n": i, "b": b, "kind": match kind { 1 => "note", 9 => "highlight", _ => "ink" }, "text": text, "cut": cut}));
+                        let mut name = [0u16; 16];
+                        if kind == 15 { (f.FPDFAnnot_GetStringValue)(a, c"Subj".as_ptr() as _, name.as_mut_ptr(), 32); }
+                        out.push(json!({"n": i, "b": b, "kind": match kind { 1 => "note", 9 => "highlight", _ if is_sign(&name) => "sign", _ => "ink" }, "text": text, "cut": cut}));
                     } else if !form.is_null() {
                         let (kind, flags) = ((f.FPDFAnnot_GetFormFieldType)(form, a), (f.FPDFAnnot_GetFormFieldFlags)(form, a).max(0));
+                        // Hier unterschreibt man. Ausfüllen lässt es sich nicht, aber es gibt das Maß vor.
+                        if kind == 7 { out.push(json!({"n": i, "b": b, "kind": "place"})) }
                         let what = match kind { 2 => "check", 3 => "radio", 4 => "choice", 5 => "list", 6 => "text", _ => "" };
                         if !what.is_empty() {
                             let label = utf16(|p, n| (f.FPDFAnnot_GetFormFieldAlternateName)(form, a, p, n));
@@ -582,7 +601,7 @@ impl Engine {
                         (f.FPDFAnnot_SetStringValue)(a, c"Contents".as_ptr() as _, wide(text).as_ptr()) != 0
                     })
                 }
-                Op::Ink { page: nr, strokes, color, width } => {
+                Op::Ink { page: nr, strokes, color, width, sign } => {
                     let nr = *nr;
                     self.annotate(nr, 15, |e, page, a| {
                         let mut whole = None;
@@ -592,12 +611,50 @@ impl Engine {
                             for p in &points { grow(&mut whole, p) }
                             if points.len() > 1 { (f.FPDFAnnot_AddInkStroke)(a, points.as_mut_ptr(), points.len()); }
                         }
-                        let Some(mut r) = whole else { return false };
-                        let edge = width.clamp(0.2, 40.0);
-                        (r.left, r.bottom, r.right, r.top) = (r.left - edge, r.bottom - edge, r.right + edge, r.top + edge);
-                        (f.FPDFAnnot_SetRect)(a, &mut r);
-                        (f.FPDFAnnot_SetBorder)(a, 0.0, 0.0, edge);
+                        let Some(r) = whole else { return false };
+                        frame(f, a, r, *width);
+                        if *sign { (f.FPDFAnnot_SetStringValue)(a, c"Subj".as_ptr() as _, wide(SIGNATURE).as_ptr()); }
                         (f.FPDFAnnot_SetColor)(a, 0, color[0], color[1], color[2], 255) != 0
+                    })
+                }
+                Op::Shift { page: nr, index, at, by, k } => {
+                    let nr = *nr;
+                    self.with_annot(nr, *index, |e, page, a| {
+                        // Gerechnet wird in Maßen der Seite, gegeben sind Maße der gedrehten Ansicht.
+                        let (o, to) = (e.into_page(page, nr, at[0], at[1]), e.into_page(page, nr, at[0] + by[0], at[1] + by[1]));
+                        match (f.FPDFAnnot_GetSubtype)(a) {
+                            1 => {
+                                let mut r = RectF::default();
+                                if (f.FPDFAnnot_GetRect)(a, &mut r) == 0 { return false }
+                                let (x, y) = (to[0] - o[0], to[1] - o[1]);
+                                (r.left, r.right, r.top, r.bottom) = (r.left + x, r.right + x, r.top + y, r.bottom + y);
+                                (f.FPDFAnnot_SetRect)(a, &mut r) != 0
+                            }
+                            15 => {
+                                let k = k.clamp(0.02, 50.0);
+                                let strokes: Vec<Vec<PointF>> = (0..(f.FPDFAnnot_GetInkListCount)(a)).map(|i| {
+                                    let n = (f.FPDFAnnot_GetInkListPath)(a, i, null_mut(), 0);
+                                    let mut points = vec![PointF::default(); n as usize];
+                                    (f.FPDFAnnot_GetInkListPath)(a, i, points.as_mut_ptr(), n);
+                                    points.iter().map(|p| PointF { x: to[0] + (p.x - o[0]) * k, y: to[1] + (p.y - o[1]) * k }).collect()
+                                }).collect();
+                                let mut whole = None;
+                                for p in strokes.iter().flatten() { grow(&mut whole, p) }
+                                // Ohne Linienzug ist nur ein fertiges Bild da, das bliebe stehen.
+                                let Some(r) = whole else { return false };
+                                let (mut x, mut y, mut width) = (0.0, 0.0, 1.0);
+                                (f.FPDFAnnot_GetBorder)(a, &mut x, &mut y, &mut width);
+                                let mut name = [0u16; 16];
+                                (f.FPDFAnnot_GetStringValue)(a, c"Subj".as_ptr() as _, name.as_mut_ptr(), 32);
+                                // Eine Unterschrift wächst samt Strich, eine Zeichnung behält ihren.
+                                if is_sign(&name) { width *= k }
+                                if (f.FPDFAnnot_RemoveInkList)(a) == 0 { return false }
+                                for mut s in strokes { if s.len() > 1 { (f.FPDFAnnot_AddInkStroke)(a, s.as_mut_ptr(), s.len()); } }
+                                frame(f, a, r, width);
+                                true
+                            }
+                            _ => false,
+                        }
                     })
                 }
                 Op::Erase { page, index } => { let page = self.page(*page); !page.is_null() && (f.FPDFPage_RemoveAnnot)(page, *index) != 0 }
