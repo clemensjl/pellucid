@@ -577,7 +577,7 @@ pub fn jump(b: &mut Browser, tab: u32, quote: &str) -> bool {
     event(b, tab, json!({"ev": "jump", "text": quote}));
     true
 }
-pub fn forget_places(b: &mut Browser) { files::forget_places(b) }
+pub fn forget_places(b: &mut Browser, since: u64) { files::forget_places(b, since) }
 
 // ---- Die Anzeige
 

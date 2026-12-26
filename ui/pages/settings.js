@@ -1,8 +1,9 @@
 // Einstellungen: eine Seite, durchsuchbar, jede Änderung gilt sofort.
 import sheet from './settings.css' with { type: 'css' };
 import './settings-texts.js';
-import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, locale } from './kit.js';
+import { h, icon, style, toggle, select, choice, busy, toast, empty, num, locale } from './kit.js';
 import { importer } from './import.js';
+import { clear } from './clear.js';
 import { save, enginePick, defaultBrowser, state as line } from './rows.js';
 import { updates } from './update.js';
 import { extras } from './settings-extras.js';
@@ -50,7 +51,7 @@ export function render(root, ctx) {
       ['guard', [
         flip('shield', 'shield'),
         lists(),
-        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
+        row('clear', h('button.pg-btn', { onclick: () => clear(ctx) }, t('set.clear_go')), { words: 'cookies cache verlauf history löschen delete' }),
       ]],
       ['tabs', [
         flip('mini', 'mini_player'),
@@ -94,18 +95,6 @@ export function render(root, ctx) {
     }).catch(() => { text.textContent = t('set.lists_text'); });
     look();
     return h('div.pg-row', { 'data-find': `${t('set.lists')} filter easylist update`.toLowerCase() }, h('div.pg-row-text', {}, h('h3', {}, t('set.lists')), text), btn);
-  }
-
-  async function clear() {
-    const kinds = ['history', 'cookies', 'cache'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
-    const ok = await ask({
-      title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('set.clear_no'),
-      body: h('div', {}, kinds.map((k, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${k}`)), h('small', {}, t(`set.clear_${k}_text`))))),
-    });
-    const what = kinds.filter((_, i) => boxes[i].checked);
-    if (!ok) return;
-    if (!what.length) return toast(ctx, t('set.clear_nothing'));
-    call('data.clear', { what }).then(() => toast(ctx, t('set.clear_done')), (e) => toast(ctx, t('pg.error', { why: e.message })));
   }
 
   const body = h('div.pg-doc-in');

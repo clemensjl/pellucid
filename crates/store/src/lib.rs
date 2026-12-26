@@ -452,7 +452,7 @@ impl Store {
                     .as_array()
                     .is_some_and(|w| w.iter().any(|v| v == "history"))
                 {
-                    self.clear_history(0)?;
+                    self.clear_history(args["since"].as_i64().unwrap_or(0))?;
                 }
                 Ok(Value::Null)
             }

@@ -1,4 +1,5 @@
-import { h, empty, toast, ask, choice, debounce } from './kit.js';
+import { h, empty, toast, ask, debounce } from './kit.js';
+import { range } from './clear.js';
 import { frame, group, dayName, pageRow, lift } from './list.js';
 import { state as line } from './rows.js';
 
@@ -54,11 +55,11 @@ export function render(root, ctx) {
   const none = () => body.append(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : ctx.state.private ? empty('clock', t('private.no_history'), t('private.no_history_text')) : empty('clock', t('history.empty'), t('history.empty_text')));
 
   async function clear() {
-    let hours = 1;
-    const ok = await ask({ title: t('history.clear_q'), yes: t('history.clear_yes'), no: t('history.clear_no'),
-      body: h('div', {}, h('p.pg-note', {}, t('history.clear_body')), h('div.pg-range', {}, choice(t('history.range'), [[1, t('history.hour')], [24, t('history.day')], [0, t('history.all')]], 1, (v) => { hours = v; }))) });
+    const time = range(t);
+    const ok = await ask({ title: t('history.clear_q'), yes: t('history.clear_yes'), no: t('pg.cancel'),
+      body: h('div', {}, h('p.pg-note', {}, t('history.clear_body')), h('div.pg-range', {}, time.el)) });
     if (!ok) return;
-    call('history.clear', { since: hours ? Date.now() - hours * 36e5 : 0 }).then(async () => { await load(true); toast(ctx, t('history.cleared')); }, (e) => toast(ctx, t('pg.error', { why: e.message })));
+    call('history.clear', { since: time.since() }).then(async () => { await load(true); toast(ctx, t('history.cleared')); }, (e) => toast(ctx, t('pg.error', { why: e.message })));
   }
   load(true);
 }

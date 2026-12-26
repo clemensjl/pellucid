@@ -649,20 +649,19 @@ pub fn view_source(b: &mut Browser, id: u32) {
     b.open(&format!("view-source:{url}"), Some(id), false);
 }
 
-/// Cookies und Cache im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
-pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
-    let mut kinds = 0;
-    for w in what {
-        kinds |= match *w {
-            "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
-            "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
-            "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
-            _ => 0,
-        };
-    }
+/// Was `data.clear` in der Laufzeit löscht. Alle hier halten sich an den Zeitraum, siehe docs/ipc.md.
+const CLEAR: &[(&str, i32)] = &[
+    ("history", COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0),
+    ("cookies", COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0),
+    ("cache", COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0),
+];
+
+/// Löscht, was seit `since` (ms seit 1970) dazukam. 0: alles.
+pub fn clear_data(b: &mut Browser, what: &[&str], since: u64, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    let kinds = CLEAR.iter().filter(|(name, _)| what.contains(name)).fold(0, |all, (_, kind)| all | kind);
     if what.contains(&"history") {
-        pdf::forget_places(b);
-        b.page.downloads.forget();
+        pdf::forget_places(b, since);
+        b.page.downloads.forget(since);
         save(b);
     }
     if kinds == 0 { return done(Ok(())) }
@@ -676,9 +675,10 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
             if let Some(done) = later.take() { done(result.map_err(|e| e.to_string())) }
             Ok(())
         }));
-        if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
-            done(Err(e.to_string()));
-        }
+        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(kinds);
+        // Das Ende zählt nicht mehr dazu, darum etwas Luft.
+        let result = if since == 0 { profile.ClearBrowsingData(kinds, &handler) } else { profile.ClearBrowsingDataInTimeRange(kinds, since as f64 / 1000.0, pellucid_store::now_ms() as f64 / 1000.0 + 60.0, &handler) };
+        if let Err(e) = result && let Some(done) = done.take() { done(Err(e.to_string())) }
     });
 }
 

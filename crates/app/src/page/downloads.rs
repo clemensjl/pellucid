@@ -120,9 +120,9 @@ impl Downloads {
             if d.active() { d.state = "failed" }
         }
     }
-    /// Leert die Liste. Laufende bleiben, die Dateien auch.
-    pub fn forget(&mut self) {
-        self.list.retain(Download::active);
+    /// Nimmt aus der Liste, was seit `since` (ms seit 1970) begann. Laufende bleiben, die Dateien auch.
+    pub fn forget(&mut self, since: u64) {
+        self.list.retain(|d| d.active() || d.time < since);
         self.removed = None;
     }
     fn json(&self) -> Value { self.list.iter().map(Download::json).collect() }

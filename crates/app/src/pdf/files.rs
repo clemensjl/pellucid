@@ -60,12 +60,16 @@ pub fn keep_place(b: &mut Browser, tab: u32, v: &Value) {
     }
     write_book(b);
 }
-pub fn forget_places(b: &mut Browser) {
-    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) { book["places"] = json!({}); return write_book(b) }
+/// Vergisst die Lesestellen seit `since` (ms seit 1970).
+pub fn forget_places(b: &mut Browser, since: u64) {
+    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) {
+        if let Some(all) = book["places"].as_object_mut() { all.retain(|_, place| place["t"].as_u64().is_some_and(|t| (t + 1) * 1000 <= since)) }
+        return write_book(b);
+    }
     let dir = b.dir.clone();
     background(move || {
         let book = load_book(&dir);
-        ui_thread::remote(move |b| if book.is_object() { b.pdf.book = Some(book); forget_places(b) });
+        ui_thread::remote(move |b| if book.is_object() { b.pdf.book = Some(book); forget_places(b, since) });
     });
 }
 pub fn signs(b: &Browser) -> Value { b.pdf.book.as_ref().map_or(Value::Null, |book| book["signs"].clone()) }

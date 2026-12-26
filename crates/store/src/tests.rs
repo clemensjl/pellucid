@@ -134,6 +134,8 @@ fn ranking() {
             .len(),
         1
     );
+    store.command("data.clear", &json!({"what": ["history"], "since": now})).unwrap();
+    assert_eq!(store.command("history.list", &json!({})).unwrap().as_array().unwrap().len(), 1);
     store
         .command("data.clear", &json!({"what": ["history"]}))
         .unwrap();

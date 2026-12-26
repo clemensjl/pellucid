@@ -53,6 +53,8 @@
 .pg-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: scale var(--slow) linear }
 .pg-bar.paused i { opacity: .45 }
 .pg-range { display: grid; gap: 14px; margin-top: 16px; justify-items: start }
+.pg-range + .pg-check { margin-top: 8px }
+.pg-range .pg-seg { flex-wrap: wrap }
 
 @media (hover: hover) { .pg-item:hover, .pg-cmd-main:hover { background: var(--hover) } .pg-item:hover > .pg-round { color: var(--ink-2) } }
 @container doc (width < 760px) {
