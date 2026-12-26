@@ -309,7 +309,7 @@ impl Browser {
         // Falls die Nachricht ausbleibt. Lebt der alte Prozess noch, lehnt WebView2 die neuen Einstellungen ab.
         fn check(pid: u32, left: u32, again: fn(&mut Browser)) {
             ui_thread::after(1000, move |b| if b.old_engine.is_some() {
-                if left > 0 && turbo::runs(pid) { check(pid, left - 1, again) } else { again(b) }
+                if left > 0 && (turbo::runs(pid) || pid == 0 && left > 50) { check(pid, left - 1, again) } else { again(b) }
             });
         }
         check(pid, 60, again);
