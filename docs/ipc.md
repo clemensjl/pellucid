@@ -64,13 +64,15 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `import.run` | `id, profiles:[id], what:["bookmarks","history","search"]` | `{bookmarks, history, new_bookmarks, new_history, capped, search, missing:[{what, why}]}`. Meldet unterwegs `import.progress {id, share, bookmarks, history}`. Erkannte Suchmaschine wird übernommen |
 | `import.file` | `title, kind` | wie `import.run`, nur Lesezeichen; öffnet die Windows-Dateiauswahl. Abbruch = Fehler `cancelled` |
 | `import.cancel` | | bricht den laufenden Lauf ab |
-| `data.clear` | `what: ["cookies","cache","history","passwords"]` | `passwords`: Passwörter und Formulardaten. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
+| `data.clear` | `what: ["cookies","cache","history","passwords","permissions"]` | `permissions`: gemerkte Antworten auf Anfragen. `passwords`: Passwörter und Formulardaten. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
 | `shield.update` | | `{changed}` |
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `permission.list` | `id?` | was sich die Website im Tab gemerkt hat: `[{what, kind, allow}]`, `what` wie im Ereignis `permission`, `kind` Nummer für `permission.forget` |
+| `permission.forget` | `id?, kind` | nimmt eine gemerkte Antwort zurück, die Website fragt dann wieder |
 | `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |

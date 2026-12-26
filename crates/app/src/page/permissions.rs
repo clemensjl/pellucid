@@ -1,10 +1,10 @@
 //! Kamera, Mikrofon, Standort und Co. Ohne Antwort bleibt es bei Nein.
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::core::{Interface, Result};
+use windows::core::{Interface, PCWSTR, Result};
 
-use crate::{browser::Browser, ui_thread, view::text};
+use crate::{browser::Browser, ipc::Reply, ui_thread, view::text, wide};
 
 #[derive(Default)]
 pub struct Permissions { open: Vec<Request>, next: u64 }
@@ -84,6 +84,83 @@ pub fn answer(b: &mut Browser, args: &Value) {
     if allow && r.capture { b.page.sleep.captures(r.tab) }
     finish(b, r);
 }
+
+// ---- Gemerktes
+
+struct Kept { kind: COREWEBVIEW2_PERMISSION_KIND, origin: String, allow: bool }
+
+/// Alles, was das Profil sich gemerkt hat.
+fn kept(web: &ICoreWebView2, done: impl FnOnce(Result<(ICoreWebView2Profile4, Vec<Kept>)>) + 'static) {
+    let profile = web.cast::<ICoreWebView2_13>().and_then(|w| unsafe { w.Profile() }).and_then(|p| p.cast::<ICoreWebView2Profile4>());
+    let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e)) };
+    // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
+    let done = Rc::new(Cell::new(Some(done)));
+    let (later, owner) = (done.clone(), profile.clone());
+    let handler = GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(move |result, list| {
+        let read = || unsafe {
+            let (mut all, mut n) = (Vec::new(), 0);
+            let Some(list) = list else { return Ok(all) };
+            list.Count(&mut n)?;
+            for i in 0..n {
+                let item = list.GetValueAtIndex(i)?;
+                let (mut kind, mut state) = (COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION, COREWEBVIEW2_PERMISSION_STATE_DEFAULT);
+                item.PermissionKind(&mut kind)?;
+                item.PermissionState(&mut state)?;
+                all.push(Kept { kind, origin: text(|p| item.PermissionOrigin(p)), allow: state == COREWEBVIEW2_PERMISSION_STATE_ALLOW });
+            }
+            Ok(all)
+        };
+        if let Some(done) = later.take() { done(result.and_then(|_| read()).map(|all| (owner.clone(), all))) }
+        Ok(())
+    }));
+    if let Err(e) = unsafe { profile.GetNonDefaultPermissionSettings(&handler) } && let Some(done) = done.take() { done(Err(e)) }
+}
+
+/// Schema und Host, ohne Pfad. So vergleicht auch WebView2.
+fn origin(url: &str) -> Option<(&str, &str)> {
+    Some((url.split_once("://")?.0, super::host(url))).filter(|o| !o.1.is_empty())
+}
+
+/// Danach fragt die Website wieder. `which` leer: alles.
+fn reset(web: &ICoreWebView2, which: impl Fn(&Kept) -> bool + 'static, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    kept(web, move |all| {
+        let (profile, mut all) = match all { Ok(all) => all, Err(e) => return done(Err(e.message())) };
+        all.retain(which);
+        if all.is_empty() { return done(Ok(())) }
+        let (left, bad, done) = (Rc::new(Cell::new(all.len())), Rc::new(Cell::new(None)), Rc::new(Cell::new(Some(done))));
+        for k in all {
+            let (left, bad, done, name) = (left.clone(), bad.clone(), done.clone(), wide(&k.origin));
+            let over = move |result: Result<()>| {
+                if let Err(e) = result { bad.set(Some(e.message())) }
+                left.set(left.get() - 1);
+                if left.get() == 0 && let Some(done) = done.take() { done(bad.take().map_or(Ok(()), Err)) }
+            };
+            let again = over.clone();
+            let handler = SetPermissionStateCompletedHandler::create(Box::new(move |result| { over(result); Ok(()) }));
+            if let Err(e) = unsafe { profile.SetPermissionState(k.kind, PCWSTR(name.as_ptr()), COREWEBVIEW2_PERMISSION_STATE_DEFAULT, &handler) } { again(Err(e)) }
+        }
+    });
+}
+
+/// `permission.list` und `permission.forget`: das Gemerkte der Website in diesem Tab.
+pub fn command(b: &mut Browser, tab: u32, cmd: &str, args: &Value, reply: Reply) {
+    let Some(url) = b.tab(tab).map(|t| t.url.clone()) else { return reply.send(Ok(json!([]))) };
+    let (forget, kind) = (cmd == "permission.forget", args["kind"].as_i64());
+    super::web(b, move |_, web| {
+        let web = match web { Ok(web) => web, Err(e) => return reply.send(Err(e.message())) };
+        let here = move |k: &Kept| origin(&url).is_some_and(|o| origin(&k.origin) == Some(o));
+        if !forget {
+            return kept(&web, move |all| reply.send(all.map_err(|e| e.message()).map(|(_, all)| json!(all.iter().filter(|k| here(k)).map(|k| json!({"what": name(k.kind), "kind": k.kind.0, "allow": k.allow})).collect::<Vec<_>>()))));
+        }
+        reset(&web, move |k| here(k) && Some(k.kind.0 as i64) == kind, move |result| {
+            // Wer Kamera oder Mikrofon dauerhaft durfte, durfte auch wach bleiben.
+            ui_thread::later(|b| super::may_rest(b, |_| {}));
+            reply.send(result.map(|_| Value::Null));
+        });
+    });
+}
+/// Für „Browserdaten löschen“.
+pub fn forget_all(web: &ICoreWebView2, done: impl FnOnce(std::result::Result<(), String>) + 'static) { reset(web, |_| true, done) }
 
 fn finish(b: &Browser, r: Request) {
     unsafe { _ = r.deferral.Complete() };

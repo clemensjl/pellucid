@@ -68,6 +68,16 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .h-line { display: flex; gap: 9px; align-items: flex-start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--t-s); color: var(--ink-2); line-height: 1.4 }
 .h-line .ic { width: 18px; height: 18px }
 .h-line.bad { color: var(--danger) }
+.h-kept { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--t-s); color: var(--ink-2) }
+.h-kept[hidden] { display: none }
+.h-kept ul { margin: 0; padding: 0; list-style: none; max-height: 200px; overflow: auto }
+.h-kept li { display: flex; align-items: center; gap: 9px; min-height: 32px }
+.h-kept li span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.h-kept .ic { width: 18px; height: 18px; flex: none }
+.h-kept .o-link { min-height: 24px }
+.h-kept .o-link:disabled { opacity: .5 }
+.h-kept .o-note { margin-top: 4px }
+.h-kept .o-note:empty { display: none }
 .h-more { margin: 8px 0 0 27px }
 .h-more .o-link { min-height: 24px }
 .h-more .o-link:disabled { opacity: .5 }

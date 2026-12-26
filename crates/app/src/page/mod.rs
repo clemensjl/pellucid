@@ -606,6 +606,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
         "page.distrust" => return safety::distrust(b, id, reply),
+        "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
@@ -659,7 +660,7 @@ pub fn save_forms(web: &ICoreWebView2, on: bool) {
     }
 }
 
-/// Cookies, Cache, Passwörter und Formulardaten im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
+/// Cookies, Cache, Passwörter, Formulardaten und Berechtigungen im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
 pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
     let mut kinds = 0;
     for w in what {
@@ -676,9 +677,21 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         b.page.downloads.forget();
         save(b);
     }
-    if kinds == 0 { return done(Ok(())) }
-    web(b, move |_, web| unsafe {
-        let profile = web.and_then(|w| w.cast::<ICoreWebView2_13>()).and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
+    let asked = what.contains(&"permissions");
+    if kinds == 0 && !asked { return done(Ok(())) }
+    web(b, move |_, web| {
+        let web = match web { Ok(w) => w, Err(e) => return done(Err(e.to_string())) };
+        if !asked { return clear_profile(&web, kinds, done) }
+        let again = web.clone();
+        permissions::forget_all(&web, move |result| match result {
+            Ok(()) if kinds != 0 => clear_profile(&again, kinds, done),
+            result => done(result),
+        });
+    });
+}
+fn clear_profile(web: &ICoreWebView2, kinds: i32, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    unsafe {
+        let profile = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
         let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
         // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
         let done = Rc::new(Cell::new(Some(done)));
@@ -690,7 +703,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
             done(Err(e.to_string()));
         }
-    });
+    }
 }
 
 #[cfg(test)]
