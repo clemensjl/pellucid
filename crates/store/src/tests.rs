@@ -266,6 +266,26 @@ fn broken_files_are_set_aside() {
     assert!(aside >= 2);
 }
 
+/// Ohne Speicherort gibt es einen Fehler, keinen Start mit Vorgaben, die niemand speichert.
+#[test]
+fn unwritable_places_are_an_error() {
+    let dir = Dir::new("gesperrt");
+    drop(open(&dir));
+    let file = dir.0.join("state.db");
+    let lock = |on: bool| {
+        let mut rights = std::fs::metadata(&file).unwrap().permissions();
+        rights.set_readonly(on);
+        std::fs::set_permissions(&file, rights).unwrap();
+    };
+    lock(true);
+    let read_only = Store::open(&dir.0).is_err();
+    lock(false);
+    assert!(read_only);
+    assert_eq!(Store::open(&dir.0).err(), None);
+    // Statt des Ordners liegt dort eine Datei.
+    assert!(Store::open(&file).is_err());
+}
+
 /// `cargo test -p pellucid-store --release -- --ignored --nocapture`
 #[test]
 #[ignore = "Messung"]

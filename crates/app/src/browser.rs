@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, split, trouble, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -171,7 +171,7 @@ pub fn encode(text: &str) -> String {
 impl Browser {
     pub fn start(dir: PathBuf, urls: Vec<String>, started: Instant) -> Result<()> {
         _ = std::fs::create_dir_all(&dir);
-        let store = Arc::new(Store::open(&dir).expect("Datenordner nicht beschreibbar"));
+        let store = match Store::open(&dir) { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(&dir, &e); return Err(windows::core::Error::empty()) } };
         let shield = Arc::new(Shield::open(&dir));
         let session = store.session();
         let place = &session["window"];
@@ -214,7 +214,7 @@ impl Browser {
         icons::start(&b.dir);
         mini::start(&b);
         b.mark("Fenster sichtbar");
-        b.create_environment()?;
+        if let Err(e) = b.create_environment() { b.no_engine(&e); return Err(e) }
         b.mark("Laufzeit angefordert");
         ui_thread::install(b);
         Ok(())
@@ -237,7 +237,7 @@ impl Browser {
         let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {
             ui_thread::later(move |b| match (hr, env) {
                 (Ok(()), Some(env)) => b.environment_ready(env),
-                (hr, _) => b.fatal(&format!("Die WebView2-Laufzeit konnte nicht starten. {hr:?}")),
+                (hr, _) => b.no_engine(&hr.err().unwrap_or_else(windows::core::Error::empty)),
             });
             Ok(())
         }));
@@ -253,12 +253,14 @@ impl Browser {
         }
     }
 
+    /// Ohne WebView2 geht es nicht weiter.
+    fn no_engine(&self, e: &windows::core::Error) {
+        trouble::no_engine(self.hwnd, self.german(), e);
+        unsafe { _ = DestroyWindow(self.hwnd) };
+    }
     pub fn fatal(&self, message: &str) {
-        let (m, t) = (wide(message), wide(brand::NAME));
-        unsafe {
-            MessageBoxW(Some(self.hwnd), PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_ICONERROR);
-            _ = DestroyWindow(self.hwnd);
-        }
+        trouble::tell(self.hwnd, message);
+        unsafe { _ = DestroyWindow(self.hwnd) };
     }
 
     fn environment_ready(&mut self, env: ICoreWebView2Environment) {
@@ -267,14 +269,14 @@ impl Browser {
         View::create(&env, self.hwnd, true, move |b, view| match view {
             Ok(view) => {
                 b.mark("Oberfläche angelegt");
-                if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.fatal(&e.to_string()) }
+                if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.no_engine(&e) }
                 b.watch_keys(&view, None);
                 page::watch_ui(&view.web);
                 page::color_scheme(b, &view.web);
                 b.ui = Some(view);
                 b.arrange();
             }
-            Err(e) => b.fatal(&e.to_string()),
+            Err(e) => b.no_engine(&e),
         });
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
@@ -286,12 +288,12 @@ impl Browser {
     /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
     pub fn restart_engine(&mut self) {
         self.drop_engine();
-        if let Err(e) = self.create_environment() { self.fatal(&e.to_string()) }
+        if let Err(e) = self.create_environment() { self.no_engine(&e) }
     }
     /// Startet die Laufzeit mit anderen Einstellungen neu. Dafür muss ihr alter Prozess erst ganz weg sein.
     pub fn change_engine(&mut self) {
         let Some(env) = self.env.clone() else { return };
-        let again = |b: &mut Browser| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.fatal(&e.to_string()) };
+        let again = |b: &mut Browser| if b.env.is_none() && b.old_engine.take().is_some() && let Err(e) = b.create_environment() { b.no_engine(&e) };
         let mut token = 0;
         if let Ok(env) = env.cast::<ICoreWebView2Environment5>() {
             let gone = BrowserProcessExitedEventHandler::create(Box::new(move |_, _| { ui_thread::later(again); Ok(()) }));

@@ -130,8 +130,8 @@ pub struct Store {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Datenordner: {e}"))?;
-        let conn = db::open_state(&dir.join("state.db"));
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let conn = db::open_state(&dir.join("state.db")).map_err(|e| e.to_string())?;
         let read = |key: &str| -> Option<String> {
             conn.query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0))
                 .ok()

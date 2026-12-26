@@ -22,6 +22,7 @@ mod preload;
 mod reader;
 mod shield_bridge;
 mod split;
+mod trouble;
 mod turbo;
 mod ui_thread;
 mod update;
