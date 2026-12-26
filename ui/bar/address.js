@@ -25,7 +25,7 @@ let soon = 0;
 
 // ---- Anzeige
 
-const urlOf = (tab) => (internal(tab) && !/settings|history|bookmarks|downloads|extensions/.test(tab?.url ?? '') ? '' : tab?.url ?? '');
+const urlOf = (tab) => (!tab || tab.url.startsWith('pellucid:start') ? '' : tab?.url ?? '');
 let drawn = '';
 export function draw() {
   const tab = activeTab();
@@ -41,7 +41,7 @@ export function draw() {
   const local = inner || /^(file|about|view-source|chrome-extension):/.test(url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(url);
   const bad = !local && url.startsWith('http:');
   lead.classList.toggle('bad', bad);
-  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : local ? 'file' : 'lock');
+  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle', licenses: 'file' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : local ? 'file' : 'lock');
   site.replaceChildren(pic);
   if (bad) {
     const s = document.createElement('span');
@@ -341,7 +341,7 @@ export async function bookmark() {
   } catch { return marked(known); }
   dispatchEvent(new Event('bookmarks-change'));
   toggle('bookmark', {
-    at: star, align: 'end', w: 320, h: 420,
+    at: star, align: 'end', w: 320, h: 520,
     data: { ...entry, folders: [...new Set(all.map((b) => b.folder).filter(Boolean))], known },
   });
 }

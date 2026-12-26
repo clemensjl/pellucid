@@ -17,7 +17,7 @@ add({
   'set.sleep': 'Unbenutzte Tabs schlafen legen', 'set.sleep_text': 'Gibt Arbeitsspeicher frei. Ein Klick auf den Tab weckt ihn wieder.', 'set.sleep_never': 'Nie', 'set.minutes': 'Nach {n} Minuten', 'set.hour': 'Nach einer Stunde',
   'set.mini': 'Mini-Player bei Videos', 'set.mini_text': 'Wechselst du den Tab oder das Programm, läuft das Video in einem kleinen Fenster weiter.',
   'set.variant': 'Lite oder KI', 'set.variant_text': 'KI zeigt einen Assistenten rechts neben der Seite. In Lite wird davon nichts geladen und nichts gesendet.',
-  'set.about_text': 'Der Quelltext ist offen (Mozilla Public License 2.0). Weil die Filterlisten von EasyList und uBlock Origin mit im Programm stecken, gilt für die fertige Datei die GPL 3.0. Webseiten zeigt Microsoft Edge WebView2 an, Windows hält es aktuell.',
+  'set.about_text': 'Kostenlos und quelloffen: Jeder kann nachsehen, was der Browser tut.', 'set.about_more': 'Technische Angaben', 'set.about_tech': 'Der Quelltext ist offen (Mozilla Public License 2.0). Weil die Filterlisten von EasyList und uBlock Origin mit im Programm stecken, gilt für die fertige Datei die GPL 3.0. Webseiten zeigt Microsoft Edge WebView2 an, Windows hält es aktuell.',
   'setup.ai': 'KI',
 }, {
   'set.title': 'Settings', 'set.title_text': 'Every change applies right away.', 'set.find': 'Find a setting',
@@ -37,6 +37,6 @@ add({
   'set.sleep': 'Put unused tabs to sleep', 'set.sleep_text': 'Frees up memory. Clicking the tab wakes it up.', 'set.sleep_never': 'Never', 'set.minutes': 'After {n} minutes', 'set.hour': 'After one hour',
   'set.mini': 'Mini player for videos', 'set.mini_text': 'When you switch tabs or programs, the video keeps playing in a small window.',
   'set.variant': 'Lite or AI', 'set.variant_text': 'AI shows an assistant to the right of the page. In Lite none of it is loaded and nothing is sent.',
-  'set.about_text': 'The source code is open (Mozilla Public License 2.0). Because the filter lists from EasyList and uBlock Origin are part of the program, the finished file is covered by the GPL 3.0. Web pages are shown by Microsoft Edge WebView2, which Windows keeps up to date.',
+  'set.about_text': 'Free and open source: anyone can check what the browser does.', 'set.about_more': 'Technical details', 'set.about_tech': 'The source code is open (Mozilla Public License 2.0). Because the filter lists from EasyList and uBlock Origin are part of the program, the finished file is covered by the GPL 3.0. Web pages are shown by Microsoft Edge WebView2, which Windows keeps up to date.',
   'setup.ai': 'AI',
 });

@@ -26,7 +26,7 @@ add({
   'ask.title': '{host} möchte {what}', 'ask.allow': 'Erlauben', 'ask.deny': 'Nicht erlauben', 'ask.remember': 'Für diese Website merken',
   'ask.camera': 'deine Kamera verwenden', 'ask.microphone': 'dein Mikrofon verwenden', 'ask.location': 'deinen Standort wissen', 'ask.downloads': 'mehrere Dateien herunterladen', 'ask.files': 'Dateien auf deinem PC bearbeiten', 'ask.fonts': 'deine installierten Schriften sehen', 'ask.windows': 'Fenster auf deinen Bildschirmen anordnen', 'ask.midi': 'deine MIDI-Geräte steuern', 'ask.sensors': 'Bewegungssensoren lesen', 'ask.notifications': 'dir Mitteilungen zeigen',
   'ask.clipboard': 'deine Zwischenablage lesen', 'ask.other': 'eine Berechtigung ({what})',
-  'bm.saved': 'Lesezeichen gespeichert', 'bm.name': 'Name', 'bm.folder': 'Ordner', 'bm.folder_none': 'Kein Ordner', 'bm.remove': 'Entfernen', 'bm.done': 'Fertig',
+  'bm.saved': 'Lesezeichen gespeichert', 'bm.name': 'Name', 'bm.folder': 'Ordner', 'bm.folder_none': 'Kein Ordner', 'bm.folder_new': 'Neuer Ordner …', 'bm.folder_name': 'Name des neuen Ordners', 'bm.where': 'Du findest es im Menü unter „Lesezeichen“.', 'bm.where_in': 'Du findest es im Menü unter „Lesezeichen“, Ordner „{folder}“.', 'bm.remove': 'Entfernen', 'bm.done': 'Fertig',
   'pop.title': '{host} wollte ein Fenster öffnen', 'pop.note': 'Es wurde blockiert, weil du nichts angeklickt hast.', 'pop.open': 'Öffnen',
   'full.f11': 'F11 beendet das Vollbild', 'full.esc': 'Esc beendet das Vollbild',
 }, {
@@ -56,7 +56,7 @@ add({
   'ask.title': '{host} wants to {what}', 'ask.allow': 'Allow', 'ask.deny': 'Don’t allow', 'ask.remember': 'Remember for this website',
   'ask.camera': 'use your camera', 'ask.microphone': 'use your microphone', 'ask.location': 'know your location', 'ask.downloads': 'download several files', 'ask.files': 'edit files on your PC', 'ask.fonts': 'see your installed fonts', 'ask.windows': 'arrange windows on your screens', 'ask.midi': 'control your MIDI devices', 'ask.sensors': 'read motion sensors', 'ask.notifications': 'show you notifications',
   'ask.clipboard': 'read your clipboard', 'ask.other': 'get a permission ({what})',
-  'bm.saved': 'Bookmark saved', 'bm.name': 'Name', 'bm.folder': 'Folder', 'bm.folder_none': 'No folder', 'bm.remove': 'Remove', 'bm.done': 'Done',
+  'bm.saved': 'Bookmark saved', 'bm.name': 'Name', 'bm.folder': 'Folder', 'bm.folder_none': 'No folder', 'bm.folder_new': 'New folder …', 'bm.folder_name': 'Name of the new folder', 'bm.where': 'You can find it in the menu under “Bookmarks”.', 'bm.where_in': 'You can find it in the menu under “Bookmarks”, folder “{folder}”.', 'bm.remove': 'Remove', 'bm.done': 'Done',
   'pop.title': '{host} tried to open a window', 'pop.note': 'It was blocked because you did not click anything.', 'pop.open': 'Open',
   'full.f11': 'F11 exits full screen', 'full.esc': 'Esc exits full screen',
 });

@@ -158,6 +158,20 @@ pub fn search_url(text: &str, search: &str) -> String {
     format!("{base}{q}")
 }
 
+/// Name einer internen Seite für den Fenstertitel, wie ihn auch ihr Tab trägt. Die Startseite braucht keinen.
+fn page_name(url: &str, german: bool) -> Option<&'static str> {
+    let (de, en) = match url.strip_prefix("pellucid:")?.split(['#', '?', '/']).next()? {
+        "settings" => ("Einstellungen", "Settings"),
+        "history" => ("Verlauf", "History"),
+        "bookmarks" => ("Lesezeichen", "Bookmarks"),
+        "downloads" => ("Downloads", "Downloads"),
+        "extensions" => ("Erweiterungen", "Extensions"),
+        "licenses" => ("Lizenzen", "Licenses"),
+        _ => return None,
+    };
+    Some(if german { de } else { en })
+}
+
 /// Text für einen Adress-Parameter.
 pub fn encode(text: &str) -> String {
     let mut q = String::with_capacity(text.len());
@@ -347,9 +361,11 @@ impl Browser {
     /// Seitentitel für Taskleiste und Alt+Tab.
     fn name_window(&self) {
         let title = match self.tab(self.active) {
-            Some(t) if !t.internal() && !t.title.is_empty() => format!("{} – {}", t.title, brand::NAME),
-            _ => brand::NAME.into(),
+            Some(t) if t.internal() => page_name(&t.url, self.german()).unwrap_or_default(),
+            Some(t) => &t.title,
+            None => "",
         };
+        let title = if title.is_empty() { brand::NAME.into() } else { format!("{title} – {}", brand::NAME) };
         unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&title).as_ptr())) }
     }
     fn win_state(&self) -> Value {
@@ -1153,6 +1169,8 @@ impl Browser {
         match cmd {
             "app.boot" => {
                 self.mark("Oberfläche geladen");
+                // Nach einem Wechsel der Sprache lädt sie neu.
+                self.name_window();
                 // Wer gerade einen Tab an den Rand zog, hat ihn nicht mehr in der Hand.
                 if split::drop_preview(self) { self.arrange() }
                 ai_bridge::end_all(self);
@@ -1298,6 +1316,11 @@ mod tests {
         assert_eq!((t.rest(true, false), t.rest(false, false)), ((true, false), (true, false)));
         (t.loading, t.url) = (false, START.into());
         assert_eq!(t.rest(true, true), (false, false));
+    }
+    #[test]
+    fn own_pages_have_names() {
+        assert_eq!((page_name("pellucid:licenses", true), page_name("pellucid:history", false)), (Some("Lizenzen"), Some("History")));
+        assert_eq!((page_name(START, true), page_name("https://example.org/settings", true)), (None, None));
     }
     #[test]
     fn page_shortcuts() {

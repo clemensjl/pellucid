@@ -155,7 +155,7 @@
       s.stopImport = () => { clearInterval(s.importing); fail(new Error('cancelled')); };
     }),
     'import.cancel': () => s.stopImport?.(), 'import.file': () => ({ bookmarks: 57, history: 0, new_bookmarks: 0, new_history: 0, capped: false, search: null, missing: [] }),
-    'download.list': () => [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
+    'download.list': () => q.has('none') ? [] : [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Hausübung Netzwerktechnik 3AHEL endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
     'download.restore': () => handlers['download.list'](),
     'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
     'update.status': () => ({ phase: 'none', current: '0.2.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),

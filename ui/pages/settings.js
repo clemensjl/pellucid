@@ -54,6 +54,7 @@ export function render(root, ctx) {
       ]],
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
         h('p.pg-about-name', {}, h('img', { src: '/logo.svg', alt: '', width: 32, height: 32 }), h('span', {}, h('strong', {}, state.brand), ` ${state.version}`)), h('p.pg-note.pg-text', {}, t('set.about_text')),
+        h('details', {}, h('summary.pg-note', {}, t('set.about_more')), h('p.pg-note.pg-text', {}, t('set.about_tech'))),
         h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...updates(ctx)]],
     ];
   }
