@@ -5,6 +5,7 @@ import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, l
 import { importer } from './import.js';
 import { save, enginePick, defaultBrowser, state as line } from './rows.js';
 import { updates } from './update.js';
+import { extras } from './settings-extras.js';
 import { setLanguage } from '../i18n.js';
 style(sheet);
 
@@ -17,7 +18,7 @@ export function render(root, ctx) {
   const set = (key, value, undo) => save(ctx, key, value).catch((e) => { undo?.(); toast(ctx, t('pg.error', { why: e.message })); });
   const row = (id, control, { wide, words = '' } = {}) => h(`div.pg-row${wide ? '.wide' : ''}`, { 'data-find': `${t(`set.${id}`)} ${t(`set.${id}_text`)} ${words}`.toLowerCase() },
     h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`))), control);
-  const flip = (id, key, fallback = true) => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })));
+  const flip = (id, key, fallback = true, words = '') => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })), { words });
 
   function groups() {
     const s = state.settings;
@@ -46,6 +47,7 @@ export function render(root, ctx) {
         flip('mini', 'mini_player'),
         row('sleep', select(t('set.sleep'), [[0, t('set.sleep_never')], [15, t('set.minutes', { n: 15 })], [30, t('set.minutes', { n: 30 })], [60, t('set.hour')]], s.sleep_minutes ?? 30, (v) => set('sleep_minutes', Number(v), draw)), { words: 'ram speicher memory' }),
       ]],
+      ['extras', extras(ctx, flip)],
       ['ai', [
         row('variant', choice(t('set.variant'), [['lite', 'Lite'], ['ai', t('setup.ai')]], s.variant, (v) => set('variant', v).then(draw)), { words: 'ki ai lite claude openai ollama assistent assistant' }),
         s.variant === 'ai' && more(),

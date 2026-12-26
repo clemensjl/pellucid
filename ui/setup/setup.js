@@ -1,4 +1,4 @@
-// Erster Start: höchstens fünf kurze Schritte. Die Sonne im Fenster steigt mit jedem Schritt.
+// Erster Start: höchstens sechs kurze Schritte. Die Sonne im Fenster steigt mit jedem Schritt.
 import sheet from './setup.css' with { type: 'css' };
 import '../pages/texts.js';
 import '../pages/settings-texts.js';
@@ -10,14 +10,15 @@ import { importer } from '../pages/import.js';
 import { save, enginePick, defaultBrowser, state as line } from '../pages/rows.js';
 import { setLanguage, language } from '../i18n.js';
 import { aside } from './aside.js';
+import { extras } from './extras.js';
 style(sheet);
 
-const LIGHT = [6.7, 8.6, 10, 11.6, 16.8];
+const LIGHT = [6.7, 8.6, 10, 11.6, 13.6, 16.8];
 
 export function run(root, ctx) {
   const { t, state } = ctx;
   let variant = '', step = 0, hour = LIGHT[0], ends = [], ready = false;
-  const ways = () => ['welcome', 'variant', ...(variant === 'ai' ? ['provider'] : []), 'import', 'ready'];
+  const ways = () => ['welcome', 'variant', ...(variant === 'ai' ? ['provider'] : []), 'import', 'extras', 'ready'];
   const own = { ...ctx, state, end: (f) => ends.push(f), on: (e, f) => { const off = ctx.on(e, f); if (off) ends.push(off); return off; } };
   // Das Bild läuft über mehrere Schritte und meldet sich selbst ab.
   const sky = Object.defineProperty({ ...ctx, state }, 'hour', { get: () => hour });
@@ -93,6 +94,11 @@ export function run(root, ctx) {
         const next = h('button.pg-btn', { onclick: () => go(step + 1) });
         const set = (s) => { next.classList.toggle('main', s === 'done'); next.replaceChildren(t(s === 'idle' ? 'setup.skip' : 'setup.next')); };
         return { title: t('setup.import'), text: t('setup.import_text'), body: importer(own, { open: true, onstate: set }), next };
+      },
+      extras() {
+        const next = h('button.pg-btn', { onclick: () => go(step + 1) }, t('setup.skip'));
+        const touched = () => { next.classList.add('main'); next.replaceChildren(t('setup.next')); };
+        return { title: t('setup.extras'), text: t('setup.extras_text'), body: extras(own, { onchange: touched, onerror: error }), next };
       },
       ready() {
         const next = h('button.pg-btn.main', { onclick: () => finish(next) }, t('setup.finish'));

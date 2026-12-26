@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, shield_bridge::Guard, split, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, palette, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -78,6 +78,9 @@ pub struct Browser {
     pub extensions: Extensions,
     pub mini: mini::Mini,
     pub palette: palette::State,
+    pub preload: preload::State,
+    pub turbo: turbo::State,
+    pub reader: reader::State,
     pub timing: bool,
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
@@ -177,7 +180,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), palette: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         b.groups.restore_aside(&session);
@@ -266,6 +269,7 @@ impl Browser {
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
         for t in self.visible_tabs() { self.wake(t) }
         extensions::engine_ready(self);
+        turbo::settings_changed(self);
     }
 
     /// Der WebView2-Prozess ist weg und mit ihm alle Views. Tabs und Fenster bleiben, alles lädt neu.
@@ -578,6 +582,8 @@ impl Browser {
         page::attach(self, id, &view);
         extensions::attach(self, &view.web);
         ai_bridge::attach(self, id, &view);
+        preload::attach(self, id, &view);
+        reader::attach(self, id, &view);
         view.show(false);
         let mut token = 0;
         let focused = FocusChangedEventHandler::create(Box::new(move |_, _| { ui_thread::later(move |b| split::focused(b, id)); Ok(()) }));
@@ -799,7 +805,7 @@ impl Browser {
 
     pub fn arrange(&self) {
         let c = window::client(self.hwnd);
-        if c.right == 0 || c.bottom == 0 { return }
+        if c.right == 0 || c.bottom == 0 || self.turbo.covered() { return }
         if let Some(ui) = &self.ui { ui.bounds(c); ui.show(true) }
         if let Some(m) = &self.max_button { m.place(self.max_place, c.right, window::scale(self.hwnd)) }
         for id in self.visible_tabs() {
@@ -846,7 +852,7 @@ impl Browser {
         for v in self.ui.iter().chain(pages.iter().filter_map(|t| self.tab(*t)?.view.as_ref())) { unsafe { _ = v.controller.NotifyParentWindowPositionChanged() } }
     }
     pub fn window_active(&mut self, active: bool) {
-        if active { mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
+        if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); mini::main_left(self) }
         self.emit("focus", json!(active));
     }
     pub fn theme_changed(&mut self) {
@@ -860,6 +866,9 @@ impl Browser {
         self.settings = all;
         page::settings_changed(self);
         mini::settings_changed(self);
+        preload::settings_changed(self);
+        turbo::settings_changed(self);
+        reader::settings_changed(self);
         self.emit("settings", self.settings.clone());
         ai_bridge::settings_changed(self);
         self.theme_changed();
@@ -960,6 +969,7 @@ impl Browser {
         self.tabs.clear();
         extensions::engine_gone(self);
         self.mini = Default::default();
+        self.preload = Default::default();
         self.ui = None;
         self.overlay = Overlay::default();
         unsafe { _ = DestroyWindow(self.hwnd) };

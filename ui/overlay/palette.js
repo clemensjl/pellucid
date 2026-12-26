@@ -2,6 +2,7 @@
 import sheet from './palette.css' with { type: 'css' };
 import '../pages/settings-texts.js';
 import '../bar/groups-words.js';
+import '../pages/extras-texts.js';
 import { add, keys } from '../i18n.js';
 import { icon, engine, siteIcon, hostOf } from '../bar/icons.js';
 import { el } from './dom.js';
@@ -15,6 +16,7 @@ add({
   'pal.dark': 'Zu Dunkel wechseln', 'pal.light': 'Zu Hell wechseln', 'pal.shield_off': 'Schild für {host} ausschalten', 'pal.shield_on': 'Schild für {host} einschalten', 'pal.marks_on': 'Lesezeichenleiste zeigen', 'pal.marks_off': 'Lesezeichenleiste ausblenden',
   'pal.pin': 'Tab anheften', 'pal.unpin': 'Tab nicht mehr anheften', 'pal.duplicate': 'Tab duplizieren', 'pal.mute': 'Ton dieses Tabs aus', 'pal.unmute': 'Ton dieses Tabs an', 'pal.reload': 'Seite neu laden', 'pal.bookmark': 'Lesezeichen für diese Seite', 'pal.full': 'Vollbild ein oder aus',
   'pal.mini': 'Video im Mini-Player öffnen', 'pal.update': 'Auf Updates prüfen', 'pal.assistant': 'Assistent ein- oder ausblenden', 'pal.zoom_in': 'Seite vergrößern', 'pal.zoom_out': 'Seite verkleinern', 'pal.zoom_reset': 'Zoom zurücksetzen', 'pal.source': 'Quelltext anzeigen', 'pal.devtools': 'Entwicklerwerkzeuge', 'pal.licenses': 'Lizenzen',
+  'pal.reader': 'Im Lesemodus öffnen', 'pal.reader_off': 'Lesemodus beenden',
   'pal.group': 'Neue Gruppe mit diesem Tab', 'pal.aside': 'Gruppe „{name}“ weglegen', 'pal.back': 'Gruppe „{name}“ zurückholen', 'pal.beside': 'Anderen Tab daneben öffnen',
   'pal.updates': 'Updates', 'pal.ai_provider': 'Anbieter und Modell', 'pal.ai_selection': 'Hilfe an markiertem Text', 'pal.ai_commands': 'Eigene Kurzbefehle',
 }, {
@@ -25,6 +27,7 @@ add({
   'pal.dark': 'Switch to dark', 'pal.light': 'Switch to light', 'pal.shield_off': 'Turn off the shield for {host}', 'pal.shield_on': 'Turn on the shield for {host}', 'pal.marks_on': 'Show bookmarks bar', 'pal.marks_off': 'Hide bookmarks bar',
   'pal.pin': 'Pin tab', 'pal.unpin': 'Unpin tab', 'pal.duplicate': 'Duplicate tab', 'pal.mute': 'Mute this tab', 'pal.unmute': 'Unmute this tab', 'pal.reload': 'Reload page', 'pal.bookmark': 'Bookmark this page', 'pal.full': 'Turn full screen on or off',
   'pal.mini': 'Open video in mini player', 'pal.update': 'Check for updates', 'pal.assistant': 'Show or hide the assistant', 'pal.zoom_in': 'Zoom in', 'pal.zoom_out': 'Zoom out', 'pal.zoom_reset': 'Reset zoom', 'pal.source': 'View source', 'pal.devtools': 'Developer tools', 'pal.licenses': 'Licenses',
+  'pal.reader': 'Open in reading mode', 'pal.reader_off': 'Leave reading mode',
   'pal.group': 'New group with this tab', 'pal.aside': 'Put away group “{name}”', 'pal.back': 'Bring back group “{name}”', 'pal.beside': 'Open another tab side by side',
   'pal.updates': 'Updates', 'pal.ai_provider': 'Provider and model', 'pal.ai_selection': 'Help with selected text', 'pal.ai_commands': 'Your own shortcuts',
 });
@@ -62,6 +65,7 @@ function commands(d, t) {
     ['marks', t(d.marks ? 'pal.marks_off' : 'pal.marks_on'), 'marks', '', 'bookmark bar', set('bookmark_bar', !d.marks)],
     ['full', t('pal.full'), 'fullscreen', 'F11', 'fullscreen', { name: 'fullscreen' }],
     web && ['mini', t('pal.mini'), 'mini', '', 'pip bild in bild picture', { cmd: 'mini.open', args: { id: tab.id } }],
+    typeof tab.reader === 'boolean' && ['reader', t(tab.reader ? 'pal.reader_off' : 'pal.reader'), 'reader', '', 'lesen artikel vorlesen read aloud reading', { cmd: 'reader.toggle' }],
     web && ['find', t('menu.find'), 'search', `${ctrl}+F`, 'find text', { name: 'find' }],
     web && ['print', t('menu.print'), 'print', `${ctrl}+P`, 'print pdf', { name: 'page.print' }],
     web && ['zoom_in', t('pal.zoom_in'), 'zoom', `${ctrl}++`, 'zoom größer', { name: 'page.zoom_in' }],
@@ -75,7 +79,7 @@ function commands(d, t) {
     ['quit', t('menu.quit', { brand: d.brand }), 'quit', '', 'quit exit', { cmd: 'app.quit' }],
   ].filter(Boolean).map(([id, title, pic, hint, words, run]) => ({ id: `c:${id}`, title, pic, hint, words, run, command: true }));
 }
-const ALSO = { theme: 'dark mode light nacht', clear: 'cookies cache verlauf history löschen', sleep: 'ram speicher memory', variant: 'ki ai assistent', language: 'sprache language deutsch english', import: 'chrome edge firefox brave opera importieren', default: 'standard windows default', shield: 'adblock werbeblocker', search: 'google duckduckgo bing' };
+const ALSO = { theme: 'dark mode light nacht', clear: 'cookies cache verlauf history löschen', sleep: 'ram speicher memory', variant: 'ki ai assistent', language: 'sprache language deutsch english', import: 'chrome edge firefox brave opera importieren', default: 'standard windows default', shield: 'adblock werbeblocker', search: 'google duckduckgo bing', preload: 'schneller tempo prefetch faster links', turbo: 'spiel game gaming ram speicher memory leistung', reader: 'lesen artikel vorlesen read aloud article' };
 /** Jede Zeile der Einstellungen hat `set.x` und `set.x_text`. So kommen neue von selbst dazu. */
 function settings(d, t) {
   const ids = keys().map((k) => /^set\.([a-z]+)$/.exec(k)?.[1]).filter((id) => id && !['title', 'about'].includes(id) && keys().includes(`set.${id}_text`));

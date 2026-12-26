@@ -88,7 +88,8 @@ impl Browser {
 
 /// Nach jeder Änderung an Breite oder Vollbild: Was keinen Platz mehr hat, geht still aus dem Bild. Ein Mini-Player geht davon nicht auf.
 pub fn refresh(b: &mut Browser) {
-    if b.minimized() { return }
+    // Unter einem Spiel bleibt alles liegen, bis der Turbo endet.
+    if b.minimized() || b.turbo.covered() { return }
     let now = b.visible_tabs();
     let old = std::mem::replace(&mut b.split.shown, now.clone());
     for tab in old.into_iter().filter(|t| !now.contains(t)) {

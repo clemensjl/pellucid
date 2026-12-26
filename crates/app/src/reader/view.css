@@ -1,0 +1,63 @@
+/* Lesemodus. Sitka hat Microsoft an Lesbarkeit auf Bildschirmen ausgemessen, mit eigenen Schnitten je Größe. */
+:host { all: initial }
+dialog {
+  --size: 20px; --width: 56ch;
+  --paper: #fafbfb; --ink: #20262b; --soft: #59636c; --line: rgb(32 38 43 / .14); --press: rgb(32 38 43 / .1); --say: #ffe08a; --bar: #fafbfbf2;
+  color-scheme: light;
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: var(--paper); color: var(--ink); overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges;
+  font: 400 var(--size)/1.62 "Sitka Text", "Sitka", Charter, Georgia, serif; text-align: left; hyphens: auto; hyphenate-limit-chars: 9 4 4; overflow-wrap: break-word; outline: 0; scrollbar-color: var(--soft) transparent;
+}
+dialog::backdrop { background: none }
+dialog.sepia { --paper: #e9dcc0; --ink: #37301f; --soft: #665a41; --line: rgb(55 48 31 / .2); --press: rgb(55 48 31 / .13); --say: #f7bf5a; --bar: #e9dcc0f2 }
+dialog.dark { color-scheme: dark; --paper: #171a1d; --ink: #cfd5da; --soft: #939ea8; --line: rgb(207 213 218 / .16); --press: rgb(207 213 218 / .13); --say: #6b5512; --bar: #171a1df2 }
+* { box-sizing: border-box }
+
+/* Leiste: gehört zur App, also ihre Schrift. Sie weicht beim Lesen und kommt beim Zurückrollen. */
+header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px; min-height: 52px; padding: 6px 20px; background: var(--bar); border-bottom: 1px solid var(--line); font: 500 13px/1.3 "Segoe UI Variable Text", "Segoe UI", sans-serif; hyphens: none; transition: translate 200ms cubic-bezier(.2, .8, .2, 1) }
+header.away:not(:focus-within, :hover) { translate: 0 -100% }
+.set { display: flex; align-items: center; gap: 2px }
+button { all: unset; box-sizing: border-box; display: inline-grid; grid-auto-flow: column; place-items: center; gap: 7px; min-width: 36px; height: 36px; padding: 0 9px; border-radius: 8px; color: var(--ink); cursor: default; transition: background 120ms }
+button:active, button[aria-pressed="true"] { background: var(--press) }
+@media (hover: hover) { button:hover { background: var(--press) } }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+button[aria-disabled="true"] { color: var(--soft); background: none }
+.less, .more { font-family: "Sitka Text", Georgia, serif; line-height: 1 }
+.less { font-size: 14px } .more { font-size: 20px }
+.dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--soft); background: var(--c) }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+.why { color: var(--soft); max-width: 38ch }
+.why:empty { display: none }
+
+main { width: min(var(--width), 100% - 48px); margin: 0 auto; padding: 56px 0 30vh }
+.from { display: flex; flex-wrap: wrap; gap: 2px 22px; font: 400 14px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--soft); hyphens: none }
+.from a { color: inherit }
+h1.top { font: 400 calc(var(--size) * 1.95)/1.14 "Sitka Display", "Sitka", Charter, Georgia, serif; letter-spacing: -.012em; text-wrap: balance; margin: 14px 0 18px; hyphens: manual }
+.lede { height: 28px }
+
+/* Was noch weit unten steht, wird erst gesetzt, wenn es näher kommt. Sonst dauert das Öffnen langer Artikel doppelt so lang. */
+article > * { content-visibility: auto; contain-intrinsic-size: auto 6em }
+article > :first-child { margin-top: 0 }
+p, ul, ol, dl, blockquote, pre, figure, table { margin: 0 0 1.05em }
+h1, h2, h3, h4, h5, h6 { font: 600 1.18em/1.3 "Sitka Subheading", "Sitka", Charter, Georgia, serif; margin: 1.9em 0 .55em; text-wrap: balance; hyphens: manual }
+h1, h2 { font-size: 1.36em; font-weight: 400 }
+h5, h6 { font-size: 1em }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--soft); text-decoration-thickness: 1px; text-underline-offset: .16em }
+@media (hover: hover) { a:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px } }
+ul, ol { padding-left: 1.4em } li { margin-bottom: .35em }
+blockquote { margin-inline: 1.4em 0; font-style: italic }
+img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px }
+p img, li img { display: inline-block; vertical-align: middle }
+dialog.dark img { filter: brightness(.88) }
+figcaption { margin-top: .55em; font: 400 .76em/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--soft); hyphens: none }
+pre, code, kbd, samp { font-family: "Cascadia Mono", Consolas, monospace; font-size: .84em; hyphens: none }
+pre { overflow-x: auto; padding: 14px 16px; border-radius: 6px; background: var(--press); line-height: 1.5; tab-size: 4 }
+pre code { font-size: 1em }
+.wide { overflow-x: auto; margin: 0 0 1.05em } .wide table { margin: 0 }
+table { border-collapse: collapse; font-size: .82em; line-height: 1.45; hyphens: none } th, td { border-bottom: 1px solid var(--line); padding: .45em .8em .45em 0; vertical-align: top; text-align: left }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0 }
+sub, sup { line-height: 0; font-size: .72em }
+::highlight(pellucid-satz) { background-color: var(--say); color: var(--ink) }
+dialog.dark ::highlight(pellucid-satz) { color: #fff }
+@media (prefers-reduced-motion: reduce) { header, button { transition: none } }
+@media (forced-colors: active) { button[aria-pressed="true"] { outline: 2px solid } }

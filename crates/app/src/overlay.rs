@@ -1,7 +1,7 @@
 //! Schwebende Flächen (Vorschläge, Menüs) in einem eigenen Popup-Fenster aus Acrylglas.
 //! Nur so liegen sie über der Webseite, ohne sie zu verschieben.
 use serde_json::{Value, json};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
+use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2Environment};
 use windows::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
@@ -48,6 +48,7 @@ impl Overlay {
         });
     }
 
+    pub fn web(&self) -> Option<&ICoreWebView2> { self.view.as_ref().map(|v| &v.web) }
     pub fn send(&self, json: &str) {
         if let Some(v) = &self.view { v.send(json) }
     }

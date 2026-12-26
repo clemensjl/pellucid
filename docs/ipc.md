@@ -84,6 +84,11 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `permission.answer` | `request, allow, remember` | |
 | `mini.open` | `id?` | öffnet das Video des Tabs im Mini-Player, auch ein angehaltenes. Ohne Video kommt `mini.none` |
 | `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
+| `preload.address` | `url` | oberster Vorschlag, der schon fertig im Feld steht. Die App baut höchstens die Verbindung auf |
+| `turbo.status` | | `{active, freed}`: läuft er gerade, und wie viele Bytes er zuletzt freigegeben hat |
+| `reader.status` | | Liste `{tab, article, open}` |
+| `reader.prepare` | | bereitet die Leseansicht vor, sobald die Maus auf dem Knopf ist |
+| `reader.toggle` | | Leseansicht im vorderen Tab auf oder zu. Fehler, wenn sie aus ist, die Seite kein Artikel ist oder dort die KI arbeitet |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 | `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
@@ -92,7 +97,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
 
 `split`: `[{left, right, share}]`, Tabs, die nebeneinander offen sind. Sie stehen in der Leiste beisammen und in derselben Gruppe, außer einer ist angeheftet. `tab.move` bewegt beide. `active` ist immer genau ein Tab, der andere ist nur zu sehen. In Rust gilt darum: Ob eine Seite zu sehen ist, sagt `b.visible(id)` und nicht `b.active == id`, wo sie liegt, sagt `b.area_of(id)` und nicht `b.page_area()`. In der Oberfläche sagen das `visible()` und `seat(id)` aus `ui/bar/split.js`. Im gespeicherten Tab steht der Partner als `beside {tab, share}`, `tab` ist die Stelle in der Liste.
@@ -111,12 +116,18 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.
 Bekommt `mini.look {language, system, site}`, `mini.state {t, from, to, live, buffered, rate, paused, ended, waiting, muted, volume, …}` (Sekunden), `mini.focus` (bool), `mini.leave`, `mini.hidden`.
 Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
+
+## Extras
+Je Teil eine Einstellung. Ist sie aus, hängt nichts an den Tabs, läuft kein Zeitgeber und lädt kein Skript.
+- **Vorausladen** (`preload.rs`): Der Link unter der Maus kommt aus der Statuszeile von WebView2. Gleiche Herkunft: `speculationrules` mit `prefetch`, höchstens zwei zugleich, 24 je Dokument, nur wenn die Richtlinie der Seite es zulässt. Andere Website: nur die Verbindung, über eine unsichtbare View, deren Aufruf die App selbst mit 204 beantwortet. Was als harmlos gilt, entscheidet `judge`. Aus bei getakteter Verbindung, Akkusparmodus, unter 1 GB freiem Speicher, laufendem Turbo und in Tabs der KI.
+- **Turbo** (`turbo.rs`): `EVENT_SYSTEM_FOREGROUND` meldet das vordere Fenster. Als Spiel gilt ein Vollbildfenster ohne Titelleiste, das exklusiv über Direct3D läuft oder die Grafikkarte zu mindestens 25 % auslastet. `turbo.json` hält den letzten Wert.
+- **Lesemodus** (`reader/`): Readability 0.6.0, eigene JavaScript-Welt `pellucid-lesen`, geschlossener Schattenbaum im Tab. Die Ansicht kennt keine Befehle; die App fragt mit `next()` nach Neuigkeiten.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.

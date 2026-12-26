@@ -72,6 +72,7 @@ def main():
         ('Filterlisten und Scriptlets / Filter lists and scriptlets', read(os.path.join(lists, 'NOTICE'))),
         ('GNU General Public License 3.0 (pellucid.exe, uBlock Origin, EasyList)', read(os.path.join(lists, 'LICENSE-GPL-3.0.txt'))),
         ('Microsoft WebView2 Loader', read(os.path.join(OWN, 'webview2-loader.txt'))),
+        ('Mozilla Readability 0.6.0', read(os.path.join(OWN, 'readability.txt'))),
     ]
     parts += sorted((('\n'.join(sorted(names)), text) for text, names in texts.items()), key=lambda x: x[0])
     line = '=' * 78

@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, preload, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -68,7 +68,7 @@ pub fn start(b: &Browser) {
 fn tick(b: &mut Browser) {
     ui_thread::after(TICK, tick);
     // Farbe ändert sich auch ohne Navigation, etwa beim Umschalten auf dunkel.
-    if !b.minimized() { measure_color(b, b.active) }
+    if !b.minimized() && !b.turbo.covered() { measure_color(b, b.active) }
     permissions::expire(b);
     downloads::check(b);
     sleep::check(b);
@@ -188,6 +188,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
             ui_thread::later(move |b| {
                 if fresh.as_bool() {
                     sleep::left(b, tab);
+                    preload::left(b, tab);
                     // Die Suche endet mit dem Dokument.
                     if let Some(f) = b.page.find.get_mut(&tab) { f.text.clear() }
                 }
@@ -215,6 +216,8 @@ pub fn engine_gone(b: &mut Browser) {
     state.permissions = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
+    preload::engine_gone(b);
+    reader::engine_gone(b);
     save(b);
 }
 
@@ -320,6 +323,32 @@ pub fn settings_changed(b: &Browser) {
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
 pub fn rouse(tab: &mut Tab) { sleep::rouse(tab) }
+pub use sleep::{allowed_captures as may_rest, nap, rests};
+
+/// Fragt eine Seite und alle ihre Rahmen. Wahr, sobald einer mit `true` antwortet.
+pub fn ask_all(b: &Browser, tab: u32, js: &str, done: impl FnOnce(&mut Browser, bool) + 'static) {
+    let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
+    let frames: Vec<_> = b.page.frames.get(&tab).into_iter().flatten().map(|f| f.1.clone()).collect();
+    let (open, yes, done) = (Rc::new(Cell::new(frames.len() + 1)), Rc::new(Cell::new(false)), Rc::new(Cell::new(Some(done))));
+    let answer = move |b: &mut Browser, json: &str| {
+        if json == "true" { yes.set(true) }
+        open.set(open.get().saturating_sub(1));
+        if open.get() == 0 && let Some(done) = done.take() { done(b, yes.get()) }
+    };
+    let code = wide(js);
+    for frame in frames {
+        let mut one = Some(answer.clone());
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, json| {
+            if let Some(one) = one.take() { ui_thread::later(move |b| one(b, &json)) }
+            Ok(())
+        }));
+        if unsafe { frame.ExecuteScript(PCWSTR(code.as_ptr()), &handler) }.is_err() {
+            let one = answer.clone();
+            ui_thread::later(move |b| one(b, "null"));
+        }
+    }
+    view.eval(js, move |b, json| answer(b, &json));
+}
 
 /// Soll ein neuer Tab im Hintergrund aufgehen?
 pub fn in_background(middle_or_ctrl: bool, shift: bool) -> bool { middle_or_ctrl && !shift }
@@ -334,6 +363,8 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
+    preload::closed(b, tab);
+    reader::closed(b, tab);
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
     b.palette.mute.remove(&tab);

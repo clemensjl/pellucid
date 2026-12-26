@@ -410,6 +410,7 @@ on('settings', (d) => {
   nav();
   variant();
   if (before.bookmark_bar !== d.bookmark_bar) marks();
+  if (ready) reader();
 });
 on('theme', theme);
 // Aus der Schnellsuche: Die Einstellungen springen zu dieser Zeile, sobald sie gezeichnet sind.
@@ -430,6 +431,14 @@ function still() {
   calm = setTimeout(() => body.classList.remove('still'), 120);
 }
 addEventListener('resize', () => { still(); layout(); tabs.layout(); split.layout(); drawPage(); });
+
+// ---- Lesemodus: Ist er aus, wird nichts davon geladen.
+
+let readerModule = null;
+async function reader() {
+  if (state.settings.reader) readerModule ??= await load('./bar/reader.js');
+  readerModule?.draw();
+}
 
 // ---- Start
 
@@ -454,6 +463,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
   drawPage();
   marks();
   extensions();
+  reader();
   if (!state.settings.setup_done) {
     const mod = await load('./setup/setup.js');
     if (mod) {

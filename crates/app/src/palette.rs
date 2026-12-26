@@ -17,7 +17,7 @@ use crate::{
     brand,
     groups::{self, Label},
     ipc::{self, Reply},
-    ui_thread, wide, window,
+    reader, ui_thread, wide, window,
 };
 
 /// So viele Treffer passen ohne Scrollen, dazu kommt die Websuche.
@@ -212,7 +212,7 @@ fn data(b: &Browser) -> Value {
         "marks": b.settings["bookmark_bar"] == true, "closed": b.closed.len(), "timing": b.timing,
         "groups": b.groups.json(), "aside": b.groups.aside_json(),
         "tab": {
-            "group": tab.map_or(0, |t| t.group), "pair": b.pair(b.active).is_some(),
+            "group": tab.map_or(0, |t| t.group), "pair": b.pair(b.active).is_some(), "reader": reader::state(b, b.active),
             "id": b.active, "inner": tab.is_none_or(|t| t.internal()), "url": if web { url } else { "" },
             "pinned": tab.is_some_and(|t| t.pinned), "muted": tab.is_some_and(|t| t.muted), "back": tab.is_some_and(|t| t.back), "forward": tab.is_some_and(|t| t.forward),
             "shield": (web && b.settings["shield"] != false).then(|| b.shield.active_for(url)),

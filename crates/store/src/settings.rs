@@ -20,6 +20,7 @@ fn defaults() -> Value {
         "setup_done": false, "variant": "lite", "language": "auto", "theme": "auto",
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
+        "preload": true, "turbo": false, "reader": false, "reader_look": {},
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
     })
 }
@@ -40,7 +41,7 @@ pub fn complete(stored: Option<Value>) -> Value {
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
-        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" => value.is_boolean(),
+        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "turbo" | "reader" => value.is_boolean(),
         "variant" => one_of(&["lite", "ai"]),
         "language" => one_of(&["auto", "de", "en"]),
         "theme" => one_of(&["auto", "light", "dark"]),
@@ -54,6 +55,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
         ]),
         "sleep_minutes" => value.as_u64().is_some_and(|m| [0, 15, 30, 60].contains(&m)),
         "ai" => return ai(value),
+        "reader_look" => reader_look(&value),
         _ => return Err(format!("Unbekannte Einstellung: {key}")),
     };
     if ok {
@@ -61,6 +63,18 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
     } else {
         Err(format!("Ungültiger Wert für {key}"))
     }
+}
+
+/// Schriftgröße, Breite, Farbe und Stimme im Lesemodus. Was fehlt, bestimmt die Ansicht.
+fn reader_look(value: &Value) -> bool {
+    value.as_object().is_some_and(|look| look.iter().all(|(key, v)| match key.as_str() {
+        "size" => v.as_u64().is_some_and(|n| (14..=32).contains(&n)),
+        "width" => v.as_u64().is_some_and(|n| (45..=90).contains(&n)),
+        "theme" => v.as_str().is_some_and(|t| ["light", "sepia", "dark"].contains(&t)),
+        "voice" => text(v, 200).is_some(),
+        "rate" => v.as_f64().is_some_and(|r| (0.5..=2.0).contains(&r)),
+        _ => false,
+    }))
 }
 
 fn text(value: &Value, max: usize) -> Option<&str> {
