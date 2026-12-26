@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, preload, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, preload, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -212,6 +212,7 @@ pub fn engine_gone(b: &mut Browser) {
     state.downloads.engine_gone();
     state.helper = None;
     preload::engine_gone(b);
+    reader::engine_gone(b);
     save(b);
 }
 
@@ -358,6 +359,7 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
     preload::closed(b, tab);
+    reader::closed(b, tab);
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
     let view = match view {

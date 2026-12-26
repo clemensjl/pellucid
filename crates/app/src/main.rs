@@ -14,6 +14,7 @@ mod mini;
 mod overlay;
 mod page;
 mod preload;
+mod reader;
 mod shield_bridge;
 mod turbo;
 mod ui_thread;

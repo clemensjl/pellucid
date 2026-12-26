@@ -166,6 +166,8 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #star.set { color: var(--ink) }
 #star.set .ic { animation: swap 320ms var(--pop) }
 #address.inner #star { visibility: hidden }
+#reader[aria-pressed="true"] { color: var(--ink) }
+#reader[aria-pressed="true"]::before { opacity: 1; background: var(--press) }
 #chips { display: flex; gap: 2px }
 .chip { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 4px; border-radius: 7px; font-size: var(--t-xs); font-weight: 600; color: var(--ink); background: var(--hover); white-space: nowrap; animation: chip var(--mid) var(--out) }
 .chip .ic { width: 18px; height: 18px }

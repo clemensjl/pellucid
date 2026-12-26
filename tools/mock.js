@@ -94,6 +94,7 @@
     'update.check': () => { s.update = { phase: 'ready', version: '0.3.0', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
     'preload.address': () => null,
     'turbo.status': () => ({ active: false, freed: 1.2e9 }),
+    'reader.status': () => [], 'reader.prepare': () => null, 'reader.toggle': () => null,
     'ai.providers': () => [
       { id: 'claude_code', name: 'Claude Code', needs: 'login', state: 'ready', detail: '' }, { id: 'codex', name: 'ChatGPT', needs: 'login', state: s.gpt ? 'ready' : 'signed_out', detail: '' },
       { id: 'anthropic', name: 'Anthropic', needs: 'key', state: 'no_key', detail: '' }, { id: 'openai', name: 'OpenAI', needs: 'key', state: 'no_key', detail: '' }, { id: 'openrouter', name: 'OpenRouter', needs: 'key', state: 'no_key', detail: '' },

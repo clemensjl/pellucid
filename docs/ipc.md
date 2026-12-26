@@ -70,6 +70,9 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `mini.back` | | zurück zum Tab, das Video läuft dort weiter |
 | `preload.address` | `url` | oberster Vorschlag, der schon fertig im Feld steht. Die App baut höchstens die Verbindung auf |
 | `turbo.status` | | `{active, freed}`: läuft er gerade, und wie viele Bytes er zuletzt freigegeben hat |
+| `reader.status` | | Liste `{tab, article, open}` |
+| `reader.prepare` | | bereitet die Leseansicht vor, sobald die Maus auf dem Knopf ist |
+| `reader.toggle` | | Leseansicht im vorderen Tab auf oder zu. Fehler, wenn sie aus ist, die Seite kein Artikel ist oder dort die KI arbeitet |
 | `app.default_browser` | | öffnet die Windows-Einstellung |
 | `app.is_default` | | bool |
 | `update.status` | | `{phase, current, version, notes: {de, en}, progress, error, checked, portable, bad, back, url}`. `phase`: none, checking, loading (`progress` 0 bis 1), ready (geladen, ein Klick genügt), manual (nur über `url`), installing. `error`: leer, offline, invalid (Unterschrift), damaged (Prüfsumme), folder (Programmordner), setup. `portable`: läuft nicht aus dem Programmordner. `bad`: neuere Version, die hier nicht gestartet ist, `back`: gerade eben zurückgedreht |
@@ -78,7 +81,7 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `import.progress {id, share, bookmarks, history}`.
 `ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
@@ -98,6 +101,7 @@ Lage und Größe je Bildschirm stehen in `mini.json` im Datenordner.
 Je Teil eine Einstellung. Ist sie aus, hängt nichts an den Tabs, läuft kein Zeitgeber und lädt kein Skript.
 - **Vorausladen** (`preload.rs`): Der Link unter der Maus kommt aus der Statuszeile von WebView2. Gleiche Herkunft: `speculationrules` mit `prefetch`, höchstens zwei zugleich, 24 je Dokument, nur wenn die Richtlinie der Seite es zulässt. Andere Website: nur die Verbindung, über eine unsichtbare View, deren Aufruf die App selbst mit 204 beantwortet. Was als harmlos gilt, entscheidet `judge`. Aus bei getakteter Verbindung, Akkusparmodus, unter 1 GB freiem Speicher, laufendem Turbo und in Tabs der KI.
 - **Turbo** (`turbo.rs`): `EVENT_SYSTEM_FOREGROUND` meldet das vordere Fenster. Als Spiel gilt ein Vollbildfenster ohne Titelleiste, das exklusiv über Direct3D läuft oder die Grafikkarte zu mindestens 25 % auslastet. `turbo.json` hält den letzten Wert.
+- **Lesemodus** (`reader/`): Readability 0.6.0, eigene JavaScript-Welt `pellucid-lesen`, geschlossener Schattenbaum im Tab. Die Ansicht kennt keine Befehle; die App fragt mit `next()` nach Neuigkeiten.
 
 ## KI (nur Variante `ai`, in Lite antwortet jeder Befehl mit einem Fehler)
 Anbieter-Kennungen: `anthropic`, `openai`, `openrouter`, `compatible`, `ollama`, `lmstudio`, `claude_code`, `codex`.
