@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, pdf, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -145,6 +145,7 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
     if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
+    if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
 }
 
 fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
@@ -205,6 +206,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
 
 /// Vergisst, was an der bisherigen Laufzeit hing.
 pub fn engine_gone(b: &mut Browser) {
+    b.pdf.forget_all();
     let state = &mut b.page;
     (state.find, state.zoom_set, state.frames) = Default::default();
     state.permissions = Default::default();
@@ -327,6 +329,7 @@ pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
 /// Der Tab geht zu. Lädt er gerade etwas herunter, lebt seine View unsichtbar bis zum Ende weiter.
 pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
+    pdf::closed(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
     b.page.zoom_set.remove(&tab);
@@ -415,7 +418,8 @@ fn zoom_of(b: &Browser, id: u32) -> u32 {
 
 /// Gibt der View den Zoom ihrer Website.
 fn apply_zoom(b: &mut Browser, id: u32) {
-    let want = zoom_of(b, id);
+    // Ein PDF hat seinen eigenen Zoom, die Anzeige drumherum bleibt, wie sie ist.
+    let want = if pdf::shows(b, id) { 100 } else { zoom_of(b, id) };
     let Some(view) = b.tab(id).and_then(|t| t.view.as_ref()) else { return };
     // Auch bei gleichem Wert: Was vom Mausrad kam, vergisst WebView2 sonst bei der nächsten Navigation.
     unsafe { _ = view.controller.SetZoomFactor(want as f64 / 100.0) };
@@ -432,7 +436,7 @@ fn set_zoom(b: &mut Browser, id: u32, percent: u32) {
 
 /// Strg+Mausrad regelt WebView2 selbst, hier kommt nur das Ergebnis an.
 fn zoom_changed(b: &mut Browser, id: u32, percent: u32) {
-    if b.page.zoom_set.get(&id).is_some_and(|z| *z != percent) { set_zoom(b, id, percent) }
+    if !pdf::shows(b, id) && b.page.zoom_set.get(&id).is_some_and(|z| *z != percent) { set_zoom(b, id, percent) }
 }
 
 // ---- Suche in der Seite
@@ -529,6 +533,7 @@ fn answer_find(b: &mut Browser, id: u32) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let id = args["id"].as_u64().map_or(b.active, |v| v as u32);
     if cmd.starts_with("download.") { return downloads::command(b, cmd, args, reply) }
+    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print") { return pdf::page_command(b, id, cmd, args, reply) }
     let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
     match cmd {
         "page.find" => {
@@ -560,6 +565,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
 
 pub fn shortcut(b: &mut Browser, name: &'static str) {
     let id = b.active;
+    if pdf::shows(b, id) && pdf::shortcut(b, id, name) { return }
     match name {
         "page.zoom_in" | "page.zoom_out" | "page.zoom_reset" => {
             let delta = match name { "page.zoom_in" => 1, "page.zoom_out" => -1, _ => 0 };
@@ -600,6 +606,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
         };
     }
     if what.contains(&"history") {
+        pdf::forget_places(b);
         b.page.downloads.forget();
         save(b);
     }

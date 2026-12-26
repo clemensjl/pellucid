@@ -101,6 +101,7 @@ fn asleep(b: &mut Browser, id: u32) {
     // In der Zwischenzeit angeklickt? Dann gleich wieder wecken.
     if active { return rouse(tab) }
     memory(tab, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    crate::pdf::asleep(b, id);
     b.emit_tab(id);
 }
 

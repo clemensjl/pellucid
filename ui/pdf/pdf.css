@@ -1,0 +1,45 @@
+/* PDF-Anzeige. Die Leiste setzt die des Browsers fort, darunter liegt nur Papier. */
+html, body { overflow: hidden }
+body { display: grid; grid-template-rows: 44px 1fr; background: light-dark(#dfe3e7, #14171a) }
+.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block }
+
+#bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px; background: light-dark(#f3f5f7, #1f2328); border-bottom: 1px solid var(--line); z-index: 3 }
+.group { display: flex; align-items: center; gap: 2px; min-width: 0 }
+#right { justify-content: flex-end }
+.tool { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-s); color: var(--ink-2); flex: none }
+.tool.text { width: auto; padding: 0 12px }
+#percent { min-width: 58px; height: 34px; border-radius: var(--r-s); font-size: var(--t-s); font-variant-numeric: tabular-nums; color: var(--ink-2) }
+.tool:active, #percent:active { background: var(--press) }
+.tool[aria-pressed="true"], .tool[aria-expanded="true"] { background: var(--press); color: var(--ink) }
+.tool:disabled { opacity: .4 }
+@media (hover: hover) { .tool:not(:disabled):hover, #percent:hover { background: var(--hover); color: var(--ink) } .tool[aria-pressed="true"]:hover { background: var(--press) } }
+.split { width: 1px; height: 20px; margin: 0 6px; background: var(--line); flex: none }
+#pages { display: flex; align-items: center; gap: 8px; margin-left: 6px; font-size: var(--t-s); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap }
+#page { height: 28px; text-align: center; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--field-on); color: var(--ink); padding: 0 4px }
+
+#stage { position: relative; display: grid; grid-template-columns: auto 1fr; min-height: 0 }
+#scroll { grid-column: 2; overflow: auto; outline: none; min-width: 0; overscroll-behavior: contain }
+#scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--focus) }
+#sheet { position: relative; min-width: 100% }
+.page { position: absolute; left: 0; top: 0; background: #fff; box-shadow: 0 0 0 1px light-dark(rgb(20 28 38 / .1), rgb(0 0 0 / .5)), 0 2px 8px rgb(10 16 24 / .12); contain: strict }
+.layer { position: absolute; inset: 0; transform-origin: 0 0 }
+.layer canvas { position: absolute }
+.dark .page { background: #17191c }
+.dark .layer { filter: invert(.9) hue-rotate(180deg) }
+
+#notice { grid-area: 1 / 2; align-self: center; justify-self: center; max-width: 420px; padding: 24px; z-index: 2 }
+#notice h1 { font: 600 var(--t-l)/1.35 var(--font-display); margin: 0 0 8px; text-wrap: balance }
+#notice p { margin: 0 0 18px; color: var(--ink-2) }
+#notice .row { display: flex; gap: 8px; flex-wrap: wrap }
+.main, .quiet { min-height: 34px; padding: 6px 14px; border-radius: var(--r-s) }
+.main { background: var(--ink); color: light-dark(#fff, #14171a) }
+.quiet { background: var(--hover) }
+.main:active, .quiet:active { opacity: .8 }
+#notice form { display: grid; gap: 8px }
+#notice label { font-size: var(--t-s); color: var(--ink-2) }
+#notice input { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--field-on) }
+#notice .error { min-height: 20px; margin: 0; color: var(--danger); font-size: var(--t-s) }
+#notice form .main { justify-self: start }
+
+#say { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: min(480px, 90vw); padding: 10px 16px; border-radius: var(--r-m); background: light-dark(#1f2328, #eef1f4); color: light-dark(#fff, #14171a); font-size: var(--t-s); opacity: 0; pointer-events: none; transition: opacity var(--mid) var(--out); z-index: 9 }
+#say.on { opacity: 1 }

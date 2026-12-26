@@ -553,6 +553,7 @@ dependencies = [
  "ed25519-compact",
  "flate2",
  "pellucid-ai",
+ "pellucid-pdf",
  "pellucid-shield",
  "pellucid-store",
  "psl",
@@ -576,6 +577,17 @@ dependencies = [
  "ureq",
  "url",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pellucid-pdf"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -16,7 +16,8 @@ use webview2_com::{DOMContentLoadedEventHandler, DevToolsProtocolEventReceivedEv
 use windows::core::{Interface, PCWSTR};
 
 use crate::{background, browser::Browser, ipc::Reply, ui_thread, view::{View, text}, wide};
-use host::{Host, SELECTION, WORLD, Watch, devtools};
+pub use host::devtools;
+use host::{Host, SELECTION, WORLD, Watch};
 
 /// Solange darf eine Freigabe-Frage offen stehen, danach gilt sie als Nein.
 const ASK_LIMIT: Duration = Duration::from_secs(600);

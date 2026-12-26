@@ -12,7 +12,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, PCWSTR};
 
 use super::hold::{self, Verdict};
-use crate::{browser::Browser, ui_thread, view::{View, text}, wide};
+use crate::{browser::Browser, pdf, ui_thread, view::{View, text}, wide};
 
 pub const WORLD: &str = "pellucid";
 pub const SELECTION: &str = include_str!("selection.js");
@@ -79,7 +79,7 @@ impl Watch {
                     m.started += 1;
                     m.failed = false;
                 }
-                if m.fence.as_ref().is_some_and(|f| !guard::inside(f, &url)) {
+                if m.fence.as_ref().is_some_and(|f| !guard::inside(f, &url)) && !pdf::is_viewer(&url) {
                     args.SetCancel(true)?;
                     if opener.is_none() { m.blocked = Some(url) } else {
                         m.window = Some(url);
@@ -367,6 +367,8 @@ impl Host {
     /// Springt zur Textstelle und hebt sie hervor.
     pub fn jump(&self, tab: u32, quote: &str) -> Result<()> {
         self.ready(tab)?;
+        let text = quote.to_owned();
+        if self.ui(move |b| pdf::jump(b, tab, &text))? { return Ok(()) }
         self.hand(tab, &format!("__pl.jump({})", Value::from(quote))).map(|_| ())
     }
     /// Ersetzt den Text, den der Nutzer in einem Feld markiert hat.
@@ -375,6 +377,16 @@ impl Host {
     }
     /// Nimmt das Skript aus der Seite, ohne dafür neues zu laden.
     pub fn quit_page(&self, tab: u32) { _ = self.run(tab, "globalThis.__pl?.off()"); }
+
+    /// Text eines PDFs, wie ihn der PDF-Prozess liest. `None`: keines offen.
+    fn pdf(&self, tab: u32) -> Result<Option<Snapshot>> {
+        self.ready(tab)?;
+        let (tx, rx) = channel();
+        if !self.ui(move |b| pdf::read(b, tab, move |page| _ = tx.send(page)))? { return Ok(None) }
+        let page = self.wait(rx, Duration::from_secs(20))?;
+        if page.text.trim().is_empty() { return Err(other("In diesem PDF ist kein lesbarer Text. Es besteht wohl nur aus Bildern.")) }
+        Ok(Some(page))
+    }
 
     fn snap(&self, tab: u32, call: &str) -> Result<Snapshot> {
         self.ready(tab)?;
@@ -387,15 +399,19 @@ impl PageHost for Host {
         self.ui(|b| b.tabs.iter().map(|t| TabInfo { id: t.id, title: t.title.clone(), url: t.url.clone(), active: t.id == b.active }).collect()).unwrap_or_default()
     }
     fn url(&self, tab: u32) -> Result<String> {
-        self.ui(move |b| b.tab(tab).map(|t| t.view.as_ref().map_or(t.url.clone(), |v| text(|p| unsafe { v.web.Source(p) }))))?
+        self.ui(move |b| b.tab(tab).map(|t| t.view.as_ref().filter(|_| !pdf::shows(b, tab)).map_or(t.url.clone(), |v| text(|p| unsafe { v.web.Source(p) }))))?
             .ok_or(Error::new("gone", "Der Tab wurde geschlossen."))
     }
     fn read(&self, tab: u32) -> Result<Snapshot> {
+        if let Some(page) = self.pdf(tab)? { return Ok(page) }
         let page = self.snap(tab, "__pl.read()")?;
         if page.text.trim().is_empty() { return Err(other("Auf dieser Seite ist kein lesbarer Text.")) }
         Ok(page)
     }
-    fn snapshot(&self, tab: u32) -> Result<Snapshot> { self.snap(tab, "__pl.look()") }
+    fn snapshot(&self, tab: u32) -> Result<Snapshot> {
+        if let Some(page) = self.pdf(tab)? { return Ok(page) }
+        self.snap(tab, "__pl.look()")
+    }
     fn inspect(&self, tab: u32, r: u32) -> Result<Element> {
         serde_json::from_value(self.hand(tab, &format!("__pl.inspect({r})"))?).map_err(|_| other("The element could not be read."))
     }
@@ -410,6 +426,10 @@ impl PageHost for Host {
         self.cancel.check()
     }
     fn act(&self, tab: u32, action: &Action, agreed: bool, judge: Judge) -> Result<()> {
+        // Ein PDF liest die KI nur. Bearbeiten und Ausfüllen bleibt beim Nutzer.
+        if matches!(action, Action::Click { .. } | Action::Type { .. } | Action::Select { .. }) && self.ui(move |b| pdf::shows(b, tab))? {
+            return Err(other("This is a PDF. It can only be read, not changed or filled in."));
+        }
         let watch = self.watch(tab)?;
         watch.begin(match action {
             Action::Click { .. } | Action::Type { .. } | Action::Select { .. } => if agreed { Mode::Agreed } else { Mode::Ask },
