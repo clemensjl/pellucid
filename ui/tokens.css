@@ -15,6 +15,15 @@
   --focus: light-dark(#1b2026, #eef1f4);
   --danger: light-dark(#b3261e, #ff8a80);
   --good: light-dark(#1f7a4d, #7ed6a5);
+  /* Tab-Gruppen: gleiche Helligkeit und Sättigung, damit keine lauter ist als die andere. */
+  --group-blue: light-dark(oklch(.56 .1 250), oklch(.76 .09 250));
+  --group-teal: light-dark(oklch(.56 .1 200), oklch(.76 .09 200));
+  --group-green: light-dark(oklch(.56 .1 150), oklch(.76 .09 150));
+  --group-amber: light-dark(oklch(.62 .11 80), oklch(.8 .1 85));
+  --group-red: light-dark(oklch(.56 .12 25), oklch(.76 .1 25));
+  --group-pink: light-dark(oklch(.6 .11 350), oklch(.78 .09 350));
+  --group-violet: light-dark(oklch(.56 .1 300), oklch(.76 .09 300));
+  --group-gray: light-dark(oklch(.52 .015 250), oklch(.74 .015 250));
   --close: #c42b1c;  /* Schließen beim Überfahren, das Rot von Windows */
 
   /* Glas: Grundton mit einem Hauch der Website-Farbe. */

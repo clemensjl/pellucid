@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page, shield_bridge::Guard, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -41,6 +41,8 @@ pub struct Tab {
     veiled: bool,
     /// Zählt Adresswechsel, damit ein verspäteter Verlaufseintrag den nächsten nicht trifft.
     moves: u32,
+    /// Kennung der Gruppe, 0 ohne.
+    pub group: u32,
 }
 
 impl Tab {
@@ -50,7 +52,7 @@ impl Tab {
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": self.loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
             "back": self.back, "forward": self.forward, "secure": self.secure, "blocked": self.blocked,
-            "asleep": (self.view.is_none() || self.napping) && !self.internal(),
+            "asleep": (self.view.is_none() || self.napping) && !self.internal(), "group": self.group,
         })
     }
 }
@@ -67,7 +69,8 @@ pub struct Browser {
     pub tabs: Vec<Tab>,
     pub active: u32,
     pub ai: ai_bridge::Ai,
-    pub closed: Vec<(String, usize)>,
+    pub closed: Vec<groups::Closed>,
+    pub groups: groups::Groups,
     pub started: Instant,
     pub page: page::State,
     pub update: update::State,
@@ -170,23 +173,26 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: None, full_page: false, full_for_page: false,
             restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
+        b.groups.restore_aside(&session);
         if b.settings["restore"] == true || update::restarted() {
+            let groups = b.groups.restore(&session);
             for t in session["tabs"].as_array().into_iter().flatten() {
-                let id = b.add_tab(t["url"].as_str().unwrap_or(START), None);
-                let tab = b.tab_mut(id).unwrap();
-                tab.title = t["title"].as_str().unwrap_or_default().into();
-                tab.favicon = t["favicon"].as_str().unwrap_or_default().into();
-                tab.pinned = t["pinned"] == true;
+                let group = t["group"].as_u64().and_then(|i| groups.get(i as usize)).copied().unwrap_or(0);
+                b.restore_tab(t, group);
             }
             let i = session["active"].as_u64().unwrap_or(0) as usize;
             b.active = b.tabs.get(i).or(b.tabs.last()).map_or(0, |t| t.id);
+            groups::tidy(&mut b);
         }
         for url in &urls { b.active = b.add_tab(&resolve(url, ""), None) }
         if b.tabs.is_empty() { b.active = b.add_tab(START, None) }
+
+        let first = b.active;
+        groups::show(&mut b, first);
 
         b.start_shield();
         page::start(&b);
@@ -300,8 +306,13 @@ impl Browser {
     pub fn emit(&self, event: &str, data: Value) {
         self.send_ui(&json!({"event": event, "data": data}).to_string());
     }
-    fn emit_tabs(&self) {
-        self.emit("tabs", json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active}));
+    /// Alles, was die Tab-Leiste zeigt.
+    fn strip(&self) -> Value {
+        json!({"tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json()})
+    }
+    /// Tabs oder Gruppen haben sich geändert.
+    pub fn changed(&self) {
+        self.emit("tabs", self.strip());
         self.name_window();
         self.save_soon();
     }
@@ -347,13 +358,28 @@ impl Browser {
             id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, secure: false, blocked: 0,
             opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
+            // Ein Link bleibt in der Gruppe, aus der er kommt.
+            group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
         });
+        // Ein Tab aus einem angehefteten gehört hinter alle Angehefteten.
+        if opener.is_some() { groups::tidy(self) }
+        id
+    }
+    /// Aufgehobener Tab ans Ende, ohne ihn zu laden. Danach räumt `groups::tidy` auf.
+    pub fn restore_tab(&mut self, saved: &Value, group: u32) -> u32 {
+        let id = self.add_tab(saved["url"].as_str().unwrap_or(START), None);
+        if let Some(tab) = self.tab_mut(id) {
+            tab.title = saved["title"].as_str().unwrap_or_default().into();
+            tab.favicon = saved["favicon"].as_str().unwrap_or_default().into();
+            tab.pinned = saved["pinned"] == true;
+            tab.group = group;
+        }
         id
     }
 
     pub fn open(&mut self, url: &str, opener: Option<u32>, background: bool) -> u32 {
         let id = self.add_tab(url, opener);
-        if background { self.wake(id); self.emit_tabs() } else { self.select(id) }
+        if background { self.wake(id); self.changed() } else { self.select(id) }
         id
     }
 
@@ -374,6 +400,7 @@ impl Browser {
             if let Some(t) = self.tab_mut(i) { t.last_used = Instant::now() }
         }
         self.overlay.hide();
+        groups::show(self, id);
         self.wake(id);
         // Das Vollbild gehört dem Video im alten Tab.
         if before != id && self.full_page {
@@ -384,7 +411,7 @@ impl Browser {
         self.arrange();
         mini::release(self, id);
         if before != id { ai_bridge::switched(self, before) }
-        self.emit_tabs();
+        self.changed();
         self.focus_content();
     }
 
@@ -431,7 +458,7 @@ impl Browser {
         let Some(i) = self.index(id) else { return };
         mini::forget(self, id);
         let gone = self.tabs.remove(i);
-        if !gone.internal() { self.closed.push((gone.url.clone(), i)) }
+        if !gone.internal() { groups::closing(self, &gone, i) }
         page::closing(self, id, gone.view);
         ai_bridge::closed(self, id);
         if self.tabs.is_empty() {
@@ -443,9 +470,11 @@ impl Browser {
         if self.active == id {
             // Wie in Chrome: zurück zum Ausgangs-Tab, sonst zum Nachbarn.
             let next = gone.opener.filter(|o| self.tab(*o).is_some()).unwrap_or_else(|| self.tabs[i.min(self.tabs.len() - 1)].id);
+            groups::tidy(self);
             self.select(next);
         } else {
-            self.emit_tabs();
+            groups::tidy(self);
+            self.changed();
         }
     }
 
@@ -656,7 +685,7 @@ impl Browser {
         let id = self.add_tab(&url, Some(opener));
         ai_bridge::opened(self, opener, id);
         if let Some(t) = self.tab_mut(id) { t.loading = true }
-        self.emit_tabs();
+        self.changed();
         // Ob Mittelklick oder Strg im Spiel war, weiß die Seite am besten. Sie kann aber stillstehen, bis das
         // neue Fenster da ist, darum entsteht der Tab sofort und kommt erst mit der Antwort nach vorn.
         if !quiet {
@@ -849,9 +878,13 @@ impl Browser {
         let r = place.rcNormalPosition;
         // Minimiert steht nur im Merker, ob das Fenster davor maximiert war.
         let maximized = place.showCmd == SW_SHOWMAXIMIZED.0 as u32 || place.showCmd == SW_SHOWMINIMIZED.0 as u32 && place.flags.contains(WPF_RESTORETOMAXIMIZED);
-        let tabs: Vec<_> = self.tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned})).collect();
+        let tabs: Vec<_> = self.tabs.iter().map(|t| {
+            let mut tab = groups::record(t);
+            if let Some(i) = self.groups.place(t.group) { tab["group"] = json!(i) }
+            tab
+        }).collect();
         json!({
-            "tabs": tabs, "active": self.index(self.active).unwrap_or(0),
+            "tabs": tabs, "active": self.index(self.active).unwrap_or(0), "groups": self.groups.session(), "aside": self.groups.session_aside(),
             "window": {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "maximized": maximized},
         })
     }
@@ -947,21 +980,23 @@ impl Browser {
         if self.setting_up() && name != "fullscreen" && (self.covered() || !here) { return }
         extensions::close_popup(self);
         self.overlay.hide();
-        let i = self.index(self.active).unwrap_or(0);
-        let n = self.tabs.len();
+        // Eingeklappte Gruppen überspringt die Tastatur.
+        let seen: Vec<u32> = self.tabs.iter().filter(|t| t.id == self.active || !self.groups.collapsed(t.group)).map(|t| t.id).collect();
+        let (i, n) = (seen.iter().position(|t| *t == self.active).unwrap_or(0), seen.len().max(1));
+        let pick = |b: &mut Browser, i: usize| if let Some(id) = seen.get(i) { b.select(*id) };
         match name {
             "new" => { self.open(START, None, false); }
             "close" => self.close(self.active),
-            "reopen" => self.reopen(),
-            "next" => self.select(self.tabs[(i + 1) % n].id),
-            "previous" => self.select(self.tabs[(i + n - 1) % n].id),
-            "last" => self.select(self.tabs[n - 1].id),
+            "reopen" => groups::reopen(self, None),
+            "next" => pick(self, (i + 1) % n),
+            "previous" => pick(self, (i + n - 1) % n),
+            "last" => pick(self, n - 1),
             "address" => self.focus_address(),
             "fullscreen" => self.toggle_fullscreen(),
             "window_menu" => caption::ask_menu(self.hwnd, false),
             "window_close" => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default()) },
             _ => if let Some(d) = name.strip_prefix("tab") {
-                if let Some(t) = d.parse::<usize>().ok().and_then(|d| self.tabs.get(d - 1)) { self.select(t.id) }
+                if let Ok(d) = d.parse::<usize>() { pick(self, d - 1) }
             } else if let Some(cmd) = name.strip_prefix("nav.") {
                 self.navigate_command(self.active, cmd);
             } else if name.starts_with("page.") {
@@ -972,15 +1007,6 @@ impl Browser {
                 if matches!(name, "assistant" | "find") && let Some(ui) = &self.ui { ui.focus() }
                 self.emit("shortcut", json!(name));
             }
-        }
-    }
-
-    fn reopen(&mut self) {
-        if let Some((url, at)) = self.closed.pop() {
-            let id = self.add_tab(&url, None);
-            let tab = self.tabs.pop().unwrap();
-            self.tabs.insert(at.min(self.tabs.len()), tab);
-            self.select(id);
         }
     }
 
@@ -1006,11 +1032,10 @@ impl Browser {
             "app.boot" => {
                 self.mark("Oberfläche geladen");
                 ai_bridge::end_all(self);
-                return reply.send(Ok(json!({
-                    "brand": brand::NAME, "version": brand::VERSION, "language": language(), "settings": self.settings,
-                    "tabs": self.tabs.iter().map(Tab::json).collect::<Vec<_>>(), "active": self.active,
-                    "win": self.win_state(), "extensions": extensions::json(self), "blocked_total": self.store.blocked_total(),
-                })));
+                let mut all = self.strip();
+                for (key, value) in [("brand", json!(brand::NAME)), ("version", json!(brand::VERSION)), ("language", json!(language())), ("settings", self.settings.clone()),
+                    ("win", self.win_state()), ("extensions", extensions::json(self)), ("blocked_total", json!(self.store.blocked_total()))] { all[key] = value }
+                return reply.send(Ok(all));
             }
             // Oberfläche hat ihr erstes Bild gezeichnet.
             "app.painted" => {
@@ -1030,19 +1055,19 @@ impl Browser {
             "tab.select" => self.select(id),
             "tab.focus" => self.focus_page(),
             "tab.close" => self.close(id),
-            "tab.reopen" => self.reopen(),
-            "tab.move" => if let Some(i) = self.index(id) {
-                let tab = self.tabs.remove(i);
-                let to = (args["index"].as_u64().unwrap_or(0) as usize).min(self.tabs.len());
-                self.tabs.insert(to, tab);
-                self.emit_tabs();
+            "tab.reopen" => groups::reopen(self, args["group"].as_u64().map(|v| v as u32)),
+            "tab.move" => if self.tab(id).is_some() {
+                let index = args["index"].as_u64().unwrap_or(0) as usize;
+                let group = args["group"].as_u64().map_or_else(|| groups::group_at(self, id, index), |g| g as u32);
+                if let Some(t) = self.tab_mut(id) { t.group = group }
+                groups::shift(self, &[id], index);
+                self.changed();
             },
-            "tab.pin" => if let Some(i) = self.index(id) {
-                let mut tab = self.tabs.remove(i);
-                tab.pinned = args["on"] == true;
-                let to = self.tabs.iter().filter(|t| t.pinned).count();
-                self.tabs.insert(to, tab);
-                self.emit_tabs();
+            "tab.pin" => if let Some(t) = self.tab_mut(id) {
+                (t.pinned, t.group) = (args["on"] == true, 0);
+                let pins = self.tabs.iter().filter(|t| t.pinned && t.id != id).count();
+                groups::shift(self, &[id], pins);
+                self.changed();
             },
             "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.url.clone()) { self.open(&url, Some(id), false); },
             "nav.go" => {

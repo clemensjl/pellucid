@@ -1,0 +1,14 @@
+import { add } from '../i18n.js';
+add({
+  'group.label': 'Gruppe', 'group.unnamed': 'Ohne Namen', 'group.name': 'Name der Gruppe', 'group.tab': '1 Tab', 'group.tabs': '{n} Tabs',
+  'group.new': 'Neue Gruppe', 'group.into': 'In eine Gruppe legen', 'group.leave': 'Aus der Gruppe nehmen', 'group.rename': 'Umbenennen', 'group.add': 'Neuer Tab in der Gruppe',
+  'group.fold': 'Einklappen', 'group.unfold': 'Ausklappen', 'group.aside': 'Weglegen', 'group.ungroup': 'Gruppe auflösen', 'group.close': 'Gruppe schließen', 'group.closed': '„{name}“ geschlossen',
+  'group.color': 'Farbe', 'group.blue': 'Blau', 'group.teal': 'Türkis', 'group.green': 'Grün', 'group.amber': 'Gelb', 'group.red': 'Rot', 'group.pink': 'Rosa', 'group.violet': 'Violett', 'group.gray': 'Grau',
+  'group.shelf': 'Weggelegte Gruppen', 'group.forget': 'Löschen', 'group.forgotten': '„{name}“ gelöscht', 'group.undo': 'Rückgängig', 'group.today': 'heute weggelegt', 'group.when': '{when} weggelegt', 'group.none': 'Nichts weggelegt',
+}, {
+  'group.label': 'Group', 'group.unnamed': 'Unnamed', 'group.name': 'Group name', 'group.tab': '1 tab', 'group.tabs': '{n} tabs',
+  'group.new': 'New group', 'group.into': 'Add to a group', 'group.leave': 'Remove from group', 'group.rename': 'Rename', 'group.add': 'New tab in group',
+  'group.fold': 'Collapse', 'group.unfold': 'Expand', 'group.aside': 'Put away', 'group.ungroup': 'Ungroup', 'group.close': 'Close group', 'group.closed': 'Closed “{name}”',
+  'group.color': 'Colour', 'group.blue': 'Blue', 'group.teal': 'Teal', 'group.green': 'Green', 'group.amber': 'Yellow', 'group.red': 'Red', 'group.pink': 'Pink', 'group.violet': 'Violet', 'group.gray': 'Grey',
+  'group.shelf': 'Groups you put away', 'group.forget': 'Delete', 'group.forgotten': 'Deleted “{name}”', 'group.undo': 'Undo', 'group.today': 'put away today', 'group.when': 'put away {when}', 'group.none': 'Nothing put away',
+});

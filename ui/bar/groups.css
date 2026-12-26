@@ -1,0 +1,39 @@
+/* Gruppen in der Tab-Leiste: ein Schild in der Farbe der Gruppe, darunter ein Strich bis zu ihrem letzten Tab. */
+.group { position: absolute; top: 0; left: 0; z-index: 2; display: flex; align-items: center; gap: 6px; height: 100%; padding: 4px 11px 0; overflow: hidden; font-size: 12.5px; line-height: 20px; color: var(--ink); white-space: nowrap; transition: transform var(--mid) var(--out) }
+.group::before { content: ""; position: absolute; inset: 9px 3px 5px; border-radius: 8px; background: color-mix(in oklab, var(--group) 17%, transparent); transition: background-color var(--fast) }
+.group.folded::before { background: color-mix(in oklab, var(--group) 26%, transparent) }
+@media (hover: hover) { .group:hover::before { background: color-mix(in oklab, var(--group) 34%, transparent) } }
+.group:active::before { background: color-mix(in oklab, var(--group) 42%, transparent) }
+.group > * { position: relative }
+.group > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--group) }
+.group > span { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.group > span:empty, .group > b:empty { display: none }
+.group > b { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums }
+.group.editing > span, .group.editing > b { display: none }
+.group > input { field-sizing: content; min-width: 72px; max-width: 118px; padding: 0; border: 0; outline: 0; background: none; user-select: text; -webkit-user-select: text; cursor: text }
+.group > input::placeholder { color: var(--ink-2); opacity: 1 }
+.group.editing::before { background: var(--field-on); box-shadow: inset 0 0 0 1.5px var(--group) }
+.group:focus-visible { outline: none }
+.group:focus-visible::before { outline: 2px solid var(--focus); outline-offset: -2px }
+/* Einen Bildpunkt breit und auf Länge gestreckt. */
+.group-line { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--group); transform-origin: 0 50%; pointer-events: none; transition: transform var(--mid) var(--out), opacity var(--fast) }
+.group-line.folded { opacity: 0 }
+.tab.packed { z-index: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: transform var(--mid) var(--out), opacity 90ms, visibility 0s 90ms }
+.tab:has(+ .group)::after { opacity: 0 }
+/* Hier wird beim Loslassen eine Gruppe daraus. */
+.tab.into .face-in, .group.into::before { box-shadow: inset 0 0 0 2px var(--focus) }
+.tab .face-in { transition: scale var(--fast) var(--out), box-shadow var(--fast) }
+.tab.joining .face-in { scale: .94 }
+.dragging .group.held { z-index: 3; transition: none }
+.dragging .group.held::before { background: color-mix(in oklab, var(--group) 34%, var(--pane-solid)) }
+/* Zieht man eine ganze Gruppe, scheinen die anderen Tabs nicht durch sie durch. */
+.dragging:has(.group.held) .tab.held .face-in { background: var(--pane-solid) }
+.dragging:has(.group.held) .tab.held.on .face-in { background: var(--polish-solid) }
+.dragging .group-line.held { transition: none }
+.settling .group.held { transition: transform 340ms var(--settle) }
+.tab.far { transition: none }
+.still .group, .still .group-line, .still .tab.packed { transition: none }
+#newbox:has(#shelf) { width: 70px; grid-auto-flow: column; justify-content: start; padding-left: 3px; gap: 4px }
+#shelf { width: 30px; height: 30px }
+@media (forced-colors: active) { .group::before { border: 1px solid ButtonText } .group > i, .group-line { forced-color-adjust: none } }
+@media (prefers-reduced-motion: reduce) { .group, .group-line, .tab.packed, .settling .group.held { transition-duration: 1ms !important } .tab.joining .face-in { scale: none } }

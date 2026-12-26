@@ -2,6 +2,7 @@
 import { call, on } from './ipc.js';
 import { t, setLanguage } from './i18n.js';
 import './bar/words.js';
+import './bar/groups-words.js';
 
 const root = document.getElementById('root');
 const modules = new Map();

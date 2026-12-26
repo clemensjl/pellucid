@@ -42,7 +42,7 @@ pub fn check(b: &mut Browser) {
     if minutes == 0 { return }
     let limit = Duration::from_secs(minutes * 60);
     let tired: Vec<u32> = b.tabs.iter()
-        .filter(|t| t.id != b.active && !t.napping && !t.audible && !t.loading && t.view.is_some() && t.last_used.elapsed() >= limit)
+        .filter(|t| t.id != b.active && !t.napping && !t.audible && !t.loading && t.view.is_some() && (t.last_used.elapsed() >= limit || b.groups.dozes(t.group)))
         .filter(|t| !b.page.sleep.capturing.contains(&t.id) && !b.page.downloads.running_in(t.id) && !b.page.permissions.asked_by(t.id) && !crate::ai_bridge::acting(b, t.id) && !crate::mini::holds(b, t.id))
         .map(|t| t.id).collect();
     if tired.is_empty() { return }

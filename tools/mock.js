@@ -1,4 +1,4 @@
-// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long
+// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside
 // Das Overlay liegt als Rahmen über der Seite und spricht über das Elternfenster.
 (() => {
   if (parent !== window && parent.mock) {
@@ -9,8 +9,9 @@
   const q = new URLSearchParams(location.search);
   const listeners = [];
   const emit = (event, data) => listeners.forEach((f) => f({ data: { event, data } }));
-  const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: true, blocked: 12, asleep: false, ...more });
+  const tab = (id, url, title, color = '', more = {}) => ({ id, url, title, favicon: '', color, loading: false, pinned: false, audible: false, muted: false, back: true, forward: false, secure: true, blocked: 12, asleep: false, group: 0, ...more });
   const s = {
+    groups: [], aside: [],
     tabs: [tab(1, 'pellucid:start', ''), tab(2, 'https://de.wikipedia.org/wiki/Glas', 'Glas – Wikipedia', '#3366cc'), tab(3, 'https://www.derstandard.at/', 'derStandard.at – Nachrichten, Kommentare und Community', '#bed3dc', { loading: true })],
     active: 1,
     settings: { setup_done: !q.has('setup'), variant: q.has('lite') ? 'lite' : 'ai', language: q.has('en') ? 'en' : 'de', theme: q.has('dark') ? 'dark' : q.has('light') ? 'light' : 'auto', search: 'google', search_suggest: true, restore: true, tint: true, shield: true, sleep_minutes: 30, auto_update: true, ai: { provider: q.has('setup') ? '' : 'claude_code', model: '', base_url: '', commands: [] } },
@@ -21,7 +22,27 @@
   if (q.has('marks')) s.settings.bookmark_bar = true;
   if (q.has('long')) s.tabs.push(tab(90, 'http://donaudampfschifffahrtsgesellschaft.example/a/b', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', '#ffe600', { audible: true }), tab(91, 'https://x.at/', 'مرحبا بالعالم', '#000000', { pinned: true, muted: true }), tab(92, 'https://sleep.example/', 'Schläft', '#cc0033', { asleep: true }));
   if (q.has('long')) s.tabs.sort((a, b) => b.pinned - a.pinned);
-  const tabs = () => emit('tabs', { tabs: s.tabs, active: s.active });
+  const group = (id, name, color, more = {}) => s.groups.push({ id, name, color, collapsed: false, ...more });
+  if (q.has('groups')) {
+    if (+q.get('groups')) for (let g = 1; g <= 10; g++) { group(g, `Gruppe ${g}`, ['blue', 'teal', 'green', 'amber', 'red', 'pink', 'violet', 'gray'][g % 8], { collapsed: g % 2 === 0 }); for (let i = 0; i < +q.get('groups') / 10; i++) s.tabs.push(tab(g * 100 + i, `https://beispiel${g}-${i}.at/`, `Beispielseite ${g} ${i}`, '', { group: g })); }
+    else {
+      group(1, 'Schule', 'teal'); group(2, q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk' : 'Arbeit', 'amber', { collapsed: true }); group(3, '', 'violet');
+      s.tabs.push(tab(40, 'https://git.htl-klu.at/', 'GitLab', '', { group: 1 }), tab(41, 'https://moodle.example/', 'Moodle: Netzwerktechnik', '', { group: 1 }), tab(42, 'https://a.example/', 'Angebot', '', { group: 2 }), tab(43, 'https://b.example/', 'Rechnung', '', { group: 2 }), tab(44, 'https://c.example/', 'Kalender', '', { group: 3 }), tab(45, 'https://d.example/', 'Frei'));
+    }
+  }
+  if (q.has('aside')) s.aside = [{ id: 70, name: 'Privat', color: 'red', time: Date.now() - 3 * 864e5, count: 5, title: 'x' }, { id: 71, name: q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamten' : '', color: 'blue', time: Date.now(), count: 1, title: 'Eine Seite ohne Gruppenname' }];
+  const tidy = () => {
+    const out = s.tabs.filter((t) => t.pinned), rest = s.tabs.filter((t) => !t.pinned);
+    for (const t of out) t.group = 0;
+    for (const t of rest) if (!out.includes(t)) out.push(...(t.group ? rest.filter((x) => x.group === t.group) : [t]));
+    s.tabs = out;
+    s.groups = s.groups.filter((g) => out.some((t) => t.group === g.id));
+  };
+  const tabs = () => { tidy(); emit('tabs', structuredClone({ tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside.map(({ tabs, ...a }) => a) })); };
+  const shift = (ids, index) => { const moved = s.tabs.filter((t) => ids.includes(t.id)); s.tabs = s.tabs.filter((t) => !ids.includes(t.id)); s.tabs.splice(index, 0, ...moved); };
+  const away = (gone) => { if (gone.includes(s.active)) s.active = (s.tabs.find((t) => !gone.includes(t.id) && !s.groups.some((g) => g.id === t.group && g.collapsed)) ?? { id: handlers['tab.new']({}) }).id; };
+  const take = (id) => { const g = s.groups.find((g) => g.id === id), all = s.tabs.filter((t) => t.group === id); away(all.map((t) => t.id)); s.tabs = s.tabs.filter((t) => t.group !== id); return { ...g, tabs: all, count: all.length, time: Date.now(), title: all[0]?.title }; };
+  const bring = ({ id, name, color, tabs: all }) => { group(id, name, color); s.tabs.push(...all); s.active = all[0].id; tabs(); };
   const win = { maximized: false, fullscreen: false, page_fullscreen: false, dark: s.settings.theme === 'dark' || (s.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches) };
   const square = (color) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="${color}"/></svg>`)}`;
   const extension = (id, name, color, more = {}) => ({ id: id.repeat(32), name, description: 'Beschreibung aus dem Store', version: '7.14.7', source: 'chrome', origin: '', on: true, pinned: true, action: true, options: true, icon: square(color), rights: { all: true, sites: [], can: ['tabs', 'cookies', 'notifications', 'webRequest'], technical: ['storage'] }, waiting: null, ...more });
@@ -38,13 +59,22 @@
     'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
     'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
     'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.2.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
-    'tab.select': (a) => { s.active = a.id; tabs(); },
+    'tab.select': (a) => { s.active = a.id; const g = s.groups.find((g) => g.id === s.tabs.find((t) => t.id === a.id)?.group); if (g) g.collapsed = false; tabs(); },
+    'group.new': (a) => { const id = Math.max(0, ...s.groups.map((g) => g.id)) + 1; const at = s.tabs.findIndex((t) => t.id === a.tabs[0]); group(id, a.name ?? '', 'green'); s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = id; }); shift(a.tabs, at); tabs(); return id; },
+    'group.add': (a) => { s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = a.id; }); shift(a.tabs, s.tabs.length); tabs(); },
+    'group.set': (a) => { Object.assign(s.groups.find((g) => g.id === a.id), a); if (a.collapsed) away(s.tabs.filter((t) => t.group === a.id).map((t) => t.id)); tabs(); },
+    'group.move': (a) => { shift(s.tabs.filter((t) => t.group === a.id).map((t) => t.id), a.index); tabs(); },
+    'group.ungroup': (a) => { s.tabs.forEach((t) => { if (t.group === a.id) t.group = 0; }); tabs(); },
+    'group.close': (a) => { s.closed = take(a.id); tabs(); }, 'tab.reopen': () => { if (s.closed) bring(s.closed); s.closed = null; },
+    'group.aside': (a) => { s.aside.unshift(take(a.id)); tabs(); },
+    'group.back': (a) => { const g = s.aside.find((g) => g.id === a.id); s.aside = s.aside.filter((x) => x !== g); bring({ ...g, tabs: g.tabs ?? [tab(700 + g.id, 'https://zurueck.example/', 'Zurückgeholt', '', { group: g.id })] }); },
+    'group.forget': (a) => { s.dropped = s.aside.find((g) => g.id === a.id); s.aside = s.aside.filter((g) => g.id !== a.id); tabs(); }, 'group.keep': () => { s.aside.push(s.dropped); tabs(); },
     'tab.pin': (a) => { const t = s.tabs.find((t) => t.id === a.id); t.pinned = a.on; s.tabs.sort((x, y) => y.pinned - x.pinned); tabs(); },
     'tab.mute': (a) => { const t = s.tabs.find((t) => t.id === a.id); t.muted = a.on; emit('tab', { ...t }); },
     'tab.close': (a) => { s.tabs = s.tabs.filter((t) => t.id !== a.id); if (s.active === a.id) s.active = s.tabs[0]?.id; tabs(); },
-    'tab.move': (a) => { const i = s.tabs.findIndex((t) => t.id === a.id); const [t] = s.tabs.splice(i, 1); s.tabs.splice(a.index, 0, t); tabs(); },
+    'tab.move': (a) => { const i = s.tabs.findIndex((t) => t.id === a.id); const [t] = s.tabs.splice(i, 1); if (a.group !== undefined) t.group = a.group; s.tabs.splice(a.index, 0, t); tabs(); },
     'nav.go': (a) => { Object.assign(s.tabs.find((t) => t.id === (a.id ?? s.active)), { url: a.text, title: a.text }); tabs(); },
     'settings.set': (a) => { s.settings = { ...s.settings, [a.key]: a.value }; emit('settings', s.settings); return s.settings; },
     'overlay.show': (a) => {

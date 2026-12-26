@@ -88,10 +88,10 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 .tab:focus-visible { outline: none }
 .tab:focus-visible .face-in { outline: 2px solid var(--focus); outline-offset: -2px }
 .dragging .tab { z-index: 0 }
-.dragging #lit { z-index: 1; transition: none; background: var(--polish-solid); box-shadow: var(--rim), var(--lift) }
+.dragging #lit.held { z-index: 1; transition: none; background: var(--polish-solid); box-shadow: var(--rim), var(--lift) }
 .dragging .tab.held { z-index: 2; transition: none }
-.settling .tab.held, .settling #lit { z-index: 2; transition: transform 340ms var(--settle) }
-.settling #lit { z-index: 1 }
+.settling .tab.held, .settling #lit.held { z-index: 2; transition: transform 340ms var(--settle) }
+.settling #lit.held { z-index: 1 }
 
 /* ---- Fensterknöpfe, auch über dem Setup. Die Trefferfläche reicht bis in die Ecke, zu sehen ist nur die Scheibe darin. */
 #caps { position: fixed; top: 0; right: 0; z-index: 11; display: flex; width: var(--caps-w); height: var(--tabs-h); app-region: no-drag }

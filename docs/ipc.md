@@ -5,20 +5,27 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, blocked, asleep}`
-`color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
+`group`: Kennung der Tab-Gruppe oder 0. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.quit` | | |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
-| `tab.reopen` | | |
+| `tab.reopen` | `group?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe |
 | `tab.focus` | | gibt die Tastatur an die Webseite zurück |
-| `tab.move` | `id, index` | |
+| `tab.move` | `id, index, group?` | `index` zählt ohne den Tab selbst. Ohne `group` gehört er zur Gruppe, wenn er zwischen zwei ihrer Tabs landet |
+| `group.new` | `tabs:[id], name?, color?` | id. Farben: blue, teal, green, amber, red, pink, violet, gray (`--group-…` in `tokens.css`) |
+| `group.add` | `id, tabs` | hängt Tabs hinten an |
+| `group.set` | `id, name?, color?, collapsed?` | Steht der aktive Tab in einer Gruppe, die zugeht, kommt der zuletzt benutzte sichtbare nach vorn |
+| `group.move` | `id, index` | `index` zählt ohne die Tabs der Gruppe |
+| `group.ungroup/close` | `id` | `close` macht `tab.reopen` rückgängig |
+| `group.aside/back` | `id` | weglegen und zurückholen. Weggelegt bleiben nur Adresse, Titel und Symbol der Tabs |
+| `group.forget/keep` | `id` | weggelegte Gruppe löschen, die letzte Löschung zurücknehmen |
 | `tab.pin`, `tab.mute` | `id, on` | |
 | `nav.go` | `text, id?` | Adresse oder Suche |
 | `nav.back/forward/reload/hard/stop` | `id?` | |
@@ -76,7 +83,8 @@ Namen hier sind verbindlich. Fehlt etwas, wird es ergänzt und im Abschlussberic
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside}`, `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
 `ext` (wie `ext.list`), `ext.popup {id}` (`null`: zu). Fehler der `ext.`-Befehle sind Kennungen: format, identity, signature, path, size, disk, manifest, nomanifest, old, kind, net, missing, downloads.
 `permission.what`: camera, microphone, location, notifications, clipboard, downloads (mehrere hintereinander), files, fonts, windows, midi, sensors, other. Kamera und Mikrofon zusammen kommen als zwei Fragen. `permission.done` heißt: Frage weg, egal ob beantwortet, Seite verlassen oder nach zwei Minuten abgelehnt.
 `find` und `zoom` kommen auch, wenn F3 oder Strg+Mausrad der Auslöser war.
