@@ -236,6 +236,14 @@ mod tests {
         let mut p = Part::new(path.clone()).unwrap();
         p.file.write_all(b"%PDF-neu").unwrap();
         assert!(p.finish().is_ok() && std::fs::read(&path).unwrap() == b"%PDF-neu");
+        // Über die Datei, die gerade offen ist: Die Anzeige liest weiter die alte.
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut open = OpenOptions::new().read(true).share_mode(7).open(&path).unwrap();
+        let mut p = Part::new(path.clone()).unwrap();
+        p.file.write_all(b"%PDF-3").unwrap();
+        let mut old = String::new();
+        assert!(p.finish().is_ok() && open.read_to_string(&mut old).is_ok() && old == "%PDF-neu" && std::fs::read(&path).unwrap() == b"%PDF-3");
+        drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), "Dokument.pdf".into()));
     }
