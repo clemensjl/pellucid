@@ -11,14 +11,22 @@ Eigene Anzeige statt des eingebauten Viewers von WebView2. Drei Teile:
 ## Weg einer Datei
 
 - **Von diesem PC** (`file:///….pdf`): Pellucid öffnet die Datei selbst, noch bevor der Tab lädt. Nur was mit `%PDF-` beginnt, kommt weiter.
-- **Aus dem Netz**: `net.rs` hält jede Antwort auf ein ganzes Dokument an, sobald ihr Kopf da ist (CDP `Fetch`). Ist es ein PDF zum Anzeigen, übernimmt Pellucid den Inhalt dieser Antwort. Es fragt nicht noch einmal, darum gelten Anmeldung, POST und `blob:`. Alles andere läuft sofort weiter.
+- **Aus dem Netz**: `net.rs` hält jede Antwort auf ein ganzes Dokument an, sobald ihr Kopf da ist (CDP `Fetch`). Ist es ein PDF zum Anzeigen, liest Pellucid den Inhalt genau dieser Antwort. Es fragt nicht noch einmal, darum gelten Anmeldung und POST. Alles andere läuft sofort weiter.
+- **Lange Übertragungen**: Wechselt der Tab, bricht Chromium die Anfrage der alten Seite ab. Darum wartet Pellucid ihr Ende ab. Dauert sie länger als 0,7 s und bietet der Server Teilstücke an (`Accept-Ranges`, `ETag` oder `Last-Modified`), holt `resume` den Rest selbst, mit den Cookies des Browsers für genau diese Adresse und ohne Weiterleitungen. Das PDF steht dann schon beim Laden da, wenn es linearisiert ist. Lehnt der Server ab, bleibt es beim Warten.
+- **`blob:`** läuft an `Fetch` vorbei. Pellucid hält den Wechsel an und holt die Bytes aus der Seite, solange sie noch lebt. In einem neuen Tab kommen sie von dort, weil die alte Seite noch offen ist.
 - **PDFs in Rahmen** zeigt weiter der eingebaute Viewer.
 
 Der Tab wechselt dann auf `https://0.0.0.2/view?d=<Nummer>`. In Adresszeile, Verlauf und für die KI steht die echte Adresse, `pdf::navigated` übersetzt.
 
 ## Bild auf den Schirm
 
-Die Oberfläche bestellt Kacheln (`want`), der Prozess zeichnet sie in gemeinsamen Speicher (WebView2 SharedBuffer, 64 MB), die Oberfläche kopiert sie auf ein Canvas. Gescrollt wird mit dem gewöhnlichen Scrollen von Chromium, deshalb läuft es auch weiter, wenn eine Kachel länger braucht. Eine native Fläche mit DirectComposition haben wir geprüft und gelassen: Es fallen schon so keine Bilder aus, und Auswahl, Bildschirmleser und Vollbild müssten daneben ein zweites Mal gebaut werden.
+Die Oberfläche bestellt Kacheln (`want`), der Prozess zeichnet sie in gemeinsamen Speicher (WebView2 SharedBuffer, 64 MB), die Oberfläche kopiert sie auf ein Canvas. Gescrollt wird mit dem gewöhnlichen Scrollen von Chromium, deshalb läuft es auch weiter, wenn eine Kachel länger braucht. Eine native Fläche mit DirectComposition ist nicht gebaut: Es fallen schon so keine Bilder aus, und Auswahl, Bildschirmleser und Vollbild müssten daneben ein zweites Mal gebaut werden.
+
+Ändert sich die Größe oft, etwa beim Ziehen eines Teilers, werden vorhandene Bilder nur skaliert. Scharf gezeichnet wird 90 ms nach der letzten Änderung.
+
+## Bearbeiten
+
+Jede Änderung ist ein Auftrag an den Prozess (`apply`, Liste in `engine::Op`) und steht in der Oberfläche im Verlauf. Rückgängig spielt alles bis auf den letzten Auftrag neu ein (`rebuild`), ebenso nach einem Absturz oder wenn der Tab geschlafen hat. Die Datei selbst bleibt unberührt. Gespeichert wird in eine Zwischendatei daneben, die erst am Ende umbenannt wird. Unterschriften liegen in `<Daten>/pdf.json`.
 
 ## Schutz
 

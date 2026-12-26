@@ -65,6 +65,8 @@ pub struct Doc {
     zoom: Option<Reply>,
     percent: u64,
     dirty: bool,
+    /// Wohin es geht, sobald die Frage nach den Änderungen beantwortet ist.
+    next: Option<String>,
     password: Option<String>,
     extra: Vec<(u32, Arc<Stream>)>,
     napping: bool,
@@ -127,7 +129,7 @@ fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -
     b.pdf.past.insert(id, (tab, url.into(), only_here));
     b.pdf.docs.insert(tab, Doc {
         id, url: url.into(), name, only_here, source: None, worker: None, run: 0, buffer: None, booted: false, asked: false, shown: false, ready: false, queue: vec![],
-        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, password: None, extra: vec![], napping: false,
+        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, next: None, password: None, extra: vec![], napping: false,
     });
     id
 }
@@ -185,11 +187,12 @@ pub fn open(b: &mut Browser, tab: u32, url: &str) {
 /// Zeigt die Anzeige, sobald Datei und View da sind.
 fn show(b: &mut Browser, tab: u32) {
     let Some(d) = b.pdf.docs.get(&tab).filter(|d| d.asked && d.ready && !d.shown) else { return };
-    let (id, url) = (d.id, format!("{VIEW}{}", d.id));
+    let (id, url, url_of) = (d.id, format!("{VIEW}{}", d.id), d.url.clone());
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
     SERVED.with_borrow_mut(|s| s.insert(tab, Served { id, raw: None }));
-    // Steht hier schon eine Anzeige, ersetzt die neue sie: Neu laden macht keinen Eintrag für „Zurück“.
-    if viewer_id(&text(|p| unsafe { view.web.Source(p) })).is_some() { view.eval(&format!("location.replace({})", json!(url)), |_, _| {}) } else { view.navigate(&url) }
+    // Dieselbe Datei noch einmal: Neu laden macht keinen Eintrag für „Zurück“.
+    let now = text(|p| unsafe { view.web.Source(p) });
+    if now == url_of || viewer_id(&now).and_then(|n| b.pdf.past.get(&n)).is_some_and(|p| p.1 == url_of) { view.eval(&format!("location.replace({})", json!(url)), |_, _| {}) } else { view.navigate(&url) }
 }
 
 /// Holt die Datei und startet den PDF-Prozess. `source` läuft im Hintergrund, `None` heißt: kein PDF.
@@ -330,8 +333,9 @@ fn ask(b: &mut Browser, tab: u32, mut order: Value, done: impl FnOnce(&mut Brows
 /// Übersetzt die Adresse der Anzeige zurück in die der Datei.
 pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
     let Some(id) = viewer_id(&url) else {
-        b.pdf.plain.remove(&tab);
+        let plain = b.pdf.plain.remove(&tab) || plain_test();
         if doc(b, tab).is_some_and(|d| d.shown) { drop_doc(b, tab) }
+        if url.starts_with("blob:") && !plain { net::blob(b, tab, url.clone(), false) }
         return url;
     };
     if let Some(d) = same(b, tab, id) {
@@ -388,6 +392,12 @@ pub fn roused(b: &mut Browser, tab: u32) {
 pub fn may_close(b: &mut Browser, tab: u32) -> bool {
     if !b.pdf.docs.get(&tab).is_some_and(|d| d.dirty && d.booted) { return true }
     ask_leave(b, tab, "close");
+    false
+}
+pub fn may_go(b: &mut Browser, tab: u32, url: &str) -> bool {
+    let Some(d) = doc(b, tab).filter(|d| d.dirty && d.booted) else { return true };
+    d.next = Some(url.into());
+    ask_leave(b, tab, "go");
     false
 }
 pub fn may_quit(b: &mut Browser) -> bool {
@@ -527,20 +537,15 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
     }
     let Ok(v) = serde_json::from_str::<Value>(&json) else { return };
     match kind.as_str() {
-        "boot" => { d.booted = true; boot(b, tab) }
-        // Prozess weg oder Tab geweckt: neu anfangen, mit denselben Änderungen.
-        "restart" => {
-            d.run += 1;
-            let (run, dir) = (d.run, b.dir.clone());
-            background(move || {
-                let worker = spawn(&dir, tab, id, run);
-                ui_thread::remote(move |b| match (worker, same(b, tab, id).filter(|d| d.run == run)) {
-                    (Ok(w), Some(d)) => start_worker(d, w, &v["ops"], v["turn"].as_i64().unwrap_or(0)),
-                    (Err(_), Some(_)) => event(b, tab, json!({"ev": "crashed"})),
-                    _ => {}
-                });
-            });
+        "boot" => {
+            // Nur die Anzeige wurde neu geladen: Der Prozess hat alles schon gesagt und fängt darum auch neu an.
+            let again = std::mem::replace(&mut d.booted, true);
+            d.dirty = false;
+            boot(b, tab);
+            if again { respawn(b, tab, id, json!([]), 0) }
         }
+        // Prozess weg oder Tab geweckt: neu anfangen, mit denselben Änderungen.
+        "restart" => respawn(b, tab, id, v["ops"].clone(), v["turn"].as_i64().unwrap_or(0)),
         "dirty" => d.dirty = v["on"] == true,
         "found" => {
             let r = json!({"current": v["current"], "total": v["total"]});
@@ -564,10 +569,33 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         "builtin" => builtin(b, tab, id, v["edited"] == true),
         "leave" => {
             d.dirty = false;
-            match v["why"].as_str() { Some("quit") => b.quit(), Some("reload") => _ = reload(b, tab), _ => b.close(tab) }
+            let next = d.next.take();
+            match (v["why"].as_str(), next) {
+                (Some("quit"), _) => b.quit(),
+                (Some("reload"), _) => _ = reload(b, tab),
+                (Some("go"), Some(url)) => b.go(tab, &url),
+                (Some("close"), _) => b.close(tab),
+                _ => {}
+            }
         }
         _ => {}
     }
+}
+fn respawn(b: &mut Browser, tab: u32, id: u64, ops: Value, turn: i64) {
+    let dir = b.dir.clone();
+    let Some(d) = same(b, tab, id) else { return };
+    d.run += 1;
+    let run = d.run;
+    let old = d.worker.take();
+    background(move || {
+        drop(old);
+        let worker = spawn(&dir, tab, id, run);
+        ui_thread::remote(move |b| match (worker, same(b, tab, id).filter(|d| d.run == run)) {
+            (Ok(w), Some(d)) => start_worker(d, w, &ops, turn),
+            (Err(_), Some(_)) => event(b, tab, json!({"ev": "crashed"})),
+            _ => {}
+        });
+    });
 }
 fn safe_link(url: &str) -> bool {
     let l = url.to_ascii_lowercase();

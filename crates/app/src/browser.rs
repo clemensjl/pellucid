@@ -459,6 +459,7 @@ impl Browser {
     }
 
     pub fn go(&mut self, id: u32, url: &str) {
+        if !pdf::may_go(self, id, url) { return self.emit_tab(id) }
         self.wake_view(id);
         mini::release(self, id);
         self.save_soon();

@@ -12,7 +12,7 @@ const HEAD: usize = 4096;
 const STEP: usize = 1 << 20;
 
 #[repr(C)]
-struct Head { have: AtomicU64, state: AtomicU32 }
+struct Head { have: AtomicU64, state: AtomicU32, total: AtomicU64 }
 
 pub struct Stream { handle: HANDLE, view: *mut u8, committed: usize }
 unsafe impl Send for Stream {}
@@ -56,6 +56,12 @@ impl Stream {
         true
     }
     pub fn finish(&self, good: bool) { self.head().state.store(if good { 1 } else { 2 }, Ordering::Release) }
+    /// Endgültige Größe, sobald bekannt. Ohne sie erkennt PDFium keine Datei, die man schon beim Laden zeigen kann.
+    pub fn expect(&self, total: usize) { self.head().total.store(total as u64, Ordering::Release) }
+    pub fn whole(&self) -> usize {
+        let total = self.head().total.load(Ordering::Acquire) as usize;
+        if self.state() == State::Loading && total <= MOST { total.max(self.len()) } else { self.len() }
+    }
     pub fn len(&self) -> usize { (self.head().have.load(Ordering::Acquire) as usize).min(MOST) }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
     pub fn state(&self) -> State {

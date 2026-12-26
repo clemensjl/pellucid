@@ -60,7 +60,7 @@ impl Doc {
         assert_eq!(self.event("tile")["ok"], true);
         let p = unsafe { std::slice::from_raw_parts(self.pixels, 300 * 400 * 4) };
         let mut sum = [0; 3];
-        for c in p.chunks_exact(4) { for i in 0..3 { sum[i] += 255 - c[i] as u64 } }
+        for c in p.as_chunks::<4>().0 { for i in 0..3 { sum[i] += 255 - c[i] as u64 } }
         sum
     }
 }
@@ -186,4 +186,11 @@ fn the_sandbox_holds() {
     // Siehe `examples/pdf-worker.rs`: jedes Bit ist etwas, das gelungen ist und nicht gelingen darf.
     assert_eq!(code, 100, "{:b}", code.wrapping_sub(100));
     _ = (worker::SWITCH, HANDLE::default());
+}
+
+#[test]
+fn many_start_at_once() {
+    let dll = library::ready(&dir()).unwrap();
+    let all: Vec<_> = (0..6).map(|_| { let dll = dll.clone(); std::thread::spawn(move || Worker::spawn(&exe(), &dll, |_| {}).map(drop)) }).collect();
+    for one in all { one.join().unwrap().unwrap(); }
 }

@@ -132,7 +132,7 @@ function came(k, good) {
 /** Schickt die Wunschliste: Was fehlt, das Wichtigste zuerst. Was nicht mehr draufsteht, zeichnet der Prozess nicht mehr. */
 function order(list) {
   if (!S.ready || !memory) return;
-  const keep = list.filter((x) => x.key), want = [];
+  const want = [];
   for (const tile of list) {
     if (!tile.key) {
       // Platz für Dringendes schafft, wer hinten steht.
@@ -143,7 +143,6 @@ function order(list) {
     }
     want.push(tile);
   }
-  void keep;
   const tiles = want.map((x) => ({ k: x.key, p: S.pages.indexOf(x.page ?? x.l.page), full: x.full ?? [x.l.w, x.l.h], at: [x.x, x.y], size: [x.w, x.h], o: flying.get(x.key).slot * SLOT }));
   const text = tiles.map((x) => x.k).join();
   if (text === sent) return;
@@ -243,7 +242,7 @@ function mount(p) {
   for (const o of mounted) if (o !== p && o.nr > p.nr && o.el.isConnected && (!next || o.nr < next.nr)) next = o;
   sheet.insertBefore(p.el, next?.el ?? null);
 }
-function unmount(p) {
+export function unmount(p) {
   mounted.delete(p);
   emit('hidden', p);
   p.layers.forEach(dropLayer);
@@ -290,7 +289,7 @@ export function draw() {
       }
     }
     // Das neue Bild steht, das gestreckte darunter kann weg.
-    if (whole && p.layers.length > 1 && l.w === w) { for (const o of p.layers.splice(0, p.layers.length - 1)) dropLayer(o); }
+    if (whole && p.layers.length > 1 && l.w === w) { for (const o of p.layers.splice(0, p.layers.length - 1)) dropLayer(o); emit('clean', p); }
     if (p.nr >= first && p.nr <= last) emit('shown', p);
   }
   const byWay = (a, b) => a[0] - b[0];
@@ -316,7 +315,7 @@ export function button(name, key, act, into) {
 let field, count, percent, fitButton;
 function buildBar() {
   bar.ariaLabel = t('pdf.tools');
-  button('side', 'pdf.pages', () => part('side').then((m) => m.toggle()), $('left')).setAttribute('aria-expanded', 'false');
+  button('side', 'pdf.pages', () => part('side').then((m) => { m.toggle(); if (!m.told.done) { m.told.done = true; part('edit').then((e) => e.pagesTool?.(m)); } }), $('left')).setAttribute('aria-expanded', 'false');
   field = document.createElement('input');
   field.id = 'page'; field.inputMode = 'numeric'; field.autocomplete = 'off'; field.ariaLabel = t('pdf.page');
   const go = () => { const n = parseInt(field.value, 10); if (n > 0) goTo(n - 1); showPage(); };
@@ -494,6 +493,7 @@ app.addEventListener('sharedbufferreceived', (e) => {
   soon();
 });
 
+document.addEventListener('pointerdown', () => document.body.classList.remove('keys'), { passive: true });
 scroller.addEventListener('scroll', soon, { passive: true });
 scroller.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
@@ -501,9 +501,10 @@ scroller.addEventListener('wheel', (e) => {
   const box = scroller.getBoundingClientRect();
   setZoom(S.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * .0035), null, e.clientX - box.left, e.clientY - box.top);
 }, { passive: false });
-new ResizeObserver(() => { if (!S.pages.length) return; if (S.fit) setZoom(0, S.fit); layout(); soon(); }).observe(scroller);
+new ResizeObserver(() => { if (!S.pages.length) return; const was = S.zoom; if (S.fit) setZoom(0, S.fit); if (S.zoom === was) layout(); soon(); }).observe(scroller);
 matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { layout(); soon(); });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') document.body.classList.add('keys');
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
   if (e.key === 'Home' && !e.shiftKey) goTo(0, 0);
   else if (e.key === 'ArrowRight' && e.target === scroller && scroller.scrollWidth <= scroller.clientWidth) goTo(S.current + 1);

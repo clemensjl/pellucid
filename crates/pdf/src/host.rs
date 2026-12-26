@@ -12,7 +12,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{CloseHandle, DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HLOCAL, LocalFree},
-        Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, FreeSid, Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName}, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES},
+        Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName}, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES},
         System::{JobObjects::*, Memory::{FILE_MAP_READ, FILE_MAP_WRITE}, Pipes::CreatePipe, StationsAndDesktops::{CreateDesktopW, DESKTOP_CONTROL_FLAGS}, Threading::*},
     },
     core::{PCWSTR, PWSTR, Result, w},
@@ -56,6 +56,16 @@ fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 const CONTAINER: PCWSTR = w!("Pellucid.Pdf");
 /// Beim Entfernen von Pellucid.
 pub fn uninstall() { unsafe { _ = DeleteAppContainerProfile(CONTAINER) } }
+
+/// Kennung des Containers. Einmal je Programmlauf: Gleichzeitige Aufrufe stören sich, dann startet kein Prozess.
+fn container() -> Result<PSID> {
+    static SID: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+    let mut sid = SID.lock().map_err(|_| windows::core::Error::empty())?;
+    if *sid == 0 {
+        *sid = unsafe { CreateAppContainerProfile(CONTAINER, w!("Pellucid PDF"), w!("Pellucid PDF"), None).or_else(|_| DeriveAppContainerSidFromAppContainerName(CONTAINER)) }?.0 as usize;
+    }
+    Ok(PSID(*sid as _))
+}
 
 const MITIGATIONS: u64 = 1 << 8 | 1 << 12 | 1 << 16 | 1 << 20 | 1 << 24 // zufällige Adressen, Abbruch bei kaputtem Heap, strenge Handles
     | 1 << 32 | 1 << 36 // keine Erweiterungspunkte, kein erzeugter Code
@@ -141,7 +151,7 @@ impl Worker {
     unsafe fn start(exe: &Path, dll: &Path, input: &OwnedHandle, output: &OwnedHandle, job: HANDLE) -> Result<HANDLE> {
         unsafe {
             // Windows startet nur in Container, die angemeldet sind. Beim zweiten Mal gibt es ihn schon.
-            let sid = CreateAppContainerProfile(CONTAINER, w!("Pellucid PDF"), w!("Pellucid PDF"), None).or_else(|_| DeriveAppContainerSidFromAppContainerName(CONTAINER))?;
+            let sid = container()?;
             let caps = SECURITY_CAPABILITIES { AppContainerSid: sid, ..Default::default() };
             let handles = [HANDLE(input.as_raw_handle()), HANDLE(output.as_raw_handle())];
             let mut a = Attributes::new(5)?;
@@ -162,7 +172,6 @@ impl Worker {
             let result = CreateProcessW(PCWSTR(exe.as_ptr()), Some(PWSTR(line.as_mut_ptr())), None, None, true,
                 EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, Some(environment.as_ptr() as _),
                 PCWSTR(wide(&root).as_ptr()), &startup.StartupInfo, &mut info);
-            FreeSid(sid);
             result?;
             _ = CloseHandle(info.hThread);
             Ok(info.hProcess)

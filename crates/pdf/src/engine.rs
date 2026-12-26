@@ -9,6 +9,7 @@ use crate::ffi::*;
 pub enum Data { Whole(Vec<u8>), Stream(crate::stream::Stream), File(crate::worker::Blocks) }
 impl Data {
     fn len(&self) -> usize { match self { Data::Whole(v) => v.len(), Data::Stream(s) => s.len(), Data::File(f) => f.len } }
+    fn whole(&self) -> usize { if let Data::Stream(s) = self { s.whole() } else { self.len() } }
     fn read(&mut self, at: usize, out: &mut [u8]) -> bool {
         let Some(end) = at.checked_add(out.len()) else { return false };
         let from = match self { Data::Whole(v) => v.as_slice(), Data::Stream(s) => s.bytes(), Data::File(f) => return f.read(at, out) };
@@ -102,7 +103,7 @@ impl Engine {
         let access = Box::new(FileAccess { len: 0, read: read_block, param: &mut *data as *mut Data as Ptr });
         Box::new(Engine { f, data, access, avail: None, doc: null_mut(), form: null_mut(), form_info: Box::new([0; 64]), pages: VecDeque::new(), count: 0, turn: 0, words: HashMap::new(), extra: HashMap::new(), password: vec![0] })
     }
-    fn access(&mut self) -> Ptr { self.access.len = self.data.len() as u32; &mut *self.access as *mut FileAccess as Ptr }
+    fn access(&mut self) -> Ptr { self.access.len = self.data.whole() as u32; &mut *self.access as *mut FileAccess as Ptr }
 
     /// Öffnet das ganze Dokument neu, alle Änderungen sind danach weg.
     pub fn open(&mut self) -> Opened {
