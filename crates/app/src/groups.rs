@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{collections::{HashMap, HashSet}, time::{Duration, Instant, SystemTime}};
 
-use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page, pdf, split};
+use crate::{ai_bridge, browser::{Browser, START, Tab}, icons, ipc::Reply, mini, page, pdf, split};
 
 /// Namen der Farben, die Werte dazu stehen in `ui/tokens.css`.
 const COLORS: [&str; 8] = ["blue", "teal", "green", "amber", "red", "pink", "violet", "gray"];
@@ -29,6 +29,7 @@ pub struct Closed { tabs: Vec<Value>, at: usize, group: Option<(u32, String, Str
 impl Closed {
     /// Adresse und Titel der Tabs.
     pub fn pages(&self) -> impl Iterator<Item = (&str, &str)> { self.tabs.iter().map(page_of) }
+    pub fn icons(&self) -> impl Iterator<Item = String> { self.tabs.iter().map(icons::saved) }
     /// Kennung, wenn hier eine ganze Gruppe zuging.
     pub fn whole(&self) -> Option<u32> { self.group.as_ref().filter(|_| self.whole).map(|g| g.0) }
     pub fn label(&self) -> Label { self.group.as_ref().map_or_else(Label::default, |g| Label { name: g.1.clone(), color: g.2.clone() }) }
@@ -69,6 +70,7 @@ impl Groups {
     pub fn aside_pages(&self) -> impl Iterator<Item = (u32, Label, usize, &str, &str)> {
         self.aside.iter().flat_map(|a| a.tabs.iter().enumerate().map(|(i, t)| { let (url, title) = page_of(t); (a.id, Label { name: a.name.clone(), color: a.color.clone() }, i, url, title) }))
     }
+    pub fn icons(&self) -> impl Iterator<Item = String> { self.aside.iter().flat_map(|a| a.tabs.iter().map(icons::saved)) }
     pub fn place(&self, id: u32) -> Option<usize> { self.list.iter().position(|g| g.id == id) }
 
     /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in 0.2, bleibt es leer.

@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, split, turbo, ui_thread, update, view::{self, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -22,6 +22,8 @@ pub struct Tab {
     pub url: String,
     pub title: String,
     pub favicon: String,
+    /// Von welcher Adresse das Symbol der Seite stammt, solange die eigene Kopie noch entsteht.
+    pub icon_from: String,
     pub color: String,
     pub loading: bool,
     pub pinned: bool,
@@ -209,6 +211,7 @@ impl Browser {
 
         b.start_shield();
         page::start(&b);
+        icons::start(&b.dir);
         mini::start(&b);
         b.mark("Fenster sichtbar");
         b.create_environment()?;
@@ -372,7 +375,7 @@ impl Browser {
             i + 1 + self.tabs[i + 1..].iter().take_while(|t| t.opener == opener).count()
         });
         self.tabs.insert(at, Tab {
-            id, url: url.into(), title: String::new(), favicon: String::new(), color: String::new(), loading: false,
+            id, url: url.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
             opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
@@ -387,7 +390,7 @@ impl Browser {
         let id = self.add_tab(saved["url"].as_str().unwrap_or(START), None);
         if let Some(tab) = self.tab_mut(id) {
             tab.title = saved["title"].as_str().unwrap_or_default().into();
-            tab.favicon = saved["favicon"].as_str().unwrap_or_default().into();
+            tab.favicon = icons::saved(saved);
             tab.pinned = saved["pinned"] == true;
             tab.group = group;
         }
@@ -664,15 +667,6 @@ impl Browser {
                 }
                 Ok(())
             })), &mut token)?;
-            if let Ok(web) = web.cast::<ICoreWebView2_15>() {
-                web.add_FaviconChanged(&FaviconChangedEventHandler::create(Box::new(move |web, _| {
-                    if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
-                        let icon = text(|p| web.FaviconUri(p));
-                        ui_thread::later(move |b| b.page_says(id, |t| t.favicon = icon));
-                    }
-                    Ok(())
-                })), &mut token)?;
-            }
             web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(move |web, _| {
                 let mut on = BOOL(0);
                 if let Some(web) = web { _ = web.ContainsFullScreenElement(&mut on) }

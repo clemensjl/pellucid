@@ -96,7 +96,8 @@ export function siteIcon(src, url) {
     s.textContent = [...hostOf(url)][0]?.toUpperCase() ?? '';
     return s.textContent ? s : icon('globe');
   };
-  if (!/^(https?|data):/.test(src)) return letter();
+  // Nur eigene Kopien. Von der Website selbst holt die Oberfläche nichts.
+  if (!/^(\/icon\/|data:)/.test(src)) return letter();
   const img = new Image(16, 16);
   img.alt = '';
   img.decoding = 'async';

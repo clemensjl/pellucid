@@ -10,6 +10,7 @@ mod data;
 mod extensions;
 mod full;
 mod groups;
+mod icons;
 mod import_bridge;
 mod ipc;
 mod mini;

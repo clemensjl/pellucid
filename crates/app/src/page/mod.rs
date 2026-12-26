@@ -17,7 +17,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, icons, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -159,6 +159,7 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = watch(b, tab, view) { eprintln!("Seite: {e}") }
     if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
+    if let Err(e) = icons::watch(tab, &view.web) { eprintln!("Symbol: {e}") }
     if let Err(e) = safety::watch(tab, &view.web) { eprintln!("Verbindung: {e}") }
     if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
     if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
@@ -675,6 +676,7 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
     if what.contains(&"history") {
         pdf::forget_places(b);
         b.page.downloads.forget();
+        icons::sweep(b, Duration::ZERO);
         save(b);
     }
     let asked = what.contains(&"permissions");
