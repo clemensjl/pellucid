@@ -365,6 +365,8 @@ fn ask(b: &mut Browser, tab: u32, mut order: Value, done: impl FnOnce(&mut Brows
 
 // ---- Wege des Tabs
 
+/// Name der Datei, solange der Tab sie zeigt.
+pub fn name(b: &Browser, tab: u32) -> Option<String> { b.pdf.docs.get(&tab).filter(|d| d.shown).map(|d| d.name.clone()) }
 /// Übersetzt die Adresse der Anzeige zurück in die der Datei.
 pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
     let Some(id) = viewer_id(&url) else {

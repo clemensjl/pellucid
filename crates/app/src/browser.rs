@@ -810,6 +810,8 @@ impl Browser {
         self.save_soon();
         let Some(t) = self.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")) else { return };
         let (store, url) = (self.store.clone(), t.url.clone());
+        // Die Anzeige eines PDFs heißt anfangs nur „PDF“.
+        let title = pdf::name(self, id).unwrap_or(title);
         background(move || store.visit(&url, &title));
     }
 
