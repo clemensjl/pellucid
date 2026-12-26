@@ -3,9 +3,13 @@
 use memchr::memmem::Finder;
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::{cmp::Ordering, collections::HashMap, sync::LazyLock};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, hash_map::Entry as MapEntry},
+    sync::LazyLock,
+};
 
-use crate::Suggestion;
+use crate::{Suggestion, search::{Best, Words, fold, split}};
 
 /// Zeilen der Form `domain=Name|domain=Name`, nach Bekanntheit geordnet.
 const SITES: &str = include_str!("sites.txt");
@@ -25,7 +29,7 @@ pub static KNOWN: LazyLock<Vec<Site>> = LazyLock::new(|| {
         .map(|(host, name)| Site {
             host,
             name,
-            name_lc: name.to_lowercase(),
+            name_lc: fold(name),
         })
         .collect()
 });
@@ -47,8 +51,14 @@ pub fn clean_url(url: &str) -> Option<String> {
     Some(format!("{scheme}://{host}{tail}"))
 }
 
+/// Suchtext einer Seite außerhalb des Verlaufs, dazu die Länge von Hostname und Adresse darin.
+pub fn page_text(url: &str, title: &str) -> (String, usize, usize) {
+    let e = Entry::new(0, url, title, 0, 0, false);
+    (e.hay, e.host, e.key)
+}
+
 /// Ohne `http(s)://`, `www.` und Schrägstrich am Ende.
-fn strip(url: &str) -> &str {
+pub fn strip(url: &str) -> &str {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -61,7 +71,8 @@ struct Entry {
     id: i64,
     url: String,
     title: String,
-    /// Suchtext am Stück: `strip(url)` und Titel, klein, mit Zeilenumbruch dazwischen.
+    /// Suchtext am Stück: `strip(url)` und Titel, gefaltet (`search::fold`), mit Zeilenumbruch dazwischen.
+    /// Heißt das Lesezeichen anders als die Seite, steht sein Name dahinter.
     /// Die ersten `host` Bytes sind der Hostname, die ersten `key` die Adresse.
     hay: String,
     host: usize,
@@ -69,11 +80,13 @@ struct Entry {
     visits: u32,
     last: i64,
     bookmark: bool,
+    /// Name des Lesezeichens, wenn er vom Titel der Seite abweicht.
+    name: Option<Box<str>>,
 }
 
 impl Entry {
     fn new(id: i64, url: &str, title: &str, visits: u32, last: i64, bookmark: bool) -> Self {
-        let key = strip(url).to_lowercase();
+        let key = fold(strip(url));
         // Dateien haben keinen Hostnamen, nach dem man tippt.
         let host = if url.starts_with("file:") {
             0
@@ -90,7 +103,25 @@ impl Entry {
             visits,
             last,
             bookmark,
+            name: None,
         }
+    }
+    /// Kennzeichnet den Eintrag als Lesezeichen mit diesem Namen.
+    fn mark(&mut self, name: &str) {
+        self.bookmark = true;
+        self.name = (!name.is_empty() && name != self.title).then(|| name.into());
+        self.write();
+    }
+    /// Schreibt den Suchtext neu, die Adresse darin bleibt.
+    fn write(&mut self) {
+        self.hay = haystack(&self.hay[..self.key], &self.title);
+        if let Some(name) = &self.name {
+            self.hay.push('\n');
+            self.hay.push_str(&fold(name));
+        }
+    }
+    fn shown(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.title)
     }
     fn key(&self) -> &str {
         &self.hay[..self.key]
@@ -112,7 +143,7 @@ pub struct Index {
 }
 
 fn haystack(key: &str, title: &str) -> String {
-    let title = title.to_lowercase();
+    let title = fold(title);
     let mut hay = String::with_capacity(key.len() + 1 + title.len());
     hay.push_str(key);
     hay.push('\n');
@@ -193,6 +224,21 @@ fn frecency(visits: u32, last: i64, now: i64) -> f32 {
     (1.0 + (visits as f32).ln()) * (0.1 + 0.9 / (1.0 + days / 14.0))
 }
 
+/// Übereinstimmung zählt am meisten. Häufigkeit und Aktualität ordnen, was ähnlich gut passt.
+pub fn weigh(fit: f32, visits: u32, last: i64, now: i64) -> f32 {
+    fit * 10.0 + frecency(visits, last, now).min(6.0) * 0.6
+}
+
+/// Treffer der Schnellsuche aus Verlauf und Lesezeichen.
+#[derive(Debug, Clone)]
+pub struct Found {
+    pub url: String,
+    pub title: String,
+    pub bookmark: bool,
+    pub last: i64,
+    pub score: f32,
+}
+
 fn bonus(bookmark: bool) -> f32 {
     if bookmark { 1.5 } else { 0.0 }
 }
@@ -206,6 +252,17 @@ struct Root<'a> {
     /// Zuletzt besuchte Seite: liefert Schema und Schreibweise des Hosts.
     latest: &'a Entry,
     title: Option<&'a str>,
+}
+
+impl Root<'_> {
+    fn join(&mut self, other: Self) {
+        self.visits = self.visits.saturating_add(other.visits);
+        self.bookmark |= other.bookmark;
+        self.title = other.title.or(self.title);
+        if other.last > self.last {
+            (self.last, self.latest) = (other.last, other.latest);
+        }
+    }
 }
 
 struct Hit<'a> {
@@ -319,7 +376,7 @@ impl Index {
         while let Some(r) = rows.next()? {
             let (url, title): (String, String) = (r.get(0)?, r.get(1)?);
             match index.by_url.get(&url) {
-                Some(&i) => index.history[i].bookmark = true,
+                Some(&i) => index.history[i].mark(&title),
                 None => index
                     .bookmarks
                     .push(Entry::new(0, &url, &title, 0, 0, true)),
@@ -328,16 +385,89 @@ impl Index {
         Ok(index)
     }
 
+    fn len(&self) -> usize {
+        self.history.len() + self.bookmarks.len()
+    }
+    /// Verlauf, danach die nie besuchten Lesezeichen.
+    fn entry(&self, i: usize) -> Option<&Entry> {
+        self.history
+            .get(i)
+            .or_else(|| self.bookmarks.get(i - self.history.len()))
+    }
+    pub fn title(&self, url: &str) -> Option<&str> {
+        let i = *self.by_url.get(url)?;
+        self.history.get(i).map(Entry::shown)
+    }
+
+    /// Für die Schnellsuche. `None`: `stop` hat sich gemeldet, die Antwort will niemand mehr.
+    pub fn find(
+        &self,
+        words: &Words,
+        loose: bool,
+        limit: usize,
+        now: i64,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Vec<Found>> {
+        // Bei weniger genauen Treffern sind Tippfehler wahrscheinlich.
+        const FEW: usize = 4;
+        let pass = |loose: bool| {
+            let parts = split(self.len(), |range| {
+                let mut best = Best::new(limit);
+                for i in range {
+                    if i % 1024 == 0 && stop() {
+                        break;
+                    }
+                    let Some(e) = self.entry(i) else { break };
+                    let fit = if loose {
+                        words.rate_loose(&e.hay, e.host, e.key)
+                    } else {
+                        words.rate(&e.hay, e.host, e.key)
+                    };
+                    if fit > 0.0 {
+                        best.push(weigh(fit, e.visits, e.last, now) + bonus(e.bookmark), i);
+                    }
+                }
+                best
+            });
+            Best::sorted(parts, limit)
+        };
+        let mut hits = pass(false);
+        if loose && hits.len() < FEW && !stop() {
+            hits = pass(true);
+        }
+        if stop() {
+            return None;
+        }
+        let found = |(score, i): (f32, usize)| {
+            let e = self.entry(i)?;
+            Some(Found {
+                url: e.url.clone(),
+                title: e.shown().into(),
+                bookmark: e.bookmark,
+                last: e.last,
+                score,
+            })
+        };
+        Some(hits.into_iter().filter_map(found).collect())
+    }
+
     pub fn upsert(&mut self, id: i64, url: &str, title: &str, visits: u32, last: i64) {
         let found = self.by_url.get(url).copied();
+        // Der Name eines Lesezeichens überlebt den ersten Besuch.
         let bookmark = match found {
-            Some(i) => self.history[i].bookmark,
+            Some(i) => {
+                let old = &mut self.history[i];
+                old.bookmark.then(|| old.name.take().unwrap_or_else(|| old.title.as_str().into()))
+            }
             None => {
                 let at = self.bookmarks.iter().position(|b| b.url == url);
-                at.map(|i| self.bookmarks.swap_remove(i)).is_some()
+                at.map(|i| self.bookmarks.swap_remove(i).title.into())
             }
         };
-        let entry = Entry::new(id, url, title, visits, last, bookmark);
+        let mut entry = Entry::new(id, url, title, visits, last, false);
+        if let Some(name) = bookmark {
+            entry.mark(&name);
+        }
         match found {
             Some(i) => self.history[i] = entry,
             None => {
@@ -350,14 +480,21 @@ impl Index {
     pub fn set_title(&mut self, url: &str, title: &str) {
         if let Some(&i) = self.by_url.get(url) {
             let entry = &mut self.history[i];
+            // Bisher hieß das Lesezeichen wie die Seite. Das bleibt sein Name.
+            if entry.bookmark && entry.name.is_none() && !entry.title.is_empty() && entry.title != title {
+                entry.name = Some(entry.title.as_str().into());
+            }
             entry.title = title.into();
-            entry.hay = haystack(&entry.hay[..entry.key], title);
+            if entry.name.as_deref() == Some(title) {
+                entry.name = None;
+            }
+            entry.write();
         }
     }
 
     /// `history.list`: neueste zuerst.
     pub fn history(&self, query: &str, offset: usize, limit: usize) -> Value {
-        let query = query.trim().to_lowercase();
+        let query = fold(query.trim());
         let mut list: Vec<&Entry> = self
             .history
             .iter()
@@ -377,7 +514,8 @@ impl Index {
 
     pub fn suggest(&self, text: &str, limit: usize, now: i64) -> Vec<Suggestion> {
         let typed = text.trim_start().to_lowercase();
-        let q = typed.trim_end();
+        let folded = fold(&typed);
+        let q = folded.trim_end();
         let q = q
             .strip_prefix("https://")
             .or_else(|| q.strip_prefix("http://"))
@@ -390,49 +528,66 @@ impl Index {
 
         // Der Überhang fängt Dubletten auf.
         let keep = limit.min(100) * 8;
-        let mut top = Top {
-            hits: Vec::with_capacity(keep * 2),
-            keep,
-            floor: (0, 0.0),
-        };
-        let mut roots: HashMap<&str, Root> = HashMap::new();
         let query = Query::new(q);
-        for e in self.history.iter().chain(&self.bookmarks) {
-            if !query.possible(&e.hay) {
-                continue;
-            }
-            let host = e.host();
-            if host_only
-                && !host.is_empty()
-                && (host.starts_with(q) || word_start(host, &query.whole))
-            {
-                let tier = if host.starts_with(q) { 3 } else { 2 };
-                let root = roots.entry(host).or_insert(Root {
-                    tier,
-                    visits: 0,
-                    last: i64::MIN,
-                    bookmark: false,
-                    latest: e,
-                    title: None,
-                });
-                root.visits = root.visits.saturating_add(e.visits);
-                root.bookmark |= e.bookmark;
-                if e.last > root.last {
-                    (root.last, root.latest) = (e.last, e);
+        let parts = split(self.len(), |range| {
+            let mut top = Top {
+                hits: Vec::with_capacity(keep * 2),
+                keep,
+                floor: (0, 0.0),
+            };
+            let mut roots: HashMap<&str, Root> = HashMap::new();
+            for i in range {
+                let Some(e) = self.entry(i) else { break };
+                if !query.possible(&e.hay) {
+                    continue;
                 }
-                if e.key == e.host && !e.title.is_empty() {
-                    root.title = Some(&e.title);
+                let host = e.host();
+                if host_only
+                    && !host.is_empty()
+                    && (host.starts_with(q) || word_start(host, &query.whole))
+                {
+                    let tier = if host.starts_with(q) { 3 } else { 2 };
+                    let root = roots.entry(host).or_insert(Root {
+                        tier,
+                        visits: 0,
+                        last: i64::MIN,
+                        bookmark: false,
+                        latest: e,
+                        title: None,
+                    });
+                    root.visits = root.visits.saturating_add(e.visits);
+                    root.bookmark |= e.bookmark;
+                    if e.last > root.last {
+                        (root.last, root.latest) = (e.last, e);
+                    }
+                    if e.key == e.host && !e.title.is_empty() {
+                        root.title = Some(&e.title);
+                    }
+                }
+                let tier = query.tier(e.key(), e.host, e.title_lc());
+                if tier > 0 {
+                    top.push(Hit {
+                        tier,
+                        score: 1.0 + frecency(e.visits, e.last, now) + bonus(e.bookmark),
+                        kind: if e.bookmark { "bookmark" } else { "history" },
+                        title: e.shown(),
+                        url: Url::Page(&e.url),
+                    });
                 }
             }
-            let tier = query.tier(e.key(), e.host, e.title_lc());
-            if tier > 0 {
-                top.push(Hit {
-                    tier,
-                    score: 1.0 + frecency(e.visits, e.last, now) + bonus(e.bookmark),
-                    kind: if e.bookmark { "bookmark" } else { "history" },
-                    title: &e.title,
-                    url: Url::Page(&e.url),
-                });
+            (top, roots)
+        });
+        let mut parts = parts.into_iter();
+        let Some((mut top, mut roots)) = parts.next() else {
+            return Vec::new();
+        };
+        for (more, hosts) in parts {
+            more.hits.into_iter().for_each(|h| top.push(h));
+            for (host, r) in hosts {
+                match roots.entry(host) {
+                    MapEntry::Vacant(slot) => _ = slot.insert(r),
+                    MapEntry::Occupied(mut slot) => slot.get_mut().join(r),
+                }
             }
         }
 

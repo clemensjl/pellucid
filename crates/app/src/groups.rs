@@ -26,6 +26,18 @@ pub struct Groups {
 
 /// Was beim Schließen verschwindet und wieder geöffnet werden kann: ein Tab oder eine ganze Gruppe.
 pub struct Closed { tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool }
+impl Closed {
+    /// Adresse und Titel der Tabs.
+    pub fn pages(&self) -> impl Iterator<Item = (&str, &str)> { self.tabs.iter().map(page_of) }
+    /// Kennung, wenn hier eine ganze Gruppe zuging.
+    pub fn whole(&self) -> Option<u32> { self.group.as_ref().filter(|_| self.whole).map(|g| g.0) }
+    pub fn label(&self) -> Label { self.group.as_ref().map_or_else(Label::default, |g| Label { name: g.1.clone(), color: g.2.clone() }) }
+}
+/// Name und Farbe einer Gruppe, ohne Gruppe leer.
+#[derive(Default, Clone)]
+pub struct Label { pub name: String, pub color: String }
+
+fn page_of(tab: &Value) -> (&str, &str) { (tab["url"].as_str().unwrap_or(START), tab["title"].as_str().unwrap_or_default()) }
 
 fn color(name: &str) -> Option<&'static str> { COLORS.into_iter().find(|c| *c == name) }
 fn name(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect() }
@@ -52,6 +64,11 @@ impl Groups {
     /// Für die Sitzung. Tabs nennen ihre Gruppe mit der Stelle in dieser Liste, Kennungen gelten nur bis zum Beenden.
     pub fn session(&self) -> Value { json!(self.list.iter().map(|g| json!({"name": g.name, "color": g.color, "collapsed": g.collapsed})).collect::<Vec<_>>()) }
     pub fn session_aside(&self) -> Value { json!(self.aside.iter().map(|a| json!({"name": a.name, "color": a.color, "time": a.time, "tabs": a.tabs})).collect::<Vec<_>>()) }
+    pub fn label(&self, id: u32) -> Label { self.list.iter().find(|g| g.id == id).map_or_else(Label::default, |g| Label { name: g.name.clone(), color: g.color.clone() }) }
+    /// Alle Tabs in weggelegten Gruppen: Kennung und Zeichen der Gruppe, Stelle darin, Adresse, Titel.
+    pub fn aside_pages(&self) -> impl Iterator<Item = (u32, Label, usize, &str, &str)> {
+        self.aside.iter().flat_map(|a| a.tabs.iter().enumerate().map(|(i, t)| { let (url, title) = page_of(t); (a.id, Label { name: a.name.clone(), color: a.color.clone() }, i, url, title) }))
+    }
     pub fn place(&self, id: u32) -> Option<usize> { self.list.iter().position(|g| g.id == id) }
 
     /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in 0.2, bleibt es leer.
@@ -147,7 +164,15 @@ pub fn reopen(b: &mut Browser, group: Option<u32>) {
         Some(id) => b.closed.iter().rposition(|c| c.whole && c.group.as_ref().is_some_and(|g| g.0 == id)),
         None => b.closed.len().checked_sub(1),
     };
-    let Some(c) = i.map(|i| b.closed.remove(i)) else { return };
+    if let Some(i) = i { restore_closed(b, i, None) }
+}
+/// Holt den zuletzt geschlossenen Tab mit dieser Adresse. Ging er mit seiner Gruppe zu, kommt sie ganz zurück und er nach vorn.
+pub fn reopen_page(b: &mut Browser, url: &str) {
+    if let Some(i) = b.closed.iter().rposition(|c| c.pages().any(|p| p.0 == url)) { restore_closed(b, i, Some(url)) }
+}
+fn restore_closed(b: &mut Browser, i: usize, url: Option<&str>) {
+    let c = b.closed.remove(i);
+    let front = url.and_then(|url| c.pages().position(|p| p.0 == url)).unwrap_or(0);
     let group = c.group.map_or(0, |(id, name, color)| {
         if b.groups.list.iter().any(|g| g.id == id) { return id }
         // Der letzte Tab einer Gruppe bringt sie wieder mit. Liegt sie beiseite, gäbe es sie sonst doppelt.
@@ -157,7 +182,7 @@ pub fn reopen(b: &mut Browser, group: Option<u32>) {
     });
     let ids = revive(b, &c.tabs, c.at, group);
     tidy(b);
-    if let Some(id) = ids.first() { b.select(*id) }
+    if let Some(id) = ids.get(front) { b.select(*id) }
 }
 
 fn collapse(b: &mut Browser, id: u32, on: bool) {
@@ -251,7 +276,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             b.groups.list.push(Group { id: a.id, name: a.name, color: a.color, collapsed: false, since: Instant::now() });
             let ids = revive(b, &a.tabs, b.tabs.len(), a.id);
             tidy(b);
-            if let Some(id) = ids.first() { b.select(*id) }
+            if let Some(id) = ids.get(args["at"].as_u64().unwrap_or(0) as usize).or(ids.first()) { b.select(*id) }
         }
         "group.forget" => {
             let Some(i) = b.groups.aside.iter().position(|a| a.id == id) else { return reply.ok() };

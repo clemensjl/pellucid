@@ -61,3 +61,7 @@
   .pg-find { max-width: none }
 }
 @container doc (width < 520px) { .pg-row:has(.pg-seg, .pg-select, .pg-default) { grid-template-columns: minmax(0, 1fr); justify-items: start } }
+/* Ziel aus der Schnellsuche */
+.pg-here { animation: pg-here 1.6s var(--out) }
+@keyframes pg-here { from, 45% { background: var(--press); box-shadow: 0 0 0 8px var(--press); border-radius: 2px } }
+@media (prefers-reduced-motion: reduce) { .pg-here { animation-timing-function: step-end } }

@@ -412,8 +412,10 @@ on('settings', (d) => {
   if (before.bookmark_bar !== d.bookmark_bar) marks();
 });
 on('theme', theme);
+// Aus der Schnellsuche: Die Einstellungen springen zu dieser Zeile, sobald sie gezeichnet sind.
+on('settings.row', (d) => { state.row = d.title; });
 on('shortcut', (name) => ({
-  find, beside: split.shortcut, bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
+  find, beside: split.shortcut, group: () => groups.create([state.active]), bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
 addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });

@@ -1,0 +1,29 @@
+/* Schnellsuche. Feld oben, Liste darunter, unten steht, was Enter tut. */
+.k { display: grid; grid-template: 54px minmax(0, 1fr) 34px / minmax(0, 1fr); height: 100vh }
+.k-field { display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--line) }
+.k-field .ic { color: var(--ink-3) }
+.k-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font-size: var(--t-l); user-select: text; -webkit-user-select: text }
+.k-field input::placeholder { color: var(--ink-3); opacity: 1 }
+.k-list { padding: 6px; overflow: hidden auto; scrollbar-width: thin; scroll-padding: 6px }
+.k-row { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--r-m) }
+.k-pic { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--ink-3) }
+.k-pic .ic { width: 18px; height: 18px }
+.k-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap }
+.k-title { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ink) }
+.k-note { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-s); color: var(--ink-3) }
+.k-row mark { background: none; color: inherit; font-weight: 650; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 3px }
+.k-group { display: flex; align-items: center; gap: 6px; flex: none; max-width: 150px; font-size: var(--t-s); color: var(--ink-2) }
+.k-group i { flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--group) }
+.k-group span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.k-kind { flex: none; font-size: var(--t-xs); color: var(--ink-3) }
+.k-row.at { background: var(--press) }
+.k-row.at .k-note, .k-row.at .k-kind, .k-row.at .k-pic { color: var(--ink-2) }
+@media (hover: hover) { .k-row:not(.at):hover { background: var(--hover) } }
+.k-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden }
+.k-foot span { overflow: hidden; text-overflow: ellipsis }
+.k-foot kbd { margin-right: 7px; padding: 1px 5px; border-radius: 4px; background: var(--hover); font: 600 11px/1.5 var(--font); color: var(--ink) }
+.k-foot .bad { color: var(--danger) }
+@media (max-width: 440px) { .k-kind, .k-foot span + span { display: none } }
+/* Kommt per Taste und oft am Tag: kein Auftritt, sie steht sofort da. */
+#root.in > .k { animation: none }
+@media (prefers-contrast: more) { .k-row.at { box-shadow: inset 0 0 0 1.5px var(--focus) } }

@@ -16,7 +16,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -38,6 +38,10 @@ pub struct State {
     helper_used: Option<Instant>,
     /// Erst wahr, wenn die gespeicherte Datei gelesen ist. Vorher wird nichts geschrieben.
     loaded: bool,
+}
+
+impl State {
+    pub fn frames_of(&self, tab: u32) -> impl Iterator<Item = &ICoreWebView2Frame2> { self.frames.get(&tab).into_iter().flatten().map(|f| &f.1) }
 }
 
 struct Find { com: ICoreWebView2Find, text: String, waiting: Option<Reply>, asked: u32, told: (i32, i32) }
@@ -153,6 +157,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     unsafe {
         let js = wide(LAST_CLICK);
         web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
+        palette::watch(tab, web)?;
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
@@ -331,6 +336,7 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
+    b.palette.mute.remove(&tab);
     let view = match view {
         Some(v) if extensions::called_lately(b) && !b.page.downloads.running_in(tab) => {
             v.show(false);

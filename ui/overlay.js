@@ -68,4 +68,4 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevent
 addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
 call('overlay.ready');
-for (const kind of ['suggest', 'menu', 'shield']) load(kind).catch(() => {});
+for (const kind of ['suggest', 'menu', 'shield', 'palette']) load(kind).catch(() => {});

@@ -11,3 +11,4 @@ export function t(key, values = {}) {
   return (words[lang][key] ?? words.de[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? '');
 }
 export const language = () => lang;
+export const keys = () => Object.keys(words.de);
