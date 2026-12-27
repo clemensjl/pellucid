@@ -357,8 +357,8 @@ pub fn may_quit(b: &mut Browser) -> bool {
     let message = match (german, running) {
         (true, 1) => "Ein Download ist noch nicht fertig und bricht dann ab. Trotzdem beenden?".into(),
         (true, n) => format!("{n} Downloads sind noch nicht fertig und brechen dann ab. Trotzdem beenden?"),
-        (false, 1) => "A download is not finished yet and will be cancelled. Quit anyway?".into(),
-        (false, n) => format!("{n} downloads are not finished yet and will be cancelled. Quit anyway?"),
+        (false, 1) => "A download is still in progress and will be canceled. Exit anyway?".into(),
+        (false, n) => format!("{n} downloads are still in progress and will be canceled. Exit anyway?"),
     };
     // Auf eigenem Thread, damit der Download und die Anzeige dahinter weiterlaufen.
     background(move || {
@@ -430,7 +430,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
     if cmd == "download.dir" { return reply.send(Ok(json!(target(b)))) }
     if cmd == "download.choose" {
-        let (owner, now, title) = (b.hwnd.0 as isize, target(b), if b.german() { "Ordner für Downloads" } else { "Folder for downloads" });
+        let (owner, now, title) = (b.hwnd.0 as isize, target(b), if b.german() { "Ordner für Downloads" } else { "Choose download folder" });
         return background(move || {
             let dir = file_dialog::ask(owner, title, Ask::Folder(&now));
             ui_thread::remote(move |b| match dir {

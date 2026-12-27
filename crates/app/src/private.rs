@@ -164,7 +164,7 @@ pub fn open(b: &Browser, url: Option<String>) {
         // Auch nach einem Absturz ist der Ordner so nach Sekunden weg.
         sweep_until_clean(&home);
         if ended.is_ok_and(|s| s.success()) || begin.elapsed() > Duration::from_secs(5) { return }
-        let text = wide(if german { "Das private Fenster konnte nicht starten. Vielleicht ist kein Platz mehr auf der Festplatte." } else { "The private window could not start. The disk may be full." });
+        let text = wide(if german { "Das private Fenster konnte nicht starten. Vielleicht ist kein Platz mehr auf der Festplatte." } else { "Couldn’t open a private window. Your disk may be full." });
         let title = wide(brand::NAME);
         unsafe { MessageBoxW(Some(HWND(owner as _)), PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONWARNING) };
     });

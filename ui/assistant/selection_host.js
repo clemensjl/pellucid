@@ -12,11 +12,11 @@ const PROMPTS = {
     fix: 'Bessere Rechtschreibung, Grammatik und Zeichensetzung im markierten Text aus. Ändere sonst nichts, auch nicht Sprache und Wortwahl. Gib nur den neuen Text aus, ohne Anführungszeichen und ohne Kommentar.',
   },
   en: {
-    explain: 'Explain the selected text briefly and clearly, five sentences at most. For a single term: what it means.',
-    translate: 'Translate the selected text into English. If it is already English, translate into German. Output only the translation.',
-    rewrite: 'Rewrite the selected text so it is clearer and reads better. Keep language, content, form of address and paragraphs. Output only the new text, without quotes or comments.',
-    shorten: 'Shorten the selected text to about half. Keep language, form of address and all important details. Output only the new text, without quotes or comments.',
-    fix: 'Fix spelling, grammar and punctuation in the selected text. Change nothing else, not even language or wording. Output only the new text, without quotes or comments.',
+    explain: 'Explain the selected text briefly and clearly, in five sentences at most. If it is a single term, say what it means.',
+    translate: 'Translate the selected text into English. If it is already in English, translate it into German. Output only the translation.',
+    rewrite: 'Rewrite the selected text so it is clearer and reads better. Keep the language, content, form of address, and paragraphs the same. Output only the new text, without quotes or comments.',
+    shorten: 'Shorten the selected text to about half its length. Keep the language, form of address, and all important details. Output only the new text, without quotes or comments.',
+    fix: 'Fix the spelling, grammar, and punctuation in the selected text. Change nothing else, not even language or wording. Output only the new text, without quotes or comments.',
   },
 };
 const LONGEST = 20000;

@@ -382,7 +382,7 @@ impl<'a> Gate<'a> {
         let url = self.host.url(tab)?;
         if self.may_read(tab, &url) { return Ok(url) }
         let (address, site) = self.address(&url)?;
-        let note = self.lang.pick("Die Seite hat von selbst hierher gewechselt.", "The page moved here by itself.");
+        let note = self.lang.pick("Die Seite hat von selbst hierher gewechselt.", "The page went here on its own.");
         self.enter(&site, "", address.as_str(), note.into())?;
         Ok(url)
     }
@@ -486,10 +486,10 @@ impl<'a> Gate<'a> {
             if !now.target.is_empty() {
                 let (address, site) = self.address(&now.target)?;
                 if !here.covers(&site) {
-                    self.enter(&site, &now.name, address.as_str(), self.lang.pick("Dorthin schickt das Formular seine Daten.", "The form sends its data there.").into())?;
+                    self.enter(&site, &now.name, address.as_str(), self.lang.pick("Dorthin schickt das Formular seine Daten.", "The form sends its data here.").into())?;
                     note = format!("{} {site}. {note}", self.lang.pick("Das Formular schickt an", "The form sends to"));
                 } else if !site.secure && !is_local(&address) {
-                    note = format!("{} {note}", self.lang.pick("Die Verbindung ist nicht verschlüsselt, andere im Netz können mitlesen.", "The connection is not encrypted, others on the network can read along."));
+                    note = format!("{} {note}", self.lang.pick("Die Verbindung ist nicht verschlüsselt, andere im Netz können mitlesen.", "The connection isn’t encrypted. Others on the network could read this."));
                 }
             }
             if matches!(action, Action::Click { .. }) {
@@ -501,7 +501,7 @@ impl<'a> Gate<'a> {
             for l in &now.filled { if !text.lines().any(|t| t == l) && !rest.contains(l) { rest.push(l.clone()) } }
             if !rest.is_empty() {
                 let gap = if text.is_empty() { "" } else { "\n\n" };
-                text += &format!("{gap}{}\n{}", self.lang.pick("Außerdem im Formular:", "Also in the form:"), rest.join("\n"));
+                text += &format!("{gap}{}\n{}", self.lang.pick("Außerdem im Formular:", "Other form entries:"), rest.join("\n"));
             }
         }
         let mild = matches!(action, Action::Click { .. }) && harmless(&now);
@@ -567,7 +567,7 @@ impl<'a> Gate<'a> {
         let from = self.sources(to).into_iter().find(|f| !self.mixed.iter().any(|(s, known)| s.covers(to) && known.contains(f)))?;
         Some(match self.lang {
             Lang::De => format!("Die KI hat auch {from} gelesen. Was sie hier anklickt, kann etwas davon verraten."),
-            Lang::En => format!("The AI has also read {from}. What it clicks here can reveal some of that."),
+            Lang::En => format!("The AI has also read {from}. What it clicks here could reveal some of that."),
         })
     }
 
@@ -597,7 +597,7 @@ impl<'a> Gate<'a> {
         if fresh {
             let note = match via {
                 Via::Redirect => self.lang.pick("Die Seite leitet hierher weiter.", "The page redirects here.").into(),
-                Via::Window => self.lang.pick("Die Seite wollte das in einem neuen Fenster öffnen.", "The page wanted to open this in a new window.").into(),
+                Via::Window => self.lang.pick("Die Seite wollte das in einem neuen Fenster öffnen.", "The page tried to open this in a new window.").into(),
                 _ => note.clone(),
             };
             self.enter(&site, &element, address.as_str(), note)?;

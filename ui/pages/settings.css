@@ -43,7 +43,8 @@
 .pg-item { display: flex; align-items: center; gap: 4px; border-radius: var(--r-m); min-height: 44px; padding-right: 6px; content-visibility: auto; contain-intrinsic-size: auto 44px }
 .pg-item-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 44px; padding: 4px 8px; border-radius: var(--r-m) }
 .pg-item-main:active { background: var(--press) }
-.pg-item-main time { width: 44px; flex: none; color: var(--ink-2); font-size: var(--t-s); font-variant-numeric: tabular-nums }
+.pg-item-main time { width: 44px; flex: none; color: var(--ink-2); font-size: var(--t-s); font-variant-numeric: tabular-nums; white-space: nowrap }
+.pg-item-main time:lang(en) { width: 60px }
 .pg-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto }
 .pg-item-host { color: var(--ink-2); font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 72px }
 .pg-item > .pg-round { color: var(--ink-3) }

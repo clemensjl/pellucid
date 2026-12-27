@@ -152,10 +152,12 @@ fn unescape(s: &str) -> String {
 }
 /// Vor der Kennung darf Fremdes stehen, so halten es auch andere Programme. `head` sind die ersten 1024 Bytes.
 fn is_head(head: &[u8]) -> bool { head.windows(5).any(|w| w == b"%PDF-") }
+/// Name für ein PDF, das keinen mitbringt.
+fn untitled() -> String { if crate::browser::language().starts_with("de") { "Dokument.pdf" } else { "Document.pdf" }.into() }
 fn name_of(url: &str) -> String {
     let part = url.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
     let name = unescape(part);
-    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { "Dokument.pdf".into() } else { name }
+    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { untitled() } else { name }
 }
 
 fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -> u64 {
@@ -474,7 +476,7 @@ pub fn hold_shutdown(b: &mut Browser) {
     UNSAVED.store(open, Ordering::Relaxed);
     unsafe {
         if !open { _ = ShutdownBlockReasonDestroy(b.hwnd); return }
-        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has changes that are not saved yet." });
+        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has unsaved changes." });
         _ = ShutdownBlockReasonCreate(b.hwnd, PCWSTR(why.as_ptr()));
     }
 }
@@ -803,7 +805,7 @@ mod tests {
         assert_eq!(file_of("file://nas/docs/a b.pdf"), Some(PathBuf::from(r"\\nas\docs\a b.pdf")));
         assert!(file_of("file:///C:/a.html").is_none() && file_of("https://a.at/x.pdf").is_none());
         assert_eq!((viewer_id("pellucid-pdf://view/view?d=17"), viewer_id("https://view/view?d=17"), viewer_id("https://0.0.0.1/view?d=1")), (Some(17), None, None));
-        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), "Dokument.pdf".into()));
+        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), untitled()));
         assert!(safe_link("MAILTO:a@b.at") && !safe_link("javascript:1") && !safe_link("file:///c:/x"));
     }
 }

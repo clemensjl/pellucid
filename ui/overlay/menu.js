@@ -1,6 +1,7 @@
 // Menü aus einer Liste: {id, label, icon?, image?, dot?, url?, hint?, check?, off?, sub?} (`off`: true oder der Grund), {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
 // `sub` ist die Liste eines Untermenüs, sie löst die erste ab, oder ein Name aus SUBS. `fit`: so breit wie der Inhalt.
 import { icon, siteIcon, hostOf } from '../bar/icons.js';
+import { percent } from '../i18n.js';
 import { el } from './dom.js';
 
 /** Untermenüs, deren Einträge erst beim Öffnen geholt werden. */
@@ -83,12 +84,12 @@ function colors(item, ctx) {
 
 function zoom(item, ctx) {
   const out = el('output', { text: '' });
-  const set = (delta) => ctx.call('page.zoom', { delta }).then((r) => { if (!r) return; out.textContent = `${r.percent} %`; ctx.pick({ percent: r.percent }, true); }, () => {});
+  const set = (delta) => ctx.call('page.zoom', { delta }).then((r) => { if (!r) return; out.textContent = percent(r.percent); ctx.pick({ percent: r.percent }, true); }, () => {});
   const button = (name, key, act) => el('button', { class: 'o-icon', tabindex: '-1', role: 'menuitem', title: ctx.t(key), 'aria-label': ctx.t(key), 'aria-disabled': item.off ? 'true' : undefined, onclick: () => { if (!item.off) act(); } }, icon(name));
   const full = button('fullscreen', 'menu.full', () => {});
   full.ariaDisabled = null;
   full.onclick = () => ctx.pick({ id: 'full' });
-  out.textContent = item.percent ? `${item.percent} %` : '';
+  out.textContent = item.percent ? percent(item.percent) : '';
   return el('div', { class: `m-zoom${item.off ? ' off' : ''}`, role: 'group', 'aria-label': ctx.t('menu.zoom'), title: typeof item.off === 'string' ? item.off : undefined }, icon('zoom'), el('span', { class: 'm-label', text: ctx.t('menu.zoom') }),
     button('minus', 'menu.out', () => set(-1)), out, button('plus', 'menu.in', () => set(1)), el('i'), full);
 }

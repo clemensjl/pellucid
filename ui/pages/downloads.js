@@ -2,7 +2,7 @@ import { h, icon, empty, toast, flush, hostOf, locale } from './kit.js';
 import { frame, group, dayName, lift } from './list.js';
 import { state as line } from './rows.js';
 
-const size = (n) => { let i = 0; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toLocaleString(locale(), { maximumFractionDigits: i > 1 && n < 100 ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`; };
+const size = (n) => { let i = 0; while (n >= 1000 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString(locale(), { maximumFractionDigits: i > 1 && n < 100 ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`; };
 
 export function render(root, ctx) {
   const { call, t } = ctx;

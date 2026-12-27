@@ -4,8 +4,8 @@ add({
   back: 'Zurück zum Tab', close: 'Schließen und anhalten', play: 'Weiter', pause: 'Pause', again: 'Von vorn', less: '10 Sekunden zurück', more: '10 Sekunden vor',
   mute: 'Ton aus', unmute: 'Ton an', volume: 'Lautstärke', line: 'Zeitleiste', live: 'Live', tolive: 'Zur Live-Stelle', of: '{a} von {b}',
 }, {
-  back: 'Back to tab', close: 'Close and pause', play: 'Play', pause: 'Pause', again: 'Play again', less: 'Back 10 seconds', more: 'Forward 10 seconds',
-  mute: 'Mute', unmute: 'Unmute', volume: 'Volume', line: 'Timeline', live: 'Live', tolive: 'Jump to live', of: '{a} of {b}',
+  back: 'Back to tab', close: 'Close and pause', play: 'Play', pause: 'Pause', again: 'Replay', less: 'Rewind 10 seconds', more: 'Skip forward 10 seconds',
+  mute: 'Mute', unmute: 'Unmute', volume: 'Volume', line: 'Seek bar', live: 'Live', tolive: 'Go to live', of: '{a} of {b}',
 });
 
 const $ = (id) => document.getElementById(id);

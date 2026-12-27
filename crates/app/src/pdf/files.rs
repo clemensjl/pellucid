@@ -83,7 +83,7 @@ pub fn keep_signs(b: &mut Browser, list: &Value) {
 fn clean(name: &str) -> String {
     let name: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(120).collect();
     let name = name.trim().trim_end_matches('.');
-    if name.is_empty() { "Dokument.pdf".into() } else if name.to_ascii_lowercase().ends_with(".pdf") { name.into() } else { format!("{name}.pdf") }
+    if name.is_empty() { super::untitled() } else if name.to_ascii_lowercase().ends_with(".pdf") { name.into() } else { format!("{name}.pdf") }
 }
 
 // ---- Speichern
@@ -274,7 +274,7 @@ pub fn attach(d: &mut Doc, nr: u32, stream: Arc<Stream>, path: PathBuf) {
 }
 /// Ein weiteres PDF zum Anhängen. Es geht als Speicher an den Prozess, der selbst keine Datei öffnen kann.
 pub fn append(b: &mut Browser, tab: u32, id: u64) {
-    let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Append PDF" });
+    let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Add pages from another PDF" });
     background(move || {
         let Some(path) = file_dialog::ask(owner, title, Ask::OpenPdf) else { return };
         let stream = whole(&path);
@@ -320,6 +320,6 @@ mod tests {
         assert!(p.finish(false).is_ok() && open.read_to_string(&mut old).is_ok() && old == "%PDF-neu" && std::fs::read(&path).unwrap() == b"vorweg %PDF-3");
         drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), "Dokument.pdf".into()));
+        assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), super::super::untitled()));
     }
 }

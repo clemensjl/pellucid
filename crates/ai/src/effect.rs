@@ -133,12 +133,12 @@ impl Sent {
         for (k, v) in fields.iter().take(MOST) {
             s += &format!("\n{}: {}", tidy(k, 60), if hidden(k) { lang.pick("(verborgen)", "(hidden)").into() } else { tidy(v, 300) });
         }
-        if fields.len() > MOST { s += &format!("\n{}", lang.pick("… und weitere Felder", "… and more fields")) }
+        if fields.len() > MOST { s += &format!("\n{}", lang.pick("… und weitere Felder", "…and more fields")) }
         if fields.is_empty() && !self.body.is_empty() {
             let text = String::from_utf8_lossy(&self.body);
             let readable = !text.contains('\u{fffd}') && !text.chars().any(|c| c.is_control() && !c.is_whitespace());
             s += "\n";
-            s += &if readable { tidy(&text, 600) } else { lang.pick("Der Inhalt ist nicht lesbar.", "The content is not readable.").into() };
+            s += &if readable { tidy(&text, 600) } else { lang.pick("Der Inhalt ist nicht lesbar.", "The content can’t be displayed.").into() };
         }
         s
     }

@@ -4,7 +4,7 @@ import { t, add } from '../i18n.js';
 import { state } from './state.js';
 import { icon } from './icons.js';
 
-add({ 'reader.open': 'Lesemodus', 'reader.close': 'Lesemodus beenden' }, { 'reader.open': 'Reading mode', 'reader.close': 'Leave reading mode' });
+add({ 'reader.open': 'Lesemodus', 'reader.close': 'Lesemodus beenden' }, { 'reader.open': 'Reading mode', 'reader.close': 'Exit reading mode' });
 
 const pages = new Map();
 const button = document.createElement('button');
