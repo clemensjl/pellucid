@@ -25,7 +25,7 @@ First public release.
 - Reading mode for articles, which can also read them aloud. Off by default.
 
 **Extensions**
-- Extensions from the Chrome Web Store or from a folder. Before you add one, Pellucid shows you its permissions. For limitations, see [docs/erweiterungen.md](docs/erweiterungen.md).
+- Extensions from the Chrome Web Store or from a folder. Before you add one, Pellucid shows you its permissions. For limitations, see [docs/erweiterungen.md](docs/erweiterungen.md) (in German).
 
 **AI, only if you choose it**
 - An assistant that answers questions about open pages and does tasks in the browser. It holds requests that could change something until you approve them.

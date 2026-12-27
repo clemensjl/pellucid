@@ -27,7 +27,7 @@ Also included:
 
 - A private window. Its history and cookies are deleted when you close it.
 - Ad and tracker blocking with Brave's filter engine, EasyList, EasyPrivacy, and the uBlock Origin lists. You can turn it off for individual websites.
-- Extensions from the Chrome Web Store or from a folder, [with some limitations](docs/erweiterungen.md).
+- Extensions from the Chrome Web Store or from a folder, [with some limitations](docs/erweiterungen.md) (in German).
 - A mini player that keeps a video playing when you leave its tab.
 - Bookmark and history import from Chrome- and Firefox-based browsers.
 - Optional: a reading mode that can read articles aloud, and Turbo, which puts tabs to sleep while a game runs in full screen.

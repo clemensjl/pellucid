@@ -77,7 +77,7 @@ impl Groups {
     pub fn icons(&self) -> impl Iterator<Item = String> { self.aside.iter().flat_map(|a| a.tabs.iter().map(icons::saved)) }
     pub fn place(&self, id: u32) -> Option<usize> { self.list.iter().position(|g| g.id == id) }
 
-    /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in 0.2, bleibt es leer.
+    /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in Vorabversionen, bleibt es leer.
     pub fn restore(&mut self, session: &Value) -> Vec<u32> {
         session["groups"].as_array().into_iter().flatten().map(|g| self.add(name(g["name"].as_str().unwrap_or_default()), color(g["color"].as_str().unwrap_or_default()).unwrap_or("gray").into(), g["collapsed"] == true)).collect()
     }

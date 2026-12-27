@@ -38,8 +38,8 @@ In der Variante *Lite* passiert nichts davon.
 
 - **Wenn du fragst,** bekommt der Anbieter deine Frage, das bisherige Gespräch, den Text der angehängten Seiten und markierten Text. Erledigt der Assistent eine Aufgabe, bekommt er auch den Inhalt der Seiten, auf denen er arbeitet. Was der Anbieter damit macht, regeln seine eigenen Bedingungen.
 - **Beim Verbinden eines Anbieters** lädt Pellucid dessen Modellliste und schickt eine kurze Testfrage.
-- **Beim Öffnen der KI-Einstellungen oder der Modellauswahl** prüft Pellucid, ob Ollama, LM Studio und dein eigener Server antworten.
-- **Bei der Einrichtung der KI** ruft Pellucid, falls Claude Code oder Codex installiert ist, deren eigenen Statusbefehl auf, um zu sehen, ob du angemeldet bist. Zugangsdaten liest es nicht.
+- **Beim Öffnen der KI-Einstellungen oder der Modellauswahl** prüft Pellucid, ob Ollama, LM Studio und dein eigener Server antworten. Bei einem verbundenen Online-Anbieter lädt die Modellauswahl dessen Modellliste.
+- **Bei der Einrichtung der KI und beim Öffnen der KI-Einstellungen oder der Modellauswahl** ruft Pellucid, falls Claude Code oder Codex installiert ist, deren eigenen Statusbefehl auf, um zu sehen, ob du angemeldet bist. Zugangsdaten liest es nicht.
 - **Die Anmeldung mit ChatGPT** schickt OpenAI eine zufällige Kennung für diesen PC. Sie bleibt für spätere Anmeldungen gleich, auch nach dem Abmelden. Gelöscht wird sie, wenn du Pellucid samt Daten entfernst.
 
 ## Microsoft WebView2

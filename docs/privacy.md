@@ -38,8 +38,8 @@ None of this happens in *Lite* mode.
 
 - **When you ask,** the provider gets your question, the conversation so far, the text of the pages you attached, and any text you selected. When the assistant does a task, the provider also gets the content of the pages it works on. The provider's own terms cover what it does with this data.
 - **When you connect a provider,** Pellucid loads its list of models and sends a short test question.
-- **When you open the AI settings or the model picker,** Pellucid checks whether Ollama, LM Studio, and your own server respond.
-- **During AI setup,** if Claude Code or Codex is installed, Pellucid runs its own status command to see whether you are signed in. It does not read their credentials.
+- **When you open the AI settings or the model picker,** Pellucid checks whether Ollama, LM Studio, and your own server respond. For an online provider you have connected, the model picker loads its list of models.
+- **During AI setup and when you open the AI settings or the model picker,** if Claude Code or Codex is installed, Pellucid runs its own status command to see whether you are signed in. It does not read their credentials.
 - **Signing in with ChatGPT** sends OpenAI a random identifier for this PC. It stays the same for later sign-ins, even after you sign out. It's deleted if you uninstall Pellucid along with your data.
 
 ## Microsoft WebView2

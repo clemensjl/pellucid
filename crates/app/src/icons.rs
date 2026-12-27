@@ -36,7 +36,7 @@ fn file(path: &str) -> Option<&str> {
 fn mime(kind: &str) -> Option<&'static str> {
     Some(match kind { "png" => "image/png", "ico" => "image/x-icon", "gif" => "image/gif", "jpg" => "image/jpeg", "webp" => "image/webp", "svg" => "image/svg+xml", _ => return None })
 }
-/// Aus der Sitzung. Adressen im Netz, wie sie bis 0.3 dort standen, zählen nicht: Dann steht der Buchstabe da, bis die Seite wieder offen war.
+/// Aus der Sitzung. Adressen im Netz, wie sie in Vorabversionen dort standen, zählen nicht: Dann steht der Buchstabe da, bis die Seite wieder offen war.
 pub fn saved(tab: &Value) -> String { tab["favicon"].as_str().filter(|p| file(p).is_some()).unwrap_or_default().into() }
 
 pub fn start(dir: &Path) {
