@@ -52,6 +52,8 @@ pub struct Tab {
 
 impl Tab {
     pub fn internal(&self) -> bool { self.url.starts_with("pellucid:") }
+    /// Adresse zum Wiederöffnen. `url` nennt nur, was schon da ist.
+    pub fn goal(&self) -> &str { self.open.goal(&self.url) }
     /// `shown`: Man sieht ihn gerade. `starting`: Die Laufzeit kommt erst noch, danach lädt er.
     pub fn json(&self, shown: bool, starting: bool) -> Value {
         let (loading, asleep) = self.rest(shown, starting);
@@ -802,9 +804,11 @@ impl Browser {
             return;
         }
         if !ai_bridge::may_open(self, opener, &url) { unsafe { _ = deferral.Complete() }; return }
-        let id = self.add_tab(&url, Some(opener));
+        // Die Adresse kommt erst nach oben, wenn ihre Seite da ist. Bis dahin kann die öffnende Seite selbst hineinschreiben.
+        let id = self.add_tab(safety::BLANK, Some(opener));
         ai_bridge::opened(self, opener, id);
-        if let Some(t) = self.tab_mut(id) { t.loading = true }
+        // Bei `data:` und `javascript:` bleibt das Fenster leer, und kein Ereignis beendet das Laden.
+        if let Some(t) = self.tab_mut(id) { (t.loading, t.open) = (matches!(scheme.as_str(), "http" | "https" | "blob" | "file"), safety::Open::window(&url)) }
         self.changed();
         // Ob Mittelklick oder Strg im Spiel war, weiß die Seite am besten. Sie kann aber stillstehen, bis das
         // neue Fenster da ist, darum entsteht der Tab sofort und kommt erst mit der Antwort nach vorn.
@@ -820,7 +824,8 @@ impl Browser {
             ui_thread::after(500, move |b| decide(b, "null"));
         }
         View::create(&env, self.hwnd, false, move |b, view| {
-            if view.is_err() { b.patch(id, |t| t.loading = false) }
+            // Ohne View gehört der Tab uns allein und lädt beim nächsten Ansehen selbst.
+            if view.is_err() { b.patch(id, |t| { t.loading = false; t.url = t.goal().into(); t.open = Default::default() }) }
             if let Ok(view) = view && b.awaits_view(id).is_some() {
                 // Erst verdrahten, dann übergeben: Danach lädt die Seite schon.
                 let web = view.web.clone();
@@ -1274,7 +1279,7 @@ impl Browser {
                 groups::shift(self, &[id], pins);
                 self.changed();
             },
-            "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.url.clone()) { self.open(&url, Some(id), false); },
+            "tab.duplicate" => if let Some(url) = self.tab(id).map(|t| t.goal().to_owned()) { self.open(&url, Some(id), false); },
             "nav.go" => {
                 let (words, engine) = (args["text"].as_str().unwrap_or_default(), self.settings["search"].as_str().unwrap_or(""));
                 let url = if args["search"] == true { search_url(words, engine) } else { resolve(words, engine) };

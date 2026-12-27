@@ -3,7 +3,7 @@
 import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
 import { state } from './state.js';
-import { icon, siteIcon, hostOf } from './icons.js';
+import { icon, siteIcon, hostOf, ownerOf } from './icons.js';
 import { open } from './float.js';
 import { strip, run, lit, bar, els, set } from './strip.js';
 import * as groups from './groups.js';
@@ -28,7 +28,7 @@ let count = 0;
 
 export const titleOf = (tab) => {
   const inner = /^pellucid:(\w+)/.exec(tab.url)?.[1];
-  return inner ? t(`tab.${inner}`) : tab.title || hostOf(tab.url) || tab.url;
+  return inner ? t(`tab.${inner}`) : tab.title || (/^about:blank\b/.test(tab.url) ? t('tab.new') : ownerOf(tab.url));
 };
 const byId = (id) => state.tabs.find((x) => x.id === id);
 

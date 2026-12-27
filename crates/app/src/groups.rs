@@ -119,7 +119,12 @@ pub fn tidy(b: &mut Browser) {
     b.tabs.sort_by_key(|t| at.get(&t.id).copied().unwrap_or(usize::MAX));
 }
 
-pub fn record(t: &Tab) -> Value { json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned}) }
+pub fn record(t: &Tab) -> Value {
+    let url = t.goal();
+    // Titel und Symbol eines leeren Fensters stammen von der Website, die es geöffnet hat, nicht von seinem Ziel.
+    let (title, favicon) = if url == t.url { (t.title.as_str(), t.favicon.as_str()) } else { ("", "") };
+    json!({"url": url, "title": title, "favicon": favicon, "pinned": t.pinned})
+}
 
 /// Setzt aufgehobene Tabs wieder in die Leiste. Laden tun sie erst, wenn man sie ansieht.
 fn revive(b: &mut Browser, tabs: &[Value], at: usize, group: u32) -> Vec<u32> {

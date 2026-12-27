@@ -498,6 +498,8 @@ fn step(now: u32, delta: i64) -> u32 {
 
 pub fn host(url: &str) -> &str {
     let Some((scheme, rest)) = url.split_once("://") else { return "" };
+    // `about:blank#://bank.example` gehört niemandem. Was hinter dem # steht, denkt sich die Seite aus.
+    if scheme.strip_prefix("blob:").unwrap_or(scheme).contains(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c)) { return "" }
     if scheme == "file" { return "file" }
     rest.split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default()
 }
@@ -766,6 +768,8 @@ mod tests {
         assert_eq!((step(500, 1), step(25, -1), step(175, 0)), (500, 25, 100));
         assert_eq!(host("https://a@b.at:8080/x?y@z"), "b.at:8080");
         assert_eq!((host("file:///C:/x.html"), host("about:blank")), ("file", ""));
+        for url in ["about:blank#://bank.example/", "about:blank?x=https://bank.example/", "data:text/html,://bank.example/", "javascript:'https://bank.example/'"] { assert_eq!(host(url), "", "{url}") }
+        assert_eq!((host("blob:https://a.example/1#https://bank.example/"), host("chrome-extension://abc/x")), ("a.example", "abc"));
     }
     #[test]
     fn where_new_tabs_open() {
