@@ -18,6 +18,8 @@ fn show(owner: Option<HWND>, text: &str, kind: MESSAGEBOX_STYLE) -> bool {
     let (text, title) = (wide(text), wide(brand::NAME));
     unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), kind) == IDYES }
 }
+/// Ja oder Nein. Vorgewählt ist Nein.
+pub fn sure(owner: isize, text: &str) -> bool { show(Some(HWND(owner as _)), text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) }
 pub fn tell(owner: HWND, text: &str) { show(Some(owner), text, MB_OK | MB_ICONERROR); }
 
 /// Ohne Datenordner gäbe es kein Fenster und keine Einstellungen, also gilt die Sprache des Systems.

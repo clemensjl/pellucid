@@ -44,6 +44,8 @@ pub struct Open {
     next: Option<Link>,
     /// `Tab::error` dieser Seite. Wer die nächste abbricht, sieht sie wieder.
     pub error: Value,
+    /// Als Pellucid zuletzt eine Adresse abschickte, war schon eine andere unterwegs.
+    over: bool,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Load {
@@ -59,7 +61,9 @@ impl Open {
     /// Für die Oberfläche. Steht oben schon die nächste Adresse, ist über sie noch nichts bekannt.
     pub fn safety(&self, url: &str) -> &'static str { if self.at(url) { name(url, self.link) } else { "" } }
     pub fn at(&self, url: &str) -> bool { self.url == url }
-    pub fn leaving(&mut self) { self.load = Load::Sent }
+    pub fn leaving(&mut self) { (self.over, self.load) = (self.under_way(), Load::Sent) }
+    /// Eine Seite ist unterwegs, ihr Dokument noch nicht da. Skripte hält WebView2 dann zurück und führt sie erst in ihr aus.
+    pub fn under_way(&self) -> bool { match self.load { Load::Sent => self.over, Load::Started(_) => true, Load::Idle | Load::Here(_) => false } }
     pub fn started(&mut self, load: u64) { (self.load, self.next) = (Load::Started(load), None) }
     /// Dieselbe Seite heißt jetzt so, etwa ein gespeichertes PDF.
     pub fn is(&mut self, url: &str) { *self = Open { url: url.into(), load: self.load, ..Default::default() } }
@@ -230,6 +234,24 @@ mod tests {
     }
     fn send(url: &mut String, o: &mut Open, to: &str) { *url = to.into(); o.leaving() }
 
+    /// PDF, tote Adresse, dasselbe PDF: Ein Skript liefe erst in der übernächsten Seite.
+    #[test]
+    fn an_address_over_a_pending_one_is_known() {
+        let (mut url, mut o) = old();
+        send(&mut url, &mut o, NEW);
+        assert!(!o.under_way());
+        o.started(2);
+        assert!(o.under_way());
+        send(&mut url, &mut o, OLD);
+        assert!(o.under_way());
+        // Auch wenn das Ende der abgelösten dazwischen kommt.
+        assert!(!o.ended(2) && o.under_way());
+        o.started(3);
+        o.arrived(&mut url, OLD.into(), true);
+        assert!(o.ended(3) && !o.under_way());
+        send(&mut url, &mut o, NEW);
+        assert!(!o.under_way());
+    }
     #[test]
     fn a_page_that_is_not_there_yet_has_no_lock() {
         let (mut url, mut o) = old();

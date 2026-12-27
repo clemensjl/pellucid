@@ -111,7 +111,7 @@ fn show_it(b: &mut Browser, tab: u32, web: &ICoreWebView2, v: &Value, stream: Ar
     stop_page(web, v);
     let id = create(b, tab, &url, name(v, &url), only_here);
     if let Some(d) = doc(b, tab) { d.asked = true }
-    launch(b, tab, id, move || Some(Source::Net { stream, stop }));
+    launch(b, tab, id, move || Some(Source::Net { stream, stop, mark: Arc::default() }));
     show(b, tab);
 }
 
@@ -236,7 +236,7 @@ fn slice(web: ICoreWebView2, tab: u32, [here, url]: [String; 2], mut stream: Str
             if !done { return slice(web, tab, [here, url], stream, next, size) }
             let id = create(b, tab, &url, super::name_of(&url), true);
             if let Some(d) = doc(b, tab) { d.asked = true }
-            launch(b, tab, id, move || Some(Source::Net { stream: Arc::new(Mutex::new(stream)), stop: Arc::default() }));
+            launch(b, tab, id, move || Some(Source::Net { stream: Arc::new(Mutex::new(stream)), stop: Arc::default(), mark: Arc::default() }));
             show(b, tab);
         });
     }));
