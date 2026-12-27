@@ -233,13 +233,20 @@ pub fn open(b: &mut Browser, tab: u32, url: &str) {
 fn show(b: &mut Browser, tab: u32) {
     let Some(d) = b.pdf.docs.get(&tab).filter(|d| d.asked && d.ready && !d.shown) else { return };
     let (id, url, url_of) = (d.id, format!("{VIEW}{}", d.id), d.url.clone());
-    let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
+    let Some((view, under_way)) = b.tab(tab).and_then(|t| Some((t.view.as_ref()?, t.open.under_way()))) else { return };
     // Nur zwischen solchen Tabs gibt es `window.opener`, mit dem eine Website den anderen umleiten kann.
     let linked = b.tabs.iter().any(|t| t.id == tab && t.opener.is_some() || t.opener == Some(tab));
     SERVED.with_borrow_mut(|s| s.insert(tab, Served { id, linked, raw: None }));
-    // Dieselbe Datei noch einmal: Neu laden macht keinen Eintrag für „Zurück“.
+    // Dieselbe Datei noch einmal: Neu laden macht keinen Eintrag für „Zurück“. Das Skript prüft, wo es läuft,
+    // denn WebView2 führt es womöglich erst in der nächsten Seite aus. Ist schon eine unterwegs, geht es gar nicht.
     let now = text(|p| unsafe { view.web.Source(p) });
-    if now == url_of || viewer_id(&now).and_then(|n| b.pdf.past.get(&n)).is_some_and(|p| p.1 == url_of) { view.eval(&format!("location.replace({})", json!(url)), |_, _| {}) } else { view.navigate(&url) }
+    let again = now == url_of || viewer_id(&now).and_then(|n| b.pdf.past.get(&n)).is_some_and(|p| p.1 == url_of);
+    if !again || under_way { return view.navigate(&url) }
+    // Ein weggeräumtes PDF hinterlässt bei „Zurück“ und „Vor“ kurz eine Fehlerseite, die sich selbst anders nennt.
+    let from = json!([now, "chrome-error://chromewebdata/"]);
+    view.eval(&format!("location.href === {0} || {from}.includes(location.href) && (location.replace({0}), true)", json!(url)), move |b, went| {
+        if went == "false" && same(b, tab, id).is_some_and(|d| !d.shown) && let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
+    });
 }
 
 /// Holt die Datei und startet den PDF-Prozess. `source` läuft im Hintergrund, `None` heißt: kein PDF.
@@ -418,7 +425,8 @@ pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
 fn again(b: &mut Browser, tab: u32, id: u64, url: &str) {
     if begin(b, tab, url) {
         if let Some(d) = doc(b, tab) { d.asked = true }
-        return show(b, tab);
+        // Die Seite ist da, im Tab steht das aber erst gleich. Vorher sähe `show` sie noch unterwegs.
+        return ui_thread::later(move |b| show(b, tab));
     }
     b.pdf.past.remove(&id);
     if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) }
