@@ -22,10 +22,12 @@ pub struct Groups {
     /// Zuletzt gelöschte weggelegte Gruppe mit ihrem Platz, für „Rückgängig“.
     dropped: Option<(usize, Aside)>,
     last: u32,
+    /// Kennung des zuletzt Geschlossenen, siehe `Closed`.
+    shut: u32,
 }
 
 /// Was beim Schließen verschwindet und wieder geöffnet werden kann: ein Tab oder eine ganze Gruppe.
-pub struct Closed { tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool }
+pub struct Closed { id: u32, time: u64, tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool }
 impl Closed {
     /// Adresse und Titel der Tabs.
     pub fn pages(&self) -> impl Iterator<Item = (&str, &str)> { self.tabs.iter().map(page_of) }
@@ -159,7 +161,30 @@ fn close_all(b: &mut Browser, ids: &[u32]) {
 /// Merkt sich einen einzelnen Tab, bevor er zugeht.
 pub fn closing(b: &mut Browser, tab: &Tab, at: usize) {
     let group = b.groups.list.iter().find(|g| g.id == tab.group).map(|g| (g.id, g.name.clone(), g.color.clone()));
-    b.closed.push(Closed { tabs: vec![record(tab)], at, group, whole: false });
+    shut(b, vec![record(tab)], at, group, false);
+}
+
+fn shut(b: &mut Browser, tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool) {
+    b.groups.shut += 1;
+    b.closed.push(Closed { id: b.groups.shut, time: now(), tabs, at, group, whole });
+}
+/// So viele zeigt die Liste „Kürzlich geschlossen“.
+const RECENT: usize = 25;
+/// Kürzlich geschlossen, das Neueste zuerst.
+pub fn closed(b: &Browser) -> Value {
+    b.closed.iter().rev().filter(|c| !c.tabs.is_empty()).take(RECENT).map(|c| {
+        let label = c.label();
+        json!({"id": c.id, "time": c.time, "url": c.tabs[0]["url"], "title": c.tabs[0]["title"], "favicon": c.tabs[0]["favicon"], "count": c.tabs.len(), "whole": c.whole, "name": label.name, "color": label.color})
+    }).collect()
+}
+/// Öffnet genau diesen Eintrag wieder.
+pub fn reopen_entry(b: &mut Browser, id: u32) {
+    if let Some(i) = b.closed.iter().position(|c| c.id == id) { restore_closed(b, i, None) }
+}
+/// Mit dem Verlauf verschwindet auch, was seither zuging (ms seit 1970).
+pub fn forget_closed(b: &mut Browser, since: u64) {
+    b.closed.retain(|c| c.time < since);
+    b.changed();
 }
 
 /// „Tab wieder öffnen“, mit `group` genau diese geschlossene Gruppe.
@@ -298,7 +323,7 @@ fn put_away(b: &mut Browser, id: u32, aside: bool) {
     let mut tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
     split::mark(b, &ids, &mut tabs);
     let (name, color) = (g.name.clone(), g.color.clone());
-    if !aside { b.closed.push(Closed { tabs, at, group: Some((id, name, color)), whole: true }) }
+    if !aside { shut(b, tabs, at, Some((id, name, color)), true) }
     else { b.groups.aside.insert(0, Aside { id, name, color, time: now(), tabs }) }
     close_all(b, &ids);
 }

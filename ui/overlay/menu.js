@@ -1,7 +1,15 @@
-// Menü aus einer Liste: {id, label, icon?, image?, dot?, url?, hint?, check?, off?, sub?}, {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
-// `sub` ist die Liste eines Untermenüs, sie löst die erste ab. `fit`: so breit wie der Inhalt.
-import { icon, siteIcon } from '../bar/icons.js';
+// Menü aus einer Liste: {id, label, icon?, image?, dot?, url?, hint?, check?, off?, sub?} (`off`: true oder der Grund), {sep}, {row: 'zoom'}, {row: 'colors', value, colors}.
+// `sub` ist die Liste eines Untermenüs, sie löst die erste ab, oder ein Name aus SUBS. `fit`: so breit wie der Inhalt.
+import { icon, siteIcon, hostOf } from '../bar/icons.js';
 import { el } from './dom.js';
+
+/** Untermenüs, deren Einträge erst beim Öffnen geholt werden. */
+const SUBS = {
+  closed: async ({ call, t }) => (await call('tab.closed')).slice(0, 10).map((c) => ({
+    id: `closed:${c.id}`, label: c.whole ? c.name || t('group.unnamed') : c.title || hostOf(c.url),
+    ...(c.whole ? { dot: c.color, hint: c.count === 1 ? t('group.tab') : t('group.tabs', { n: c.count }) } : { url: c.url, favicon: c.favicon }),
+  })),
+};
 
 export function render(root, data, ctx) {
   const size = draw(root, data, ctx, data.items);
@@ -11,9 +19,13 @@ export function render(root, data, ctx) {
 /** `from`: Eintrag, zu dem dieses Untermenü gehört. */
 function draw(root, data, ctx, items, from) {
   const list = el('div', { class: 'm-list', role: 'menu', tabindex: '-1', 'aria-label': from?.label });
-  const again = (entries, entry) => ctx.place(draw(root, data, ctx, entries, entry));
+  // Bis eine geholte Liste da ist, bleibt das Menü stehen. Ist es inzwischen zu, kommt sie zu spät.
+  const again = async (entries, entry) => {
+    const all = typeof entries === 'string' ? await SUBS[entries](ctx).catch(() => null) : entries;
+    if (all && root.firstChild === list) ctx.place(draw(root, data, ctx, all, entry));
+  };
   const up = () => { again(data.items); root.querySelectorAll('[aria-haspopup]')[from.at]?.focus(); };
-  if (from) list.append(el('button', { class: 'm-item m-up', tabindex: '-1', role: 'menuitem', onclick: up }, icon('back'), el('span', { class: 'm-label', text: from.label })), el('div', { class: 'm-sep', role: 'separator' }));
+  if (from) list.append(el('button', { class: 'm-item m-up', tabindex: '-1', role: 'menuitem', 'aria-label': ctx.t('menu.back', { name: from.label }), onclick: up }, icon('back'), el('span', { class: 'm-label', text: from.label })), el('div', { class: 'm-sep', role: 'separator' }));
   let subs = 0;
   const pick = (item, newTab) => { if (!item.off) ctx.pick({ id: item.id, newTab }); };
   for (const item of items) {
@@ -22,9 +34,9 @@ function draw(root, data, ctx, items, from) {
     if (item.row === 'colors') { list.append(colors(item, ctx)); continue; }
     const at = item.sub && subs++;
     const node = el('button', {
-      class: 'm-item', 'aria-haspopup': item.sub && 'menu', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined,
-      onclick: (e) => (item.sub ? again(item.sub, { label: item.label, at }) : pick(item, e.ctrlKey)), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
-    }, item.url ? siteIcon('', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : item.image ? el('img', { src: item.image, width: 16, height: 16, alt: '' }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.sub ? icon('forward') : item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
+      class: 'm-item', 'aria-haspopup': item.sub && 'menu', tabindex: '-1', role: item.check === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': item.check === undefined ? undefined : String(item.check), 'aria-disabled': item.off ? 'true' : undefined, 'data-id': item.id, title: typeof item.off === 'string' ? item.off : undefined,
+      onclick: (e) => (item.sub && !item.off ? again(item.sub, { label: item.label, at }) : pick(item, e.ctrlKey)), onauxclick: (e) => { if (e.button === 1 && item.url) pick(item, true); },
+    }, item.url ? siteIcon(item.favicon ?? '', item.url) : item.dot ? el('i', { class: 'm-dot', style: tone(item.dot) }) : item.image ? el('img', { src: item.image, width: 16, height: 16, alt: '' }) : icon(item.icon ?? 'none'), el('span', { class: 'm-label', text: item.label }), item.sub ? icon('forward') : item.check ? icon('check') : item.hint && el('span', { class: 'm-hint', text: item.hint }));
     if (!item.url && !item.icon && !item.dot && !item.image) node.firstChild.style.visibility = 'hidden';
     list.append(node);
   }
@@ -77,6 +89,6 @@ function zoom(item, ctx) {
   full.ariaDisabled = null;
   full.onclick = () => ctx.pick({ id: 'full' });
   out.textContent = item.percent ? `${item.percent} %` : '';
-  return el('div', { class: `m-zoom${item.off ? ' off' : ''}`, role: 'group', 'aria-label': ctx.t('menu.zoom') }, icon('zoom'), el('span', { class: 'm-label', text: ctx.t('menu.zoom') }),
+  return el('div', { class: `m-zoom${item.off ? ' off' : ''}`, role: 'group', 'aria-label': ctx.t('menu.zoom'), title: typeof item.off === 'string' ? item.off : undefined }, icon('zoom'), el('span', { class: 'm-label', text: ctx.t('menu.zoom') }),
     button('minus', 'menu.out', () => set(-1)), out, button('plus', 'menu.in', () => set(1)), el('i'), full);
 }

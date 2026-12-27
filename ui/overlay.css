@@ -1,6 +1,7 @@
 /* Schwebende Flächen. Darunter liegt das Acryl des Systems, die Ecken rundet das Fenster. */
 html, body { overflow: hidden }
 body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
+[data-private] body { background: rgb(58 29 52 / .8) }
 #root.in > * { animation: in 130ms var(--out) }
 @keyframes in { from { opacity: 0; transform: translateY(-5px) } }
 .ic, .engine { display: block; width: 20px; height: 20px; flex: none }
@@ -49,10 +50,13 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .m-hint { font-size: var(--t-xs); color: var(--ink-3); white-space: nowrap }
 .m-item:focus { background: var(--press) }
 .m-item:active { background: var(--press) }
-.m-item[aria-disabled="true"] { color: var(--ink-3); opacity: .6 }
+.m-item > .m-dot { margin: 0 4px }
+.m-item[aria-disabled="true"] { color: var(--ink-3) }
+.m-item[aria-disabled="true"] > .ic { color: inherit; opacity: .7 }
 .m-sep { height: 1px; margin: 5px 8px; background: var(--line) }
 .m-zoom { display: flex; align-items: center; height: 36px; padding-left: 8px; gap: 2px; font-size: var(--t-s) }
-.m-zoom.off { opacity: .5 }
+.m-zoom.off { color: var(--ink-3) }
+.m-zoom.off [aria-disabled="true"], .m-zoom.off > .ic { color: inherit; opacity: .7 }
 .m-zoom > .ic { width: 18px; height: 18px; color: var(--ink-2); margin-right: 9px }
 .m-zoom output { width: 44px; text-align: center; font-variant-numeric: tabular-nums }
 .m-zoom .o-icon:focus { background: var(--press); outline: 0 }

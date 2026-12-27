@@ -16,14 +16,16 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 ## Befehle
 | Befehl | Argumente | Antwort |
 |---|---|---|
-| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, win, extensions, blocked_total}`, `extensions` wie bei `ext.list` |
+| `app.boot` | | `{brand, version, language, settings, tabs, active, groups, aside, split, closed, win, extensions, blocked_total, private}`, `extensions` wie bei `ext.list`. `private`: Das ist ein privates Fenster |
 | `app.painted` | | erstes Bild ist da, genau einmal melden |
 | `app.open_file` | | „Datei öffnen“ von Windows. Dateien, die jemand auf die Oberfläche zieht, kommen als `app.dropped` samt den Dateien (`postMessageWithAdditionalObjects`), den Pfad liest nur Rust |
 | `app.quit` | | |
+| `app.private` | | öffnet ein privates Fenster, siehe „Privates Fenster“ |
 | `app.focus` | `to: "page"/"bar"` | Tastaturfokus an die Webseite oder die Leisten geben |
 | `tab.new` | `url?, background?` | id |
 | `tab.select/close/duplicate` | `id` | |
-| `tab.reopen` | `group?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe |
+| `tab.reopen` | `group?, closed?` | zuletzt Geschlossenes, einen Tab oder eine ganze Gruppe. Mit `group` genau diese geschlossene Gruppe, mit `closed` genau diesen Eintrag aus `tab.closed` |
+| `tab.closed` | | die 25 zuletzt geschlossenen Tabs und Gruppen, Neueste zuerst: `[{id, time, url, title, favicon, count, whole, name, color}]`. `whole`: eine ganze Gruppe, `name` und `color` gehören ihr. Gilt, bis das Fenster zu ist. `history.clear` und `data.clear` mit `history` nehmen heraus, was im Zeitraum zuging |
 | `tab.focus` | | gibt die Tastatur an die Webseite zurück |
 | `tab.move` | `id, index, group?` | `index` zählt ohne den Tab selbst. Ohne `group` gehört er zur Gruppe, wenn er zwischen zwei ihrer Tabs landet |
 | `split.open` | `tab, beside, side?` | stellt `tab` neben `beside`, `side`: "left" oder "right" (Vorgabe), und macht ihn aktiv. Gehört einer schon zu einem Paar, löst sich dieses |
@@ -43,6 +45,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `nav.back/forward/reload/hard/stop` | `id?` | |
 | `win.min/max/close/fullscreen/resize_top` | `corner?` | `resize_top` zieht am oberen Rand, mit `corner` an der rechten oberen Ecke |
 | `win.menu` | | eigenes Menü der Titelleiste an der Maus. Alt+Leertaste und die Taskleiste öffnen weiter das Fenstermenü von Windows |
+| `layout.find` | `tab, top, right, w, h, round` | spart in dieser Webseite oben rechts Platz für das Suchfeld aus, das die Oberfläche darunter zeichnet. `top` und `right` von der Ecke der Seite aus, `round` der Eckenradius. Ohne `w` schließt sich die Seite wieder |
 | `layout.set` | `top?, right?, max?` | Höhe der Leisten, Breite der KI-Spalte. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
 | `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
 | `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
@@ -71,18 +74,23 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `import.run` | `id, profiles:[id], what:["bookmarks","history","search"]` | `{bookmarks, history, new_bookmarks, new_history, capped, search, missing:[{what, why}]}`. Meldet unterwegs `import.progress {id, share, bookmarks, history}`. Erkannte Suchmaschine wird übernommen |
 | `import.file` | `title, kind` | wie `import.run`, nur Lesezeichen; öffnet die Windows-Dateiauswahl. Abbruch = Fehler `cancelled` |
 | `import.cancel` | | bricht den laufenden Lauf ab |
-| `data.clear` | `what: ["cookies","cache","history","passwords","permissions"]` | `permissions`: gemerkte Antworten auf Anfragen. `passwords`: Passwörter und Formulardaten. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben |
+| `data.clear` | `what: ["cookies","cache","history","passwords","permissions"], since?` | löscht, was seit `since` (ms seit 1970) dazukam, ohne `since` alles. Cookies, Websitedaten und Cache halten sich nachgemessen daran (WebView2 159). `passwords`: Passwörter und Formulardaten, den Zeitraum hält laut Doku die Laufzeit ein. `permissions`: gemerkte Antworten auf Anfragen, ohne Zeitangabe, darum mit `since` der Fehler `err.no_date`. `history` leert auch die Downloadliste, die Dateien und laufende Downloads bleiben, und räumt alle Symbole weg, die kein Tab mehr zeigt |
 | `shield.info` | `id?` | `{on, host, blocked, total, ready, updated}` |
 | `shield.site` | `host, on` | lädt den Tab neu |
 | `shield.update` | | `{changed}` |
 | `page.find` | `text, next?: 1/-1` | `{current, total}`; leerer Text beendet. `next` ohne neuen Text springt weiter |
 | `page.zoom` | `delta?: 1/-1/0` | `{percent}`; ohne `delta` nur lesen. Zoom gilt je Website und bleibt gespeichert |
 | `page.print`, `page.devtools`, `page.view_source` | | |
+| `page.is_pdf` | `id?` | zeigt der Tab die PDF-Anzeige? Dort sucht man im Adressfeld, sonst in einem Feld über der Seite |
+| `page.save_as` | | „Speichern unter“ von WebView2, im PDF das der Anzeige |
+| `page.tasks` | | Aufgabenübersicht von WebView2, ein eigenes Fenster |
 | `permission.list` | `id?` | was sich die Website im Tab gemerkt hat: `[{what, kind, allow}]`, `what` wie im Ereignis `permission`, `kind` Nummer für `permission.forget` |
 | `permission.forget` | `id?, kind` | nimmt eine gemerkte Antwort zurück, die Website fragt dann wieder |
 | `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
-| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den Ordner, in dem Downloads landen. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu |
+| `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den eingestellten Ordner. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu, der neue Download übernimmt die `id`; bis er läuft, bleibt der alte Eintrag |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
+| `download.dir` | | Ordner, in den gespeichert wird |
+| `download.choose` | | Ordnerwahl von Windows. Antwort wie `settings.set`, `null` bei Abbruch |
 | `download.review` | | zeigt die Rückfrage zu einer `unknown`-Datei erneut (geht beim ersten Mal von selbst auf) |
 | `ext.list` | | `{list, news}`. Eintrag: `{id, name, description, version, source: "chrome"/"edge"/"folder", origin, on, pinned, action, options, icon, rights, waiting}`. `action`: hat einen Knopf. `rights`: `{all, sites, files, can, technical}` (`sites` mit `*.` davor meint auch Unterdomains, `files` Dateien auf dem PC), den Text dazu macht `ui/extensions-words.js`. `waiting`: neue Fassung, die mehr dürfen will: `{version, more}` oder `null`. `news`: `{kind: "added"/"updated"/"failed", id, name}` oder `null` |
 | `ext.seen` | | `news` ist erzählt |
@@ -110,7 +118,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
 ## Ereignisse
-`tabs {tabs, active, groups, aside, split}`, `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `import.progress {id, share, bookmarks, history}`.
+`tabs {tabs, active, groups, aside, split, closed}` (`closed`: wie viel sich wieder öffnen lässt), `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `bookmarks` (ein privates Fenster hat eines gesetzt oder gelöscht), `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
 
 `split`: `[{left, right, share}]`, Tabs, die nebeneinander offen sind. Sie stehen in der Leiste beisammen und in derselben Gruppe, außer einer ist angeheftet. `tab.move` bewegt beide. `active` ist immer genau ein Tab, der andere ist nur zu sehen. In Rust gilt darum: Ob eine Seite zu sehen ist, sagt `b.visible(id)` und nicht `b.active == id`, wo sie liegt, sagt `b.area_of(id)` und nicht `b.page_area()`. In der Oberfläche sagen das `visible()` und `seat(id)` aus `ui/bar/split.js`. Im gespeicherten Tab steht der Partner als `beside {tab, share}`, `tab` ist die Stelle in der Liste.
@@ -129,7 +137,12 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
-`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `save_passwords` bool (Vorgabe an, auch für Formulardaten), `turbo` bool, `reader` bool (beide aus), `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+`setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `save_passwords` bool (Vorgabe an, auch für Formulardaten; im privaten Fenster immer aus), `turbo` bool, `reader` bool (beide aus), `download_dir` Ordner oder "" (Downloads-Ordner von Windows), `download_ask` bool (aus): vor jedem Download Ort und Namen wählen, `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
+
+## Privates Fenster (`private.rs`)
+Ein eigener Prozess derselben exe: `pellucid.exe --data-dir <Datenordner> --private <Nummer des Fensters, das es öffnet>`. Pellucid kennt je Prozess ein Fenster, einen Speicher und eine Laufzeit, darum ist das die kleinste Trennung, die nichts übersieht.
+Webseiten laufen mit `IsInPrivateModeEnabled`. Einstellungen und Lesezeichen liest es einmal beim Start und hält sie im Arbeitsspeicher. Was die Laufzeit auf die Platte legt, steht in `<Datenordner>/private/<Kennung>/` und wird beim Schließen gelöscht, nach einem Absturz vom normalen Fenster oder beim nächsten Start. Die Datei `<Kennung>.lock` daneben ist offen, solange das Fenster lebt.
+`bookmark.set` schreibt zusätzlich in die Datenbank des Datenordners. `ai.*`, `ext.*`, `update.*`, `import.*` und `settings.set` für `variant`, `ai`, `auto_update` antworten mit dem Fehler `err.private`.
 
 ## Mini-Player (`ui/mini/`, eigene durchsichtige Fläche über dem Video)
 Schickt ohne `id`, Antworten bekommt sie keine. `mini.ready`, `mini.do {what: play/pause/seek/mute/volume, value}`, `mini.hover {on}` (dann vier Meldungen je Sekunde statt einer), `mini.back`, `mini.close` (hält an, für diese Adresse geht er nicht mehr von selbst auf), `mini.focus` (holt die Tastatur), `mini.grab {edge, x, y}`, `mini.at {x, y}`, `mini.drop`, `mini.zoom {by}`. `edge` leer heißt verschieben, sonst n, e, s, w, nw, ne, sw, se.

@@ -49,8 +49,8 @@ fn running(dir: &Path, usual: bool) -> Option<HWND> {
     // Eine alte Nummer kann Windows inzwischen neu vergeben haben. Nur eine gesperrte Datei ist aktuell.
     let own = if lock(dir).is_none() { noted(dir) } else { None };
     own.and_then(|n| all.iter().copied().find(|h| h.0 as isize == n))
-        // Bis 0.3.0 gab es die Sperre nicht. Läuft so eine Version noch, bekommt sie die Adresse wie bisher.
-        .or_else(|| all.into_iter().find(|h| usual && !update::restarted() && !window::marked(*h)))
+        // Bis 0.3.0 gab es die Sperre nicht. Läuft so eine Version noch, bekommt sie die Adresse wie bisher. Ein privates Fenster bekommt nie eine.
+        .or_else(|| all.into_iter().find(|h| usual && !update::restarted() && !window::marked(*h) && window::is_main(*h)))
 }
 
 /// `false`: Das Fenster ging inzwischen zu.

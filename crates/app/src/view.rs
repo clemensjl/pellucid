@@ -2,11 +2,11 @@
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
-    Win32::{Foundation::{HWND, POINT, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
+    Win32::{Foundation::{HWND, POINT, RECT}, Graphics::Gdi::*, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
-use crate::{assets, browser::Browser, icons, ui_thread, wide, window};
+use crate::{assets, browser::Browser, icons, private, ui_thread, wide, window};
 
 pub struct View {
     host: HWND,
@@ -15,7 +15,13 @@ pub struct View {
     /// Zuletzt gesetzt. Dieselbe Größe noch einmal zu setzen kostet beim Tabwechsel Bilder.
     at: Cell<Option<RECT>>,
     shown: Cell<Option<bool>>,
+    hole: Cell<Option<Hole>>,
 }
+
+/// Ausschnitt oben rechts in einer Seite. Darin liegt die Oberfläche frei, die immer unter den Seiten steht.
+/// Gemessen von der rechten oberen Ecke, in Pixeln.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Hole { pub top: i32, pub right: i32, pub w: i32, pub h: i32, pub round: i32 }
 
 impl Drop for View {
     fn drop(&mut self) {
@@ -39,10 +45,12 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
 pub static OWN_PROFILE: AtomicBool = AtomicBool::new(true);
 fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
     unsafe {
-        if !ui || !OWN_PROFILE.load(Ordering::Relaxed) { return env.CreateCoreWebView2Controller(host, handler) }
+        let own = ui && OWN_PROFILE.load(Ordering::Relaxed);
+        if !own && !private::on() { return env.CreateCoreWebView2Controller(host, handler) }
         let env: ICoreWebView2Environment10 = env.cast()?;
         let options = env.CreateCoreWebView2ControllerOptions()?;
-        options.SetProfileName(UI_PROFILE)?;
+        if own { options.SetProfileName(UI_PROFILE)? }
+        options.SetIsInPrivateModeEnabled(private::on())?;
         env.CreateCoreWebView2ControllerWithOptions(host, &options, handler)
     }
 }
@@ -71,7 +79,7 @@ impl View {
                     let c2: ICoreWebView2Controller2 = controller.cast()?;
                     unsafe { c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 })? };
                 }
-                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None) })
+                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None), hole: Cell::new(None) })
             });
             if view.is_err() { unsafe { _ = DestroyWindow(host) } }
             if let Some(done) = done.take() {
@@ -93,12 +101,30 @@ impl View {
             _ = SetWindowPos(self.host, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
             _ = self.controller.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
         }
+        if self.hole.get().is_some() { self.cut() }
+    }
+
+    pub fn hole(&self, hole: Option<Hole>) {
+        if self.hole.replace(hole) != hole { self.cut() }
+    }
+    fn cut(&self) {
+        unsafe {
+            let Some(o) = self.hole.get() else { _ = SetWindowRgn(self.host, None, true); return };
+            let c = window::client(self.host);
+            let (all, right) = (CreateRectRgn(0, 0, c.right, c.bottom), c.right - o.right);
+            let out = CreateRoundRectRgn(right - o.w, o.top, right + 1, o.top + o.h + 1, 2 * o.round, 2 * o.round);
+            _ = CombineRgn(Some(all), Some(all), Some(out), RGN_DIFF);
+            _ = DeleteObject(out.into());
+            // Danach gehört die Region Windows.
+            if SetWindowRgn(self.host, Some(all), true) == 0 { _ = DeleteObject(all.into()) }
+        }
     }
 
     /// Rückt nur den Rahmen, die Seite darin rechnet noch nicht neu. Danach gehört `bounds` gerufen.
     pub fn slide(&self, r: RECT) {
         self.at.set(None);
         unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
+        if self.hole.get().is_some() { self.cut() }
     }
 
     /// Ein Punkt der Seite auf dem Bildschirm. WebView2 nennt ihn in Pixeln ohne die Vergrößerung von Windows.
@@ -116,6 +142,7 @@ impl View {
     }
     /// Zieht mitsamt der laufenden Seite in ein anderes Fenster um.
     pub fn move_to(&self, parent: HWND, on_top: bool) {
+        self.hole(None);
         unsafe {
             if self.parent() != parent { _ = SetParent(self.host, Some(parent)); }
             _ = SetWindowPos(self.host, Some(if on_top { HWND_TOP } else { HWND_BOTTOM }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

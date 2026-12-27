@@ -7,6 +7,7 @@ mod browser;
 mod browsers;
 mod caption;
 mod data;
+mod file_dialog;
 mod extensions;
 mod full;
 mod groups;
@@ -20,6 +21,7 @@ mod palette;
 mod pdf;
 mod preload;
 mod open_file;
+mod private;
 mod reader;
 mod shield_bridge;
 mod single;
@@ -56,6 +58,7 @@ fn main() -> windows::core::Result<()> {
     let mut urls = Vec::new();
     let mut dir = None;
     let mut uninstall = false;
+    let mut private = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
@@ -67,10 +70,12 @@ fn main() -> windows::core::Result<()> {
             }
             continue;
         }
-        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if arg == "--uninstall" { uninstall = true } else if !arg.starts_with("--") { urls.push(arg) }
+        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if arg == private::SWITCH { private = args.next() } else if arg == "--uninstall" { uninstall = true } else if !arg.starts_with("--") { urls.push(arg) }
     }
-    let own_data = dir.is_some();
+    let own_data = dir.is_some() || private.is_some();
     let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
+    // Ab hier gilt nur noch der eigene Ordner des privaten Fensters. Sonst landete es im offenen normalen.
+    let dir = if let Some(from) = private { private::enter(dir, from.parse().unwrap_or(0))? } else { dir };
 
     unsafe {
         if uninstall {
@@ -83,7 +88,7 @@ fn main() -> windows::core::Result<()> {
         if single::hand_over(&dir, !own_data, &urls) { return Ok(()) }
         _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        if update::offer(&dir, own_data, &urls) || !single::claim(&dir, !own_data, &urls) || update::attempt() { return Ok(()) }
+        if !private::on() && (update::offer(&dir, own_data, &urls) || !single::claim(&dir, !own_data, &urls) || update::attempt()) { return Ok(()) }
         window::register()?;
         browser::Browser::start(dir, urls, started)?;
         let mut msg = MSG::default();
@@ -92,6 +97,7 @@ fn main() -> windows::core::Result<()> {
             DispatchMessageW(&msg);
         }
         ui_thread::uninstall();
+        private::leave();
         update::after_quit();
     }
     Ok(())

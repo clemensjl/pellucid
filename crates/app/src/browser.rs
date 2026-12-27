@@ -12,7 +12,7 @@ use windows::{
     core::{BOOL, Interface, PCWSTR, Result},
 };
 
-use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, open_file, overlay::Overlay, page::{self, safety}, palette, pdf, preload, reader, shield_bridge::Guard, single, split, trouble, turbo, ui_thread, update, view::{self, View, text}, wide, window};
+use crate::{ai_bridge, background, brand, caption, extensions::{self, Extensions}, full, groups, icons, import_bridge, ipc::Reply, mini, open_file, overlay::Overlay, page::{self, safety}, palette, pdf, preload, private, reader, shield_bridge::Guard, single, split, trouble, turbo, ui_thread, update, view::{self, Hole, View, text}, wide, window};
 
 /// Interne Seiten zeichnet die Oberfläche selbst, sie brauchen keine eigene WebView.
 pub const START: &str = "pellucid:start";
@@ -110,6 +110,8 @@ pub struct Browser {
     leaving: Vec<u32>,
     turn: u32,
     full_page: bool,
+    /// Tab und Ausschnitt, in dem gerade das Suchfeld liegt.
+    find_box: Option<(u32, Hole)>,
     /// Das Fenster ist nur wegen der Webseite im Vollbild, nicht wegen F11.
     full_for_page: bool,
     restore_placement: Option<WINDOWPLACEMENT>,
@@ -195,7 +197,8 @@ pub fn encode(text: &str) -> String {
 impl Browser {
     pub fn start(dir: PathBuf, urls: Vec<String>, started: Instant) -> Result<()> {
         _ = std::fs::create_dir_all(&dir);
-        let store = match Store::open(&dir) { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(&dir, &e); return Err(windows::core::Error::empty()) } };
+        let opened = private::home().map_or_else(|| Store::open(&dir), Store::open_private);
+        let store = match opened { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(&dir, &e); return Err(windows::core::Error::empty()) } };
         let shield = Arc::new(Shield::open(&dir));
         let session = store.session();
         let place = &session["window"];
@@ -211,7 +214,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
             restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -296,6 +299,7 @@ impl Browser {
             Ok(view) => {
                 b.mark("Oberfläche angelegt");
                 if let Err(e) = view.make_ui(&env2, "index.html", false) { return b.no_engine(&e) }
+                private::engine(&view.web);
                 b.watch_keys(&view, None);
                 page::watch_ui(&view.web);
                 page::color_scheme(b, &view.web);
@@ -366,7 +370,7 @@ impl Browser {
     fn tab_json(&self, t: &Tab) -> Value { t.json(t.id == self.active || self.partner(t.id) == Some(self.active), self.env.is_none()) }
     /// Alles, was die Tab-Leiste zeigt.
     fn strip(&self) -> Value {
-        json!({"tabs": self.tabs.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json()})
+        json!({"tabs": self.tabs.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(), "active": self.active, "groups": self.groups.json(), "aside": self.groups.aside_json(), "split": self.pairs_json(), "closed": self.closed.len()})
     }
     /// Tabs oder Gruppen haben sich geändert.
     pub fn changed(&self) {
@@ -380,12 +384,13 @@ impl Browser {
     }
     /// Seitentitel für Taskleiste und Alt+Tab.
     fn name_window(&self) {
+        let name = if !private::on() { brand::NAME.into() } else { format!("{} ({})", brand::NAME, if self.german() { "Privat" } else { "Private" }) };
         let title = match self.tab(self.active) {
             Some(t) if t.internal() => page_name(&t.url, self.german()).unwrap_or_default(),
             Some(t) => &t.title,
             None => "",
         };
-        let title = if title.is_empty() { brand::NAME.into() } else { format!("{title} – {}", brand::NAME) };
+        let title = if title.is_empty() { name } else { format!("{title} – {name}") };
         unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&title).as_ptr())) }
     }
     fn win_state(&self) -> Value {
@@ -393,6 +398,8 @@ impl Browser {
                "page_fullscreen": self.full_page, "dark": self.dark()})
     }
     pub fn dark(&self) -> bool {
+        // Das private Fenster ist immer dunkel, damit man es nie verwechselt.
+        if private::on() { return true }
         match self.settings["theme"].as_str() { Some("dark") => true, Some("light") => false, _ => window::dark_mode() }
     }
 
@@ -846,6 +853,7 @@ impl Browser {
     /// Trägt die Seite in den Verlauf ein. Ihr Titel gehört auch in die Sitzung, spätere Titelwechsel nicht: Manche Seiten blinken damit.
     pub fn visited(&self, id: u32, title: String) {
         self.save_soon();
+        if private::on() { return }
         let Some(t) = self.tab(id).filter(|t| t.view.is_some() && !t.url.starts_with("view-source:")) else { return };
         let (store, url) = (self.store.clone(), t.url.clone());
         // Die Anzeige eines PDFs heißt anfangs nur „PDF“.
@@ -878,7 +886,9 @@ impl Browser {
     /// Legt eine Webseite an ihren Platz, ohne sie zu zeigen.
     pub fn place(&self, id: u32, view: &View) {
         // Im Mini-Player bestimmt der die Größe.
-        if view.parent() == self.hwnd { view.bounds(self.area_of(id)) }
+        if view.parent() != self.hwnd { return }
+        view.hole(self.find_box.filter(|f| f.0 == id).map(|f| f.1));
+        view.bounds(self.area_of(id));
     }
     /// Platz für Webseiten in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
@@ -907,6 +917,14 @@ impl Browser {
     pub fn window_active(&mut self, active: bool) {
         if active { turbo::back(self); mini::main_back(self) } else { self.overlay.hide(); full::settle(self); mini::main_left(self) }
         self.emit("focus", json!(active));
+    }
+    /// Ein privates Fenster hat ein Lesezeichen gesetzt oder gelöscht.
+    pub fn bookmarks_changed(&self) {
+        let store = self.store.clone();
+        background(move || {
+            store.refresh();
+            ui_thread::remote(|b| b.emit("bookmarks", Value::Null));
+        });
     }
     pub fn theme_changed(&mut self) {
         let dark = self.dark();
@@ -1105,6 +1123,12 @@ impl Browser {
                         }
                     }
                     args.SetHandled(true)?;
+                    if name == "private" {
+                        let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                        args.PhysicalKeyStatus(&mut status)?;
+                        // Gehalten soll nicht ein Fenster nach dem anderen aufgehen.
+                        if status.WasKeyDown.as_bool() { return Ok(()) }
+                    }
                     let name = if name == "palette" && tab.is_some() { "palette.page" } else { name };
                     ui_thread::later(move |b| b.shortcut(name));
                 }
@@ -1140,6 +1164,7 @@ impl Browser {
             "last" => pick(self, n - 1),
             "open_file" => open_file::ask(self, None),
             "address" => self.focus_address(),
+            "private" => private::open(self, None),
             "fullscreen" => self.toggle_fullscreen(),
             "window_menu" => caption::ask_menu(self.hwnd),
             "window_close" => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default()) },
@@ -1193,7 +1218,7 @@ impl Browser {
                 ai_bridge::end_all(self);
                 let mut all = self.strip();
                 for (key, value) in [("brand", json!(brand::NAME)), ("version", json!(brand::VERSION)), ("language", json!(language())), ("settings", self.settings.clone()),
-                    ("win", self.win_state()), ("extensions", extensions::json(self)), ("blocked_total", json!(self.store.blocked_total()))] { all[key] = value }
+                    ("win", self.win_state()), ("extensions", extensions::json(self)), ("blocked_total", json!(self.store.blocked_total())), ("private", json!(private::on()))] { all[key] = value }
                 return reply.send(Ok(all));
             }
             // Oberfläche hat ihr erstes Bild gezeichnet.
@@ -1201,11 +1226,14 @@ impl Browser {
                 self.mark("Erstes Bild");
                 if self.tab(self.active).is_some_and(Tab::internal) { self.focus_content() }
                 if let Some(env) = self.env.clone() { self.overlay.prepare(&env, self.hwnd) }
-                update::painted(self);
+                private::painted(self);
+                self.name_window();
+                if !private::on() { update::painted(self) }
             }
             "app.focus" => self.focus(args["to"] == "bar"),
             "app.open_file" => open_file::ask(self, None),
             "app.quit" => self.quit(),
+            "app.private" => private::open(self, None),
             "app.is_default" | "app.default_browser" | "tab.mute" => return page::command(self, cmd, args, reply),
             "tab.new" => {
                 let url = args["url"].as_str().map_or(START.into(), |u| resolve(u, self.settings["search"].as_str().unwrap_or("")));
@@ -1215,6 +1243,8 @@ impl Browser {
             "tab.select" => self.select(id),
             "tab.focus" => self.focus_page(),
             "tab.close" => self.close(id),
+            "tab.closed" => return reply.send(Ok(groups::closed(self))),
+            "tab.reopen" if args["closed"].is_u64() => groups::reopen_entry(self, args["closed"].as_u64().unwrap_or(0) as u32),
             "tab.reopen" => groups::reopen(self, args["group"].as_u64().map(|v| v as u32)),
             "tab.move" => if self.tab(id).is_some() {
                 let index = args["index"].as_u64().unwrap_or(0) as usize;
@@ -1253,6 +1283,13 @@ impl Browser {
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
                 split::refresh(self);
                 self.arrange();
+            }
+            // Platz für das Suchfeld, das die Oberfläche über eine Seite zeichnet. Ohne `w` ist er wieder zu.
+            "layout.find" => {
+                let s = window::scale(self.hwnd);
+                let px = |k: &str| args[k].as_f64().map(|v| (v.clamp(0.0, 4000.0) * s).round() as i32);
+                self.find_box = px("w").zip(px("h")).map(|(w, h)| (args["tab"].as_u64().unwrap_or(0) as u32, Hole { w, h, top: px("top").unwrap_or(0), right: px("right").unwrap_or(0), round: px("round").unwrap_or(0) }));
+                for t in &self.tabs { if let Some(v) = &t.view && v.parent() == self.hwnd { v.hole(self.find_box.filter(|f| f.0 == t.id).map(|f| f.1)) } }
             }
             "overlay.ready" => {
                 self.overlay.loaded();
@@ -1297,6 +1334,7 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (true, false, false, VK_O) => "open_file",
         (true, false, false, VK_W) | (true, false, false, VK_F4) => "close",
         (true, true, false, VK_T) => "reopen",
+        (true, true, false, VK_N) => "private",
         (true, false, false, VK_TAB) | (true, false, false, VK_NEXT) => "next",
         (true, true, false, VK_TAB) | (true, false, false, VK_PRIOR) => "previous",
         (true, false, false, VK_L) | (false, false, true, VK_D) | (false, false, false, VK_F6) => "address",
@@ -1369,6 +1407,7 @@ mod tests {
         assert_eq!(key(VK_SUBTRACT, true, false), Some("page.zoom_out"));
         assert_eq!(key(VK_0, true, false), Some("page.zoom_reset"));
         assert_eq!(key(VK_G, true, true), Some("page.find_previous"));
+        assert_eq!(key(VK_N, true, true), Some("private"));
         assert_eq!(key(VK_I, true, true), Some("page.devtools"));
         assert_eq!(key(VK_K, true, false), Some("palette"));
         assert_eq!(key(VK_K, true, true), Some("palette"));

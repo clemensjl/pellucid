@@ -1,8 +1,9 @@
 // Einstellungen: eine Seite, durchsuchbar, jede Änderung gilt sofort.
 import sheet from './settings.css' with { type: 'css' };
 import './settings-texts.js';
-import { h, icon, style, toggle, select, choice, busy, ask, toast, empty, num, locale } from './kit.js';
+import { h, icon, style, toggle, select, choice, busy, toast, empty, num, locale } from './kit.js';
 import { importer } from './import.js';
+import { clear } from './clear.js';
 import { save, enginePick, defaultBrowser, state as line } from './rows.js';
 import { updates } from './update.js';
 import { extras } from './settings-extras.js';
@@ -20,7 +21,14 @@ export function render(root, ctx) {
     h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`))), control);
   const flip = (id, key, fallback = true, words = '') => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })), { words });
 
+  /** Im privaten Fenster fehlt, was hier nichts bewirkt oder nur zum normalen gehört. */
   function groups() {
+    const all = everything();
+    if (!state.private) return all;
+    const not = ['restore', 'default', 'import', 'theme', 'tint', 'clear', 'variant', 'passwords'].map((id) => t(`set.${id}`));
+    return all.map(([id, rows]) => [id, rows.filter((r) => r && !not.includes(r.querySelector('h3')?.textContent))]).filter(([id, rows]) => id !== 'ai' && rows.length);
+  }
+  function everything() {
     const s = state.settings;
     return [
       ['general', [
@@ -28,6 +36,8 @@ export function render(root, ctx) {
         row('search', enginePick(ctx), { wide: true, words: 'google duckduckgo bing brave ecosia startpage' }),
         flip('suggest', 'search_suggest'),
         row('default', defaultBrowser(ctx), { words: 'windows standard default' }),
+        folder(),
+        flip('ask', 'download_ask', false, 'speichern unter download herunterladen save as'),
         row('import', importer(ctx), { wide: true, words: 'chrome edge firefox comet brave opera vivaldi arc safari zephium lesezeichen bookmarks verlauf history import datei file html passwort password umziehen' }),
         row('language', select(t('set.language'), [['auto', t('set.language_auto')], ['de', 'Deutsch'], ['en', 'English']], s.language, async (v) => {
           await set('language', v); setLanguage(v, state.language); draw(); root.querySelector('[data-id="language"] select')?.focus();
@@ -42,7 +52,7 @@ export function render(root, ctx) {
         flip('shield', 'shield'),
         lists(),
         flip('passwords', 'save_passwords', true, 'passwort kennwort password formular adresse autofill ausfüllen speichern save'),
-        row('clear', h('button.pg-btn', { onclick: clear }, t('set.clear_go')), { words: 'cookies cache verlauf history passwort password berechtigungen kamera permissions löschen delete' }),
+        row('clear', h('button.pg-btn', { onclick: () => clear(ctx) }, t('set.clear_go')), { words: 'cookies cache verlauf history passwort password berechtigungen kamera permissions löschen delete' }),
       ]],
       ['tabs', [
         flip('mini', 'mini_player'),
@@ -56,7 +66,7 @@ export function render(root, ctx) {
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
         h('p.pg-about-name', {}, h('img', { src: '/logo.svg', alt: '', width: 32, height: 32 }), h('span', {}, h('strong', {}, state.brand), ` ${state.version}`)), h('p.pg-note.pg-text', {}, t('set.about_text')),
         h('details', {}, h('summary.pg-note', {}, t('set.about_more')), h('p.pg-note.pg-text', {}, t('set.about_tech'))),
-        h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...updates(ctx)]],
+        h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...(state.private ? [] : updates(ctx))]],
     ];
   }
 
@@ -64,6 +74,18 @@ export function render(root, ctx) {
   function more() {
     const el = h('div', { 'data-find': 'ki ai anbieter provider modell model schlüssel key kurzbefehle commands claude openai codex ollama lm studio' });
     import('./settings-ai.js').then((m) => el.isConnected && el.append(...m.rows(ctx)), (e) => el.append(line('bad', t('pg.error', { why: e.message }))));
+    return el;
+  }
+
+  /** Zeigt den Ordner selbst statt einer Beschreibung. */
+  function folder() {
+    const at = h('p.pg-note.pg-path', {}, '\u00a0');
+    call('download.dir').then((dir) => { at.textContent = dir; }, () => { at.textContent = t('set.downloads_text'); });
+    const again = () => { draw(); [...root.querySelectorAll('[data-id="downloads"] button')].at(-1)?.focus(); };
+    const pick = h('button.pg-btn', { onclick: () => busy(pick, t('set.downloads_wait'), () => call('download.choose')).then((all) => { if (all) { state.settings = all; again(); } }, (e) => toast(ctx, t('pg.error', { why: e.message }))) }, t('set.downloads_go'));
+    const el = row('downloads', h('div.pg-act', {}, state.settings.download_dir && h('button.pg-btn', { onclick: () => set('download_dir', '').then(again) }, t('set.downloads_reset')), pick), { words: 'ordner speicherort herunterladen folder location save' });
+    el.dataset.id = 'downloads';
+    el.querySelector('.pg-note').replaceWith(at);
     return el;
   }
 
@@ -77,24 +99,12 @@ export function render(root, ctx) {
     return h('div.pg-row', { 'data-find': `${t('set.lists')} filter easylist update`.toLowerCase() }, h('div.pg-row-text', {}, h('h3', {}, t('set.lists')), text), btn);
   }
 
-  async function clear() {
-    const kinds = ['history', 'cookies', 'cache', 'passwords', 'permissions'], boxes = kinds.map((k) => h('input', { type: 'checkbox', id: `pg-clear-${k}` }));
-    const ok = await ask({
-      title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('set.clear_no'),
-      body: h('div', {}, kinds.map((k, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${k}`)), h('small', {}, t(`set.clear_${k}_text`))))),
-    });
-    const what = kinds.filter((_, i) => boxes[i].checked);
-    if (!ok) return;
-    if (!what.length) return toast(ctx, t('set.clear_nothing'));
-    call('data.clear', { what }).then(() => toast(ctx, t('set.clear_done')), (e) => toast(ctx, t('pg.error', { why: e.message })));
-  }
-
   const body = h('div.pg-doc-in');
   function draw() {
     const at = root.scrollTop;
     const find = h('input.pg-input', { type: 'search', value: query, placeholder: t('set.find'), 'aria-label': t('set.find'), oninput: (e) => { query = e.target.value; filter(); } });
     body.replaceChildren(
-      h('header.pg-head', {}, h('div', {}, h('h1', {}, t('set.title')), h('p.pg-note', {}, t('set.title_text'))), h('div.pg-find', {}, icon('search'), find)),
+      h('header.pg-head', {}, h('div', {}, h('h1', {}, t('set.title')), h('p.pg-note', {}, t(state.private ? 'private.settings' : 'set.title_text'))), h('div.pg-find', {}, icon('search'), find)),
       ...groups().map(([id, rows]) => h('section.pg-group', { 'aria-labelledby': `pg-g-${id}` }, h('h2', { id: `pg-g-${id}` }, t(`set.${id}`)), h('div.pg-rows', {}, rows))),
       h('div.pg-nothing', { role: 'status' }));
     filter();

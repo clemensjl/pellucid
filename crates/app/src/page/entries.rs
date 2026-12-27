@@ -29,6 +29,8 @@ pub struct Seen {
     pub ai: bool,
     /// Zwei Seiten nebeneinander haben Platz.
     pub wide: bool,
+    /// Schon im privaten Fenster. Dort ist jeder Tab privat.
+    pub private: bool,
     /// Kennung, Name und Farbe.
     pub groups: Vec<(u32, String, String)>,
 }
@@ -39,6 +41,8 @@ pub enum Act {
     Command(i32),
     Open(String),
     Beside(String),
+    /// In einem privaten Fenster.
+    Private(String),
     /// Ohne Kennung in eine neue Gruppe.
     Group(String, Option<u32>),
     Search(String),
@@ -111,6 +115,7 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
     if link && s.tab {
         one.push(Entry::new(say("Link in neuem Tab öffnen", "Open link in new tab"), "tab", Act::Open(s.link.clone())));
         one.push(Entry::new(say("Link daneben öffnen", "Open link side by side"), "split", Act::Beside(s.link.clone())).off(!s.wide));
+        if !s.private && !s.link.starts_with("blob:") { one.push(Entry::new(say("Link in privatem Fenster öffnen", "Open link in private window"), "private", Act::Private(s.link.clone()))) }
         let fresh = Entry::new(say("Neue Gruppe", "New group"), "plus", Act::Group(s.link.clone(), None));
         if s.groups.is_empty() { one.push(Entry { label: say("Link in neuer Gruppe öffnen", "Open link in new group"), icon: "group", ..fresh }) }
         else {
@@ -231,7 +236,11 @@ mod tests {
         let menu = |link: &str| { let mut acts = vec![]; json(page(&Seen { items: items(&["copyLinkLocation"]), link: link.into(), tab: true, wide: true, ..Default::default() }), &mut acts); acts };
         assert_eq!(menu("javascript:alert(1)"), [Act::Command(100)]);
         assert_eq!(menu("file:///C:/x"), [Act::Command(100)]);
-        assert_eq!(menu("https://a.at/"), [Act::Open("https://a.at/".into()), Act::Beside("https://a.at/".into()), Act::Group("https://a.at/".into(), None), Act::Command(100)]);
+        assert_eq!(menu("https://a.at/"), [Act::Open("https://a.at/".into()), Act::Beside("https://a.at/".into()), Act::Private("https://a.at/".into()), Act::Group("https://a.at/".into(), None), Act::Command(100)]);
+        // Im privaten Fenster ist jeder Tab schon privat.
+        let mut acts = vec![];
+        json(page(&Seen { link: "https://a.at/".into(), tab: true, private: true, ..Default::default() }), &mut acts);
+        assert!(!acts.contains(&Act::Private("https://a.at/".into())));
     }
     #[test]
     fn fields_offer_no_ai_and_no_navigation() {

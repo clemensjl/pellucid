@@ -1,4 +1,4 @@
-// Stellt die App für die Vorschau nach. ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?many=40 (so viele Tabs), ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside, ?split (Tab 2 und 3 nebeneinander, ?split=start: zwei Startseiten)
+// Stellt die App für die Vorschau nach. ?private (privates Fenster), ?ext (Erweiterungen), ?ext=wait (Update fragt), ?setup, ?lite, ?dark, ?light, ?en, ?tab=url, ?many, ?many=40 (so viele Tabs), ?active=id, ?marks, ?long, ?groups, ?groups=200 (200 Tabs in 10 Gruppen), ?aside, ?split (Tab 2 und 3 nebeneinander, ?split=start: zwei Startseiten)
 // Das Overlay liegt als Rahmen über der Seite und spricht über das Elternfenster.
 (() => {
   if (parent !== window && parent.mock) {
@@ -52,7 +52,8 @@
     s.tabs = out;
     s.groups = s.groups.filter((g) => out.some((t) => t.group === g.id));
   };
-  const tabs = () => { tidy(); emit('tabs', structuredClone({ tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside.map(({ tabs, ...a }) => a), split: s.split })); };
+  const tabs = () => { tidy(); emit('tabs', structuredClone({ tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside.map(({ tabs, ...a }) => a), split: s.split, closed: gone().length })); };
+  const gone = () => (q.has('nothing') ? [] : [['https://www.willhaben.at/', 'Schreibtisch, höhenverstellbar'], ['https://de.wikipedia.org/wiki/Glas', q.has('long') ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft in der Wikipedia' : 'Glas – Wikipedia'], 0, ['https://orf.at/', 'news.ORF.at'], ['https://ohnetitel.example/', ''], ['https://git.htl-klu.at/', 'GitLab'], ['https://a.example/', 'Angebot']].map((x, i) => (x ? { id: 9 - i, time: Date.now() - i * 4e5, url: x[0], title: x[1], favicon: '', count: 1, whole: false, name: '', color: '' } : { id: 9 - i, time: Date.now() - i * 4e5, url: 'https://moodle.example/', title: 'Moodle', favicon: '', count: 4, whole: true, name: 'Schule', color: 'teal' })));
   const shift = (ids, index) => { const moved = s.tabs.filter((t) => ids.includes(t.id)); s.tabs = s.tabs.filter((t) => !ids.includes(t.id)); s.tabs.splice(index, 0, ...moved); };
   const away = (gone) => { if (gone.includes(s.active)) s.active = (s.tabs.find((t) => !gone.includes(t.id) && !s.groups.some((g) => g.id === t.group && g.collapsed)) ?? { id: handlers['tab.new']({}) }).id; };
   const take = (id) => { const g = s.groups.find((g) => g.id === id), all = s.tabs.filter((t) => t.group === id); away(all.map((t) => t.id)); s.tabs = s.tabs.filter((t) => t.group !== id); return { ...g, tabs: all, count: all.length, time: Date.now(), title: all[0]?.title }; };
@@ -73,7 +74,8 @@
     'ext.remove': (a) => { s.extensions.list = s.extensions.list.filter((e) => e.id !== a.id); ext(); }, 'ext.check': () => later(0, 900), 'ext.accept': (a) => ext(a.id, { waiting: null }), 'ext.decline': (a) => ext(a.id, { waiting: null }),
     'ext.look': () => (q.get('ext') === 'bad' ? Promise.reject(new Error('signature')) : later({ ...extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2'), restart: true }, 900)), 'ext.folder': () => later({ ...extension('f', 'Meine Erweiterung', '#063'), restart: false }, 300),
     'ext.install': async () => { await later(0, 600); s.extensions.list.push(extension('e', 'NordPass® Password Manager & Digital Vault', '#00bdb2')); emit('ext', { ...structuredClone(s.extensions), news: { kind: 'added', id: 'e'.repeat(32), name: 'NordPass® Password Manager & Digital Vault' } }); },
-    'app.boot': () => ({ brand: 'Pellucid', version: '0.0.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, win, extensions: structuredClone(s.extensions), blocked_total: 18423 }),
+    'app.boot': () => ({ brand: 'Pellucid', version: '0.0.0', language: 'de-AT', settings: s.settings, tabs: s.tabs, active: s.active, groups: s.groups, aside: s.aside, split: s.split, closed: gone().length, win, extensions: structuredClone(s.extensions), blocked_total: 18423, private: q.has('private') }),
+    'app.private': () => null, 'tab.closed': () => gone(),
     'tab.new': (a) => { const id = Math.max(...s.tabs.map((t) => t.id)) + 1; s.tabs.push(tab(id, a.url ?? 'pellucid:start', '')); if (!a.background) s.active = id; tabs(); return id; },
     'tab.select': (a) => { s.active = a.id; const g = s.groups.find((g) => g.id === s.tabs.find((t) => t.id === a.id)?.group); if (g) g.collapsed = false; tabs(); },
     'group.new': (a) => { const id = Math.max(0, ...s.groups.map((g) => g.id)) + 1; const at = s.tabs.findIndex((t) => t.id === a.tabs[0]); group(id, a.name ?? '', 'green'); s.tabs.forEach((t) => { if (a.tabs.includes(t.id)) t.group = id; }); shift(a.tabs, at); tabs(); return id; },
@@ -158,8 +160,9 @@
     }),
     'import.cancel': () => s.stopImport?.(), 'import.file': () => ({ bookmarks: 57, history: 0, new_bookmarks: 0, new_history: 0, capped: false, search: null, missing: [] }),
     'download.list': () => q.has('none') ? [] : [{ id: 1, name: 'handbuch.pdf', url: 'https://example.com/handbuch.pdf', received: 4e6, total: 9e6, state: 'running' }, { id: 2, name: 'Protokoll der Vereinssitzung im November endgültige Fassung.docx', url: 'https://example.com/h.docx', received: 84e3, total: 84e3, state: 'done' }],
+    'download.dir': () => s.settings.download_dir || 'C:\\Users\\du\\Downloads', 'download.choose': () => { s.settings.download_dir = 'D:\\Sehr langer Ordnername für Unterlagen aus der Schule\\Netzwerktechnik\\Downloads'; emit('settings', s.settings); return s.settings; },
     'download.restore': () => handlers['download.list'](),
-    'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
+    'page.is_pdf': () => q.has('pdf'), 'page.find': () => ({ current: 1, total: 7 }), 'page.zoom': () => ({ percent: 110 }), 'app.is_default': () => false,
     'update.status': () => ({ phase: 'none', current: '0.0.0', version: null, notes: null, progress: 0, error: '', checked: Date.now() - 36e5, portable: q.has('portable'), bad: null, back: false, url: 'https://example.com/', ...s.update }),
     'update.check': () => { s.update = { phase: 'ready', version: '0.0.1', notes: { de: 'Schnellerer Start.\nMini-Player für Videos.', en: 'Faster start.\nMini player for videos.' } }; emit('update', handlers['update.status']()); },
     'preload.address': () => null,

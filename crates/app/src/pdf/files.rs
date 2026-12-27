@@ -3,12 +3,12 @@ use pellucid_pdf::stream::Stream;
 use serde_json::{Value, json};
 use std::{fs::{File, OpenOptions}, io::Write, os::windows::fs::{FileExt, OpenOptionsExt}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use windows::{
-    Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}},
-    core::{HSTRING, PCWSTR, w},
+    Win32::{System::Com::*, UI::Shell::*},
+    core::PCWSTR,
 };
 
 use super::{Doc, SERVED, Source, ask, belongs, event, is_head, same, saved};
-use crate::{background, browser::Browser, ui_thread, wide};
+use crate::{background, browser::Browser, file_dialog::{self, Ask}, private, ui_thread, wide};
 
 // ---- Gemerktes: letzte Stelle je Datei, Unterschriften
 
@@ -30,6 +30,7 @@ pub fn load_book(dir: &Path) -> Value {
 fn write_book(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
+    if private::on() { return }
     let Some(book) = b.pdf.book.as_ref().filter(|b| b.is_object()) else { return };
     let (file, text, nr) = (b.dir.join("pdf.json"), book.to_string(), NEXT.fetch_add(1, Ordering::Relaxed));
     background(move || {
@@ -60,12 +61,16 @@ pub fn keep_place(b: &mut Browser, tab: u32, v: &Value) {
     }
     write_book(b);
 }
-pub fn forget_places(b: &mut Browser) {
-    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) { book["places"] = json!({}); return write_book(b) }
+/// Vergisst die Lesestellen seit `since` (ms seit 1970).
+pub fn forget_places(b: &mut Browser, since: u64) {
+    if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) {
+        if let Some(all) = book["places"].as_object_mut() { all.retain(|_, place| place["t"].as_u64().is_some_and(|t| (t + 1) * 1000 <= since)) }
+        return write_book(b);
+    }
     let dir = b.dir.clone();
     background(move || {
         let book = load_book(&dir);
-        ui_thread::remote(move |b| if book.is_object() { b.pdf.book = Some(book); forget_places(b) });
+        ui_thread::remote(move |b| if book.is_object() { b.pdf.book = Some(book); forget_places(b, since) });
     });
 }
 pub fn signs(b: &Browser) -> Value { b.pdf.book.as_ref().map_or(Value::Null, |book| book["signs"].clone()) }
@@ -74,31 +79,6 @@ pub fn keep_signs(b: &mut Browser, list: &Value) {
     if let Some(book) = b.pdf.book.as_mut().filter(|b| b.is_object()) { book["signs"] = list.clone(); write_book(b) }
 }
 
-// ---- Dialoge
-
-fn dialog(owner: isize, save: Option<&str>, title: &str) -> Option<PathBuf> {
-    unsafe {
-        let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let pick = || -> windows::core::Result<PathBuf> {
-            let dialog: IFileDialog = if save.is_some() { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)? } else { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
-            let title = wide(title);
-            dialog.SetTitle(PCWSTR(title.as_ptr()))?;
-            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF"), pszSpec: w!("*.pdf") }])?;
-            dialog.SetDefaultExtension(w!("pdf"))?;
-            if let Some(name) = save { dialog.SetFileName(&HSTRING::from(name))? }
-            let more = if save.is_some() { FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST } else { FOS_FILEMUSTEXIST };
-            dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | more)?;
-            dialog.Show(Some(HWND(owner as _)))?;
-            let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let path = name.to_hstring().to_os_string();
-            CoTaskMemFree(Some(name.0 as _));
-            Ok(path.into())
-        };
-        let path = pick().ok();
-        if ready { CoUninitialize() }
-        path
-    }
-}
 /// Ein Name, den Windows annimmt.
 fn clean(name: &str) -> String {
     let name: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(120).collect();
@@ -236,7 +216,7 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
     let name = if edited && d.file.is_none() { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
     let (owner, title) = (b.hwnd.0 as isize, if german { "PDF speichern" } else { "Save PDF" });
     background(move || {
-        let Some(path) = dialog(owner, Some(&name), title) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
+        let Some(path) = file_dialog::ask(owner, title, Ask::SavePdf(&name)) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
         let told = move |r: std::io::Result<PathBuf>| {
             let path = r.as_ref().ok().cloned();
             let v = match &r {
@@ -296,7 +276,7 @@ pub fn attach(d: &mut Doc, nr: u32, stream: Arc<Stream>, path: PathBuf) {
 pub fn append(b: &mut Browser, tab: u32, id: u64) {
     let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Append PDF" });
     background(move || {
-        let Some(path) = dialog(owner, None, title) else { return };
+        let Some(path) = file_dialog::ask(owner, title, Ask::OpenPdf) else { return };
         let stream = whole(&path);
         ui_thread::remote(move |b| {
             let Some(stream) = stream else { return event(b, tab, json!({"ev": "file"})) };

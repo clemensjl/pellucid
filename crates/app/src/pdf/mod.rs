@@ -564,6 +564,7 @@ pub fn page_command(b: &mut Browser, tab: u32, cmd: &str, args: &Value, reply: R
             event(b, tab, json!({"ev": "zoom", "delta": args["delta"]}));
         }
         "page.zoom" => reply.send(Ok(json!({"percent": d.percent}))),
+        "page.save_as" => { event(b, tab, json!({"ev": "press", "what": "save"})); reply.ok() }
         _ => { event(b, tab, json!({"ev": "print"})); reply.ok() }
     }
 }
@@ -609,7 +610,7 @@ pub fn jump(b: &mut Browser, tab: u32, quote: &str) -> bool {
     event(b, tab, json!({"ev": "jump", "text": quote}));
     true
 }
-pub fn forget_places(b: &mut Browser) { files::forget_places(b); drafts::forget_all(b) }
+pub fn forget_places(b: &mut Browser, since: u64) { files::forget_places(b, since); drafts::forget_since(b, since) }
 
 // ---- Die Anzeige
 

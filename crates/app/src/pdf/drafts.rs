@@ -11,8 +11,8 @@ use crate::{background, browser::Browser, ui_thread};
 const LIFE: Duration = Duration::from_secs(30 * 24 * 3600);
 const MOST: usize = 32 << 20;
 
-/// Dürfen Entwürfe auf die Platte? Der eine Schalter für private Fenster: Dort muss das `false` sein.
-fn allowed(_: &Browser) -> bool { true }
+/// Dürfen Entwürfe auf die Platte? In privaten Fenstern nie.
+fn allowed() -> bool { !crate::private::on() }
 
 fn place(dir: &Path, key: &str) -> PathBuf { dir.join("pdf").join(format!("draft-{key}.json")) }
 
@@ -74,7 +74,7 @@ fn missing(d: &Doc) -> Option<Vec<Value>> { Some(d.steps.get(usize::try_from(d.k
 fn write(b: &mut Browser, tab: u32) {
     let Some(d) = b.pdf.docs.get(&tab) else { return };
     // Ein PDF aus einem Formular oder nur aus der Seite ist unter seiner Adresse nicht wiederzufinden.
-    if !d.dirty || d.only_here || !d.offered || !allowed(b) || taken(b, tab, &d.url) { return }
+    if !d.dirty || d.only_here || !d.offered || !allowed() || taken(b, tab, &d.url) { return }
     let (Some(steps), Some(source)) = (missing(d), d.source.clone()) else { return forget(b, tab) };
     let (saved, extra, dir, key) = (d.file.clone(), d.extra.clone(), b.dir.clone(), files::key(&d.url));
     if let Some(d) = b.pdf.docs.get_mut(&tab) { d.draft = true }
@@ -125,7 +125,7 @@ pub fn offer(b: &mut Browser, tab: u32, id: u64, nr: Value) {
         if let Some(d) = same(b, tab, id) { d.offered = true }
         tell(b, tab, json!({"id": nr, "ok": v}).to_string());
     };
-    let Some(source) = source.filter(|_| allowed(b) && !taken(b, tab, &url)) else { return answer(b, Value::Null) };
+    let Some(source) = source.filter(|_| allowed() && !taken(b, tab, &url)) else { return answer(b, Value::Null) };
     let file = place(&b.dir, &files::key(&url));
     background(move || {
         let found = if file.exists() { read(&file, of_source(&source)) } else { Err(false) };
@@ -158,9 +158,14 @@ pub fn sweep(dir: &Path) {
     }
 }
 /// Mit dem Verlauf gehen auch die Entwürfe, außer von PDFs, an denen gerade gearbeitet wird.
-pub fn forget_all(b: &Browser) {
+/// Letzte Änderung in Millisekunden. Unbekannt gilt als eben erst.
+fn written(path: &Path) -> u64 {
+    path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(u64::MAX, |d| d.as_millis() as u64)
+}
+/// `since` in Millisekunden: Nur Entwürfe ab dann, 0 heißt alle.
+pub fn forget_since(b: &Browser, since: u64) {
     let (dir, open): (_, Vec<_>) = (b.dir.clone(), b.pdf.docs.values().filter(|d| d.draft).map(|d| place(&b.dir, &files::key(&d.url))).collect());
-    background(move || for f in drafts(&dir) { if !open.contains(&f.path()) { _ = std::fs::remove_file(f.path()) } });
+    background(move || for f in drafts(&dir) { if !open.contains(&f.path()) && written(&f.path()) >= since { _ = std::fs::remove_file(f.path()) } });
 }
 
 #[cfg(test)]

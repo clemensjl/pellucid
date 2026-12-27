@@ -28,6 +28,15 @@ export function pageRow(ctx, e, label, drop) {
   return el;
 }
 
+/** Zeile für einen geschlossenen Tab oder eine geschlossene Gruppe. Ein Klick holt genau das zurück. */
+export function closedRow({ call, t }, c) {
+  const tabs = c.count === 1 ? t('group.tab') : t('group.tabs', { n: c.count });
+  return h('div.pg-item', {}, h('button.pg-item-main', { title: c.whole ? tabs : c.url, onclick: () => call('tab.reopen', { closed: c.id }) },
+    h('time', {}, new Date(c.time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })),
+    c.whole ? h('span.pg-dot', { style: `--group: var(--group-${c.color})` }) : site(c.url, c.favicon),
+    h('span.pg-item-title', {}, c.whole ? c.name || t('group.unnamed') : c.title || c.url), h('span.pg-item-host', {}, c.whole ? tabs : hostOf(c.url))));
+}
+
 /** Nimmt eine Zeile heraus und gibt zurück, wie sie wieder hineinkommt. Leere Gruppen verschwinden mit. */
 export function lift(el) {
   const day = el.closest('.pg-group'), next = el.nextElementSibling ?? el.previousElementSibling;

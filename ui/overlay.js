@@ -31,6 +31,7 @@ on('overlay.show', async (a) => {
   now = { ...a };
   setLanguage(a.ui?.language ?? 'auto', a.ui?.system ?? 'de');
   document.documentElement.dataset.theme = a.ui?.theme ?? '';
+  document.documentElement.toggleAttribute('data-private', !!a.ui?.private);
   let mod;
   try { mod = await load(a.kind); } catch (e) { console.warn(e.message); return hide(); }
   if (now?.nr !== a.nr) return;
@@ -48,6 +49,7 @@ on('overlay.warm', async (a) => {
   const frame = () => new Promise((done) => { requestAnimationFrame(done); setTimeout(done, 200); });
   setLanguage(a.ui?.language ?? 'auto', a.ui?.system ?? 'de');
   document.documentElement.dataset.theme = a.ui?.theme ?? '';
+  document.documentElement.toggleAttribute('data-private', !!a.ui?.private);
   const mod = await load(a.kind).catch(() => null);
   if (mod && !now) {
     root.className = 'in';

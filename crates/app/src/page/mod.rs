@@ -21,7 +21,7 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, icons, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, groups, icons, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
@@ -89,7 +89,7 @@ fn tick(b: &mut Browser) {
 fn save(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
-    if !b.page.loaded { return }
+    if !b.page.loaded || private::on() { return }
     let (file, nr) = (b.dir.join("page.json"), NEXT.fetch_add(1, Ordering::Relaxed));
     let data = json!({"zoom": b.page.zoom, "downloads": b.page.downloads.saved()}).to_string();
     background(move || {
@@ -188,6 +188,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
+        downloads::folder(b, web);
 
         let web8: ICoreWebView2_8 = web.cast()?;
         if b.tab(tab).is_some_and(|t| t.muted) { web8.SetIsMuted(true)? }
@@ -360,6 +361,8 @@ pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 pub fn settings_changed(b: &Browser) {
     // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
     for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
+    // Ohne offene Website übernimmt ihn die nächste.
+    if let Some(v) = b.tabs.iter().find_map(|t| t.view.as_ref()) { downloads::folder(b, &v.web) }
     for v in b.tabs.iter().filter_map(|t| t.view.as_ref()) { save_forms(&v.web, b.settings["save_passwords"] != false) }
 }
 
@@ -612,7 +615,7 @@ fn answer_find(b: &mut Browser, id: u32) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let id = args["id"].as_u64().map_or(b.active, |v| v as u32);
     if cmd.starts_with("download.") { return downloads::command(b, cmd, args, reply) }
-    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print") { return pdf::page_command(b, id, cmd, args, reply) }
+    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print" | "page.save_as") { return pdf::page_command(b, id, cmd, args, reply) }
     let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
     match cmd {
         "page.find" => {
@@ -629,6 +632,14 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.is_pdf" => return reply.send(Ok(json!(pdf::shows(b, id)))),
+        // Den Dialog zeigt WebView2 selbst, samt der Wahl zwischen ganzer Seite und nur HTML.
+        "page.save_as" => if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_25>().ok()) {
+            let done = ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())));
+            if let Err(e) = unsafe { web.ShowSaveAsUI(&done) } { return reply.send(Err(e.message())) }
+        },
+        // Eine für alle Tabs, darum über die Oberfläche: Die gibt es auch auf der Startseite.
+        "page.tasks" => if let Some(web) = b.ui.as_ref().and_then(|v| v.web.cast::<ICoreWebView2_6>().ok()) { unsafe { _ = web.OpenTaskManagerWindow() } },
         "page.distrust" => return safety::distrust(b, id, reply),
         "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "page.dialog_answer" => dialogs::answer(b, args),
@@ -681,26 +692,27 @@ pub fn view_source(b: &mut Browser, id: u32) {
 pub fn save_forms(web: &ICoreWebView2, on: bool) {
     unsafe {
         let Ok(s) = web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()) else { return };
-        _ = s.SetIsPasswordAutosaveEnabled(on);
-        _ = s.SetIsGeneralAutofillEnabled(on);
+        _ = s.SetIsPasswordAutosaveEnabled(on && !private::on());
+        _ = s.SetIsGeneralAutofillEnabled(on && !private::on());
     }
 }
 
-/// Cookies, Cache, Passwörter, Formulardaten und Berechtigungen im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
-pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
-    let mut kinds = 0;
-    for w in what {
-        kinds |= match *w {
-            "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
-            "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
-            "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
-            "passwords" => COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0,
-            _ => 0,
-        };
-    }
+/// Was `data.clear` in der Laufzeit löscht. Alle hier halten sich an den Zeitraum, siehe docs/ipc.md.
+const CLEAR: &[(&str, i32)] = &[
+    ("history", COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0),
+    ("cookies", COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0),
+    ("cache", COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0),
+    ("passwords", COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0),
+];
+
+/// Löscht, was seit `since` (ms seit 1970) dazukam. 0: alles.
+/// Berechtigungen haben keine Zeitangabe, sie gehen nur ganz.
+pub fn clear_data(b: &mut Browser, what: &[&str], since: u64, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    let kinds = CLEAR.iter().filter(|(name, _)| what.contains(name)).fold(0, |all, (_, kind)| all | kind);
     if what.contains(&"history") {
-        pdf::forget_places(b);
-        b.page.downloads.forget();
+        pdf::forget_places(b, since);
+        groups::forget_closed(b, since);
+        b.page.downloads.forget(since);
         icons::sweep(b, Duration::ZERO);
         save(b);
     }
@@ -708,15 +720,15 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
     if kinds == 0 && !asked { return done(Ok(())) }
     web(b, move |_, web| {
         let web = match web { Ok(w) => w, Err(e) => return done(Err(e.to_string())) };
-        if !asked { return clear_profile(&web, kinds, done) }
+        if !asked { return clear_profile(&web, kinds, since, done) }
         let again = web.clone();
         permissions::forget_all(&web, move |result| match result {
-            Ok(()) if kinds != 0 => clear_profile(&again, kinds, done),
+            Ok(()) if kinds != 0 => clear_profile(&again, kinds, since, done),
             result => done(result),
         });
     });
 }
-fn clear_profile(web: &ICoreWebView2, kinds: i32, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+fn clear_profile(web: &ICoreWebView2, kinds: i32, since: u64, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
     unsafe {
         let profile = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
         let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
@@ -727,9 +739,10 @@ fn clear_profile(web: &ICoreWebView2, kinds: i32, done: impl FnOnce(std::result:
             if let Some(done) = later.take() { done(result.map_err(|e| e.to_string())) }
             Ok(())
         }));
-        if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
-            done(Err(e.to_string()));
-        }
+        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(kinds);
+        // Das Ende zählt nicht mehr dazu, darum etwas Luft.
+        let result = if since == 0 { profile.ClearBrowsingData(kinds, &handler) } else { profile.ClearBrowsingDataInTimeRange(kinds, since as f64 / 1000.0, pellucid_store::now_ms() as f64 / 1000.0 + 60.0, &handler) };
+        if let Err(e) = result && let Some(done) = done.take() { done(Err(e.to_string())) }
     }
 }
 

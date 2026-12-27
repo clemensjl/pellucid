@@ -20,6 +20,7 @@ export function mark(brand, ctx) {
 export function render(root, ctx) {
   const { state, t } = ctx;
   root.classList.add('pg-start');
+  if (state.private) return hidden(root, ctx);
   const frost = h('canvas.pg-frost', { width: 64, height: 40, 'aria-hidden': 'true' });
   const name = mark(state.brand, ctx);
   const top = h('nav.pg-top', { 'aria-label': t('start.top'), hidden: true });
@@ -50,6 +51,12 @@ export function render(root, ctx) {
       top.hidden = false;
     });
   }));
+}
+
+/** Im privaten Fenster: was es kann, und was nicht. */
+function hidden(root, ctx) {
+  const { t } = ctx, find = search(ctx);
+  root.append(h('div.pg-start-in.pg-private', {}, h('h1', {}, t('private.title')), find, h('div.pg-private-text', {}, h('p', {}, t('private.gone')), h('p', {}, h('strong', {}, t('private.seen'))), h('p', {}, t('private.stays')))));
 }
 
 /** Meistbesuchte Seiten. Lange Hostnamen weichen dem Titel. */

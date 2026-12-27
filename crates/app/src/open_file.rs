@@ -1,12 +1,9 @@
 //! „Datei öffnen“ (Strg+O) und Dateien, die jemand auf die Leiste oder ein PDF zieht.
 use std::path::{Path, PathBuf};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::{
-    Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}},
-    core::{Interface, PCWSTR, Result, w},
-};
+use windows::core::{Interface, Result};
 
-use crate::{background, browser::{Browser, resolve}, ui_thread, view::text, wide};
+use crate::{background, browser::{Browser, resolve}, file_dialog::{self, Ask}, ui_thread, view::text};
 
 /// Fragt nach einer Datei. `tab`: Dort hinein, sonst entscheidet `show`.
 pub fn ask(b: &mut Browser, tab: Option<u32>) {
@@ -26,29 +23,8 @@ fn show(b: &mut Browser, path: &Path) {
 }
 
 fn dialog(owner: isize, german: bool) -> Option<PathBuf> {
-    let pick = || -> Result<PathBuf> {
-        unsafe {
-            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            let words = if german { ["Datei öffnen", "PDFs, Webseiten, Bilder und Texte", "Alle Dateien"] } else { ["Open file", "PDFs, web pages, images, and text", "All files"] }.map(wide);
-            dialog.SetTitle(PCWSTR(words[0].as_ptr()))?;
-            dialog.SetFileTypes(&[
-                COMDLG_FILTERSPEC { pszName: PCWSTR(words[1].as_ptr()), pszSpec: w!("*.pdf;*.html;*.htm;*.mhtml;*.svg;*.png;*.jpg;*.jpeg;*.gif;*.webp;*.avif;*.bmp;*.txt;*.json;*.xml") },
-                COMDLG_FILTERSPEC { pszName: PCWSTR(words[2].as_ptr()), pszSpec: w!("*.*") },
-            ])?;
-            dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
-            dialog.Show(Some(HWND(owner as _)))?;
-            let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let path = name.to_hstring().to_os_string();
-            CoTaskMemFree(Some(name.0 as _));
-            Ok(path.into())
-        }
-    };
-    unsafe {
-        let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let path = pick().ok();
-        if ready { CoUninitialize() }
-        path
-    }
+    let (title, names) = if german { ("Datei öffnen", ["PDFs, Webseiten, Bilder und Texte", "Alle Dateien"]) } else { ("Open file", ["PDFs, web pages, images, and text", "All files"]) };
+    file_dialog::ask(owner, title, Ask::Open(names))
 }
 
 /// Die Dateien, die an einer Nachricht der eigenen Oberfläche hängen. Den Pfad kennt nur WebView2, die Seite sieht ihn nie.

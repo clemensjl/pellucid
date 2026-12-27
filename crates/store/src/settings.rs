@@ -21,6 +21,7 @@ fn defaults() -> Value {
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
         "preload": true, "save_passwords": true, "turbo": false, "reader": false, "reader_look": {},
+        "download_dir": "", "download_ask": false,
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
     })
 }
@@ -38,10 +39,20 @@ pub fn complete(stored: Option<Value>) -> Value {
     all
 }
 
+/// Einstellungen für ein privates Fenster. KI und Updates gehören zum normalen, die Tabs von dort haben hier nichts verloren,
+/// und was man tippt, geht erst beim Absenden an die Suchmaschine.
+pub fn private(stored: Option<Value>) -> Value {
+    let mut all = complete(stored);
+    for (key, value) in [("setup_done", true), ("restore", false), ("auto_update", false), ("search_suggest", false), ("save_passwords", false)] { all[key] = json!(value) }
+    all["variant"] = json!("lite");
+    all["ai"] = defaults()["ai"].clone();
+    all
+}
+
 pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
-        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "save_passwords" | "turbo" | "reader" => value.is_boolean(),
+        "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "save_passwords" | "turbo" | "reader" | "download_ask" => value.is_boolean(),
         "variant" => one_of(&["lite", "ai"]),
         "language" => one_of(&["auto", "de", "en"]),
         "theme" => one_of(&["auto", "light", "dark"]),
@@ -54,6 +65,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
             "startpage",
         ]),
         "sleep_minutes" => value.as_u64().is_some_and(|m| [0, 15, 30, 60].contains(&m)),
+        "download_dir" => text(&value, 1000).is_some_and(|d| d.is_empty() || std::path::Path::new(d).is_absolute()),
         "ai" => return ai(value),
         "reader_look" => reader_look(&value),
         _ => return Err(format!("Unbekannte Einstellung: {key}")),
