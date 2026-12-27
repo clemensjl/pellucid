@@ -17,28 +17,30 @@ const DATA: &str = "
 pub fn open_state(path: &Path) -> rusqlite::Result<Connection> {
     // Großzügig: gewartet wird nur, wenn gerade ein zweiter Prozess schließt.
     let db = open(path, STATE, Duration::from_secs(2))?;
+    writable(&db)?;
+    // Darin steht die Sitzung mit Adressen und Titeln.
+    _ = db.execute_batch("PRAGMA secure_delete=ON;");
+    Ok(db)
+}
+fn writable(db: &Connection) -> rusqlite::Result<()> {
     // SQLite öffnet eine schreibgeschützte Datei ohne Murren zum Lesen.
     if db.is_readonly("main")? {
         let error = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
         return Err(rusqlite::Error::SqliteFailure(error, None));
     }
-    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")?;
-    // Darin steht die Sitzung mit Adressen und Titeln.
-    _ = db.execute_batch("PRAGMA secure_delete=ON;");
-    Ok(db)
+    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
 }
 
-pub fn open_data(path: &Path) -> Connection {
-    let db = open(path, DATA, Duration::from_secs(3)).unwrap_or_else(|_| {
-        // Letzter Ausweg: nur im Speicher, bis zum nächsten Start.
-        let db = Connection::open_in_memory().expect("kein Speicher für SQLite");
-        db.execute_batch(DATA).expect("festes Schema");
-        db
-    });
+/// Scheitert wie `open_state`.
+pub fn open_data(path: &Path) -> rusqlite::Result<Connection> {
+    let db = open(path, DATA, Duration::from_secs(3))?;
+    writable(&db)?;
     _ = db.execute_batch("PRAGMA secure_delete=ON;");
     _ = prune(&db);
-    db
+    Ok(db)
 }
+/// Damit niemand ewig wartet, solange die Meldung steht. Hier hinein Geschriebenes geht verloren.
+pub fn no_data() -> Connection { memory(DATA) }
 
 /// Eine Datenbank, die schon einem anderen Pellucid gehört. Legt nie eine an und ändert nichts an ihr.
 pub fn join(path: &Path) -> rusqlite::Result<Connection> {

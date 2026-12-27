@@ -143,6 +143,8 @@ impl State {
 struct Data {
     db: OnceLock<Mutex<Connection>>,
     index: RwLock<Index>,
+    /// Warum sich die Datei nicht öffnen ließ. Steht vor `db` fest.
+    broken: OnceLock<String>,
 }
 
 pub struct Store {
@@ -166,9 +168,9 @@ impl Store {
         let settings = settings::private(kept.ok().and_then(|s| serde_json::from_str(&s).ok()));
         State::put(&state, "settings", &settings.to_string()).map_err(err)?;
         let path = home.join("data.db");
-        Self::with(state, move || db::memory_data(&path))
+        Self::with(state, move || Ok(db::memory_data(&path)))
     }
-    fn with(conn: Connection, open_data: impl FnOnce() -> Connection + Send + 'static) -> Result<Self> {
+    fn with(conn: Connection, open_data: impl FnOnce() -> rusqlite::Result<Connection> + Send + 'static) -> Result<Self> {
         let read = |key: &str| -> Option<String> {
             conn.query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0))
                 .ok()
@@ -200,7 +202,7 @@ impl Store {
         std::thread::Builder::new()
             .name("store-verlauf".into())
             .spawn(move || {
-                let conn = open_data();
+                let conn = open_data().unwrap_or_else(|e| { _ = loader.broken.set(e.to_string()); db::no_data() });
                 if let Ok(index) = Index::load(&conn) {
                     *loader.index.write().unwrap_or_else(PoisonError::into_inner) = index;
                 }
@@ -232,6 +234,11 @@ impl Store {
         Ok(next)
     }
 
+    /// Wartet, bis Verlauf und Lesezeichen offen sind, und nennt den Grund, falls das nicht geht. Nicht auf dem Fenster-Thread.
+    pub fn data_error(&self) -> Option<String> {
+        self.data.db.wait();
+        self.data.broken.get().cloned()
+    }
     /// Verbindung zum Verlauf. Wartet kurz, falls sie noch geöffnet wird.
     fn db(&self) -> MutexGuard<'_, Connection> {
         lock(self.data.db.wait())

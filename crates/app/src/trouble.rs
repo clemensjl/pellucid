@@ -23,9 +23,9 @@ pub fn sure(owner: isize, text: &str) -> bool { show(Some(HWND(owner as _)), tex
 pub fn tell(owner: HWND, text: &str) { show(Some(owner), text, MB_OK | MB_ICONERROR); }
 
 /// Ohne Datenordner gäbe es kein Fenster und keine Einstellungen, also gilt die Sprache des Systems.
-pub fn no_store(dir: &Path, why: &str) {
+pub fn no_store(owner: Option<HWND>, dir: &Path, why: &str) {
     let (name, dir) = (brand::NAME, dir.display());
-    show(None, &if crate::browser::language().starts_with("de") {
+    show(owner, &if crate::browser::language().starts_with("de") {
         format!("{name} kann seine Daten nicht öffnen und startet darum nicht.\n\nOrdner: {dir}\n\nPrüf, ob auf dem Laufwerk Platz ist, ob du in den Ordner schreiben darfst und ob ihn gerade ein anderes Programm benutzt, etwa eine Datensicherung. Starte {name} danach noch einmal.\n\nFehler: {why}")
     } else {
         format!("{name} can’t start because it can’t open its data.\n\nFolder: {dir}\n\nCheck that the drive has free space, that you have permission to write to the folder, and that no other app, such as a backup, is using it. Then start {name} again.\n\nError: {why}")

@@ -201,11 +201,17 @@ pub fn encode(text: &str) -> String {
     q
 }
 
+/// Zum Datenordner läuft noch eine Laufzeit mit anderen Einstellungen, etwa mit Erweiterungen, deren letzte gerade entfernt
+/// wurde. Sie geht gleich von selbst zu, so lange lohnt ein neuer Versuch.
+fn refused(e: &windows::core::Error, waited: Duration) -> bool {
+    e.code() == windows::Win32::Foundation::ERROR_INVALID_STATE.to_hresult() && waited < Duration::from_secs(20)
+}
+
 impl Browser {
     pub fn start(dir: PathBuf, urls: Vec<String>, started: Instant) -> Result<()> {
         _ = std::fs::create_dir_all(&dir);
         let opened = private::home().map_or_else(|| Store::open(&dir), Store::open_private);
-        let store = match opened { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(&dir, &e); return Err(windows::core::Error::empty()) } };
+        let store = match opened { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(None, &dir, &e); return Err(windows::core::Error::empty()) } };
         let shield = Arc::new(Shield::open(&dir));
         let session = store.session();
         let place = &session["window"];
@@ -245,6 +251,14 @@ impl Browser {
         groups::show(&mut b, first);
 
         b.start_shield();
+        // Verlauf und Lesezeichen öffnen sich nebenher. Ohne sie ginge still verloren, was dazukommt.
+        let store = b.store.clone();
+        background(move || if let Some(e) = store.data_error() {
+            ui_thread::remote(move |b| {
+                trouble::no_store(Some(b.hwnd), &b.dir, &e);
+                unsafe { _ = DestroyWindow(b.hwnd) };
+            });
+        });
         page::start(&b);
         icons::start(&b.dir);
         mini::start(&b);
