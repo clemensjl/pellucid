@@ -6,6 +6,7 @@ use std::{cell::Cell, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, Result};
 
+use super::repost;
 use crate::{browser::Browser, ui_thread, view::text, window};
 
 /// Warum es nicht ging, als Kennung für die Oberfläche. `None`: Das geht diese Seite nichts an.
@@ -36,9 +37,13 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
         web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, args| {
             let mut on = BOOL(0);
             if let Some(a) = args { a.IsErrorPage(&mut on)? }
-            broken.set(on.as_bool());
             let failed = on.as_bool();
-            ui_thread::later(move |b| if failed { hide(b, tab) } else { set(b, tab, Value::Null) });
+            let hidden = broken.replace(failed);
+            ui_thread::later(move |b| if failed { hide(b, tab) } else {
+                set(b, tab, Value::Null);
+                // Auch wenn nie ein Grund feststand, war die View verborgen.
+                if hidden { b.arrange() }
+            });
             Ok(())
         })), &mut token)?;
         web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, args| {
@@ -47,13 +52,15 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
             a.IsSuccess(&mut ok)?;
             a.WebErrorStatus(&mut why)?;
             a.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?.HttpStatusCode(&mut code)?;
+            // Abgebrochen, bevor etwas Neues da war: Es bleibt, was vorher da stand, auch eine Fehlerseite.
+            if why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return Ok(()) }
             let url = web.map(|w| text(|p| w.Source(p))).unwrap_or_default();
             if !ok.as_bool() && seen.get() {
                 let kind = reason(why, code, &url);
                 ui_thread::later(move |b| match kind {
                     None => { set(b, tab, Value::Null); b.arrange() }
                     Some("other") => look(b, tab, url),
-                    Some(kind) => set(b, tab, json!({"kind": kind, "code": code})),
+                    Some(kind) => fail(b, tab, kind, code),
                 });
             } else if ok.as_bool() { ui_thread::later(move |b| set(b, tab, Value::Null)) }
             Ok(())
@@ -73,9 +80,11 @@ fn look(b: &mut Browser, tab: u32, url: String) {
     view.eval("location.protocol === 'chrome-error:' ? document.documentElement.textContent.match(/ERR_[A-Z_]+/)?.[0] ?? '' : null", move |b, answer| {
         // Inzwischen kann dort schon etwas anderes geladen sein.
         let Ok(Some(name)) = serde_json::from_str::<Option<String>>(&answer) else { return b.arrange() };
-        if b.tab(tab).is_some_and(|t| t.url == url) { set(b, tab, json!({"kind": named(&name), "code": 0})) }
+        if b.tab(tab).is_some_and(|t| same(&t.url, &url)) { fail(b, tab, named(&name), 0) } else { b.arrange() }
     });
 }
+/// WebView2 nennt bei einem Quelltext nur die Adresse der Seite dahinter.
+fn same(tab: &str, view: &str) -> bool { tab.strip_prefix("view-source:").unwrap_or(tab) == view }
 fn named(name: &str) -> &'static str {
     match name {
         "ERR_CONNECTION_REFUSED" | "ERR_ADDRESS_UNREACHABLE" | "ERR_CONNECTION_FAILED" => "refused",
@@ -84,10 +93,16 @@ fn named(name: &str) -> &'static str {
         "ERR_INTERNET_DISCONNECTED" => "offline",
         "ERR_NAME_NOT_RESOLVED" => "dns",
         "ERR_TOO_MANY_REDIRECTS" => "loop",
+        // Zurück auf das Ergebnis eines Formulars, von dem es keine Kopie mehr gibt. Gesendet wurde dabei nichts.
+        "ERR_CACHE_MISS" => "form",
         _ => "other",
     }
 }
 
+fn fail(b: &mut Browser, tab: u32, kind: &str, code: i32) {
+    let post = repost::was_form(b, tab);
+    set(b, tab, json!({"kind": kind, "code": code, "post": post}));
+}
 fn set(b: &mut Browser, tab: u32, error: Value) {
     let Some(t) = b.tab_mut(tab).filter(|t| t.view.is_some()) else { return };
     t.open.error.clone_from(&error);
@@ -104,6 +119,12 @@ fn set(b: &mut Browser, tab: u32, error: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_failed_page_source_belongs_to_its_tab() {
+        assert!(same("view-source:http://a.example/", "http://a.example/"));
+        assert!(same("http://a.example/", "http://a.example/"));
+        assert!(!same("view-source:http://b.example/", "http://a.example/"));
+    }
     #[test]
     fn certificates_keep_their_warning() {
         let web = "https://a.example/";

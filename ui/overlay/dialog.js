@@ -3,13 +3,15 @@ import { add } from '../i18n.js';
 import { el } from './dom.js';
 
 add({
-  'dlg.alert': '{who} teilt mit', 'dlg.confirm': '{who} fragt', 'dlg.prompt': '{who} fragt', 'dlg.none': 'Diese Seite',
+  'dlg.alert': '{who} teilt mit', 'dlg.confirm': '{who} fragt', 'dlg.prompt': '{who} fragt', 'dlg.none': 'Diese Seite', 'dlg.unclear': 'Ein eingebetteter Inhalt',
+  'dlg.resend': 'Formular noch einmal senden?', 'dlg.resend_text': 'Zum Neuladen muss das Formular noch einmal an {who} gehen. Eine Bestellung oder Zahlung könnte dann doppelt ankommen.', 'dlg.again': 'Noch einmal senden',
   'dlg.leave': 'Seite verlassen?', 'dlg.leave_text': 'Was du auf {who} eingegeben hast, ist vielleicht noch nicht gespeichert.', 'dlg.stay': 'Hier bleiben', 'dlg.go': 'Verlassen',
   'dlg.login': 'Bei {who} anmelden', 'dlg.login_open': 'Die Verbindung ist nicht verschlüsselt. Andere im selben Netz könnten dein Passwort mitlesen.', 'dlg.login_other': 'Angefragt auf {page}. Dein Passwort geht aber an {who}.',
   'dlg.wrong': 'Das hat nicht gestimmt. Versuch es noch einmal.', 'dlg.user': 'Benutzername', 'dlg.password': 'Passwort', 'dlg.sign': 'Anmelden',
   'dlg.ok': 'OK', 'dlg.cancel': 'Abbrechen', 'dlg.answer': 'Deine Antwort', 'dlg.quiet': 'Diese Website nicht mehr fragen lassen',
 }, {
-  'dlg.alert': '{who} says', 'dlg.confirm': '{who} says', 'dlg.prompt': '{who} says', 'dlg.none': 'This page',
+  'dlg.alert': '{who} says', 'dlg.confirm': '{who} says', 'dlg.prompt': '{who} says', 'dlg.none': 'This page', 'dlg.unclear': 'Embedded content',
+  'dlg.resend': 'Resend this form?', 'dlg.resend_text': 'To reload this page, the form has to be sent to {who} again. An order or payment could go through twice.', 'dlg.again': 'Resend',
   'dlg.leave': 'Leave page?', 'dlg.leave_text': 'Changes you made on {who} may not be saved.', 'dlg.stay': 'Stay', 'dlg.go': 'Leave',
   'dlg.login': 'Sign in to {who}', 'dlg.login_open': 'Your connection isn’t encrypted. Others on the same network could read your password.', 'dlg.login_other': 'Requested on {page}, but your password will be sent to {who}.',
   'dlg.wrong': 'Wrong username or password. Try again.', 'dlg.user': 'Username', 'dlg.password': 'Password', 'dlg.sign': 'Sign in',
@@ -19,7 +21,7 @@ add({
 /** So lange gelten Tasten nicht: Wer gerade tippt, soll nichts bestätigen, was er noch nicht gesehen hat. */
 const CALM = 350;
 export function render(root, { id, ask }, ctx) {
-  const { t } = ctx, what = ask.what, who = ask.who || t('dlg.none');
+  const { t } = ctx, what = ask.what, who = ask.who || t(ask.unclear ? 'dlg.unclear' : 'dlg.none');
   const since = performance.now();
   let done = false;
   const send = (ok) => {
@@ -33,9 +35,11 @@ export function render(root, { id, ask }, ctx) {
   const field = what === 'prompt' && input(t('dlg.answer'), { type: 'text' });
   if (field) field.value = ask.preset;
   const quiet = ask.again && el('input', { type: 'checkbox' });
-  const yes = el('button', { class: 'o-btn main', text: t({ leave: 'dlg.go', login: 'dlg.sign' }[what] ?? 'dlg.ok') });
-  const no = what !== 'alert' && el('button', { type: 'button', class: 'o-btn', text: t(what === 'leave' ? 'dlg.stay' : 'dlg.cancel'), onclick: () => send(false) });
-  const text = what === 'leave' ? t('dlg.leave_text', { who }) : what === 'login' ? '' : ask.message;
+  const again = what === 'resend';
+  const yes = el('button', { class: again ? 'o-btn' : 'o-btn main', text: t({ leave: 'dlg.go', login: 'dlg.sign', resend: 'dlg.again' }[what] ?? 'dlg.ok') });
+  const no = what !== 'alert' && el('button', { type: 'button', class: again ? 'o-btn main' : 'o-btn', text: t(what === 'leave' ? 'dlg.stay' : 'dlg.cancel'), onclick: () => send(false) });
+  const safe = what === 'leave' || what === 'resend'; // Nein ist hier der sichere Weg.
+  const text = safe ? t(`dlg.${what}_text`, { who }) : what === 'login' ? '' : ask.message;
   const note = (s, cls = '') => el('p', { class: `o-note ${cls}`, text: s });
   const form = el('form', { class: 'o-pad d-box', role: 'alertdialog', 'aria-labelledby': 'd-title', 'aria-describedby': text && 'd-text', onsubmit: (e) => { e.preventDefault(); send(true); } },
     el('h2', { class: 'o-title', id: 'd-title', text: t(`dlg.${what}`, { who }) }),
@@ -57,8 +61,7 @@ export function render(root, { id, ask }, ctx) {
     send(what === 'alert');
   };
   root.replaceChildren(form);
-  // Beim Verlassen ist Bleiben der sichere Weg.
-  (user || field || (what === 'leave' ? no : yes)).focus();
+  (user || field || (safe ? no : yes)).focus();
   field?.select?.();
   return {};
 }

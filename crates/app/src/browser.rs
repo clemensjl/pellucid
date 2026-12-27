@@ -652,6 +652,7 @@ impl Browser {
     /// Verdrahtet eine frische View mit ihrem Tab.
     fn adopt(&mut self, id: u32, view: View) {
         self.mark("Webseiten-View angelegt");
+        if let Err(e) = page::repost::watch(self, id, &view.web) { eprintln!("Formulare: {e}") }
         if let Err(e) = self.watch(id, &view) { eprintln!("Ereignisse: {e}") }
         self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
@@ -684,6 +685,7 @@ impl Browser {
                 Ok(())
             })), &mut token)?;
             web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if page::repost::stopped(args.as_ref()) { return Ok(()) }
                 let mut load = 0;
                 if let Some(a) = args { a.NavigationId(&mut load)? }
                 ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.open.started(load) }));
@@ -1184,7 +1186,7 @@ impl Browser {
             _ => if let Some(d) = name.strip_prefix("tab") {
                 if let Ok(d) = d.parse::<usize>() { pick(self, d - 1) }
             } else if let Some(cmd) = name.strip_prefix("nav.") {
-                self.navigate_command(self.active, cmd);
+                self.navigate_command(self.active, cmd, false);
             } else if name.starts_with("page.") {
                 page::shortcut(self, name);
             } else {
@@ -1199,10 +1201,11 @@ impl Browser {
     /// Suchleiste, verlangt aus einer eigenen Anzeige im Tab.
     pub fn command_find(&mut self) { self.shortcut("find") }
 
-    fn navigate_command(&mut self, id: u32, cmd: &str) {
+    fn navigate_command(&mut self, id: u32, cmd: &str, auto: bool) {
         if matches!(cmd, "reload" | "hard") {
             page::dialogs::forgive(self, id);
             if pdf::reload(self, id) { return }
+            return page::repost::reload(self, id, cmd == "hard", auto);
         }
         let Some(tab) = self.tab(id) else { return };
         let Some(view) = &tab.view else { return };
@@ -1210,9 +1213,7 @@ impl Browser {
             _ = match cmd {
                 "back" => view.web.GoBack(),
                 "forward" => view.web.GoForward(),
-                "stop" => view.web.Stop(),
-                "hard" => view.web.CallDevToolsProtocolMethod(windows::core::w!("Page.reload"), windows::core::w!("{\"ignoreCache\":true}"), None),
-                _ => view.web.Reload(),
+                _ => view.web.Stop(),
             };
         }
     }
@@ -1320,7 +1321,7 @@ impl Browser {
             "overlay.pick" => if !page::menu::pick(self, args) { self.emit("overlay.pick", args.clone()) },
             "overlay.seen" => page::menu::seen_now(self),
             _ => match cmd.strip_prefix("nav.") {
-                Some(nav) => { self.wake_view(id); self.navigate_command(id, nav) }
+                Some(nav) => { self.wake_view(id); self.navigate_command(id, nav, args["auto"] == true) }
                 None => return reply.send(Err(format!("{cmd} gibt es nicht"))),
             },
         }
