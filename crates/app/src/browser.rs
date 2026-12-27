@@ -154,6 +154,12 @@ pub fn resolve(input: &str, search: &str) -> String {
     search_url(t, search)
 }
 
+/// Wird daraus eine Adresse und keine Suche? `sure`: nur mit Protokoll, Laufwerk oder Netzpfad.
+pub fn is_address(input: &str, sure: bool) -> bool {
+    let (t, url) = (input.trim(), resolve(input, ""));
+    !t.is_empty() && url != search_url(t, "") && (!sure || url == t || url.starts_with("file:"))
+}
+
 pub fn search_url(text: &str, search: &str) -> String {
     let q = encode(text);
     let base = match search {
@@ -648,7 +654,7 @@ impl Browser {
         self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
         full::attach(id, &view);
-        extensions::attach(self, &view.web);
+        extensions::attach(self, id, &view.web);
         ai_bridge::attach(self, id, &view);
         preload::attach(self, id, &view);
         reader::attach(self, id, &view);

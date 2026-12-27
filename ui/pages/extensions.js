@@ -16,6 +16,7 @@ export function render(root, ctx) {
   const { call, t, state } = ctx, brand = state.brand;
   root.classList.add('pg-doc');
   const opened = new Set();
+  let hold = false; // Die Laufzeit kennt sie erst nach dem nächsten Start.
   const store = (main) => h(`button.pg-btn${main ? '.main' : ''}`, { onclick: () => ctx.go(STORE) }, t('ext.store'));
   const head = h('header.pg-head', {}, h('h1', {}, t('ext.title')), h('div.pg-head-act'));
   const own = h('div'), body = h('div');
@@ -33,7 +34,7 @@ export function render(root, ctx) {
     const again = e.source === 'folder' && act(e, 'reload', () => busy(again, t('ext.check_run'), () => call('ext.reload', { id: e.id })).then(() => toast(ctx, t('ext.reloaded', { name: e.name })), (err) => toast(ctx, problem(err, brand))));
     return h('article.pg-ext', { 'data-id': e.id }, face(e),
       h('div.pg-ext-text', {}, h('h3', {}, e.name, ' ', h('small', {}, e.version)), e.source === 'folder' && h('p.pg-note.pg-ext-path', { title: e.origin }, t('ext.from_folder', { path: e.origin })),
-        h('div.pg-ext-act', {}, open, e.options && e.on && act(e, 'options', () => run('ext.options', { id: e.id })), again, act(e, 'remove', () => remove(e))), more),
+        h('div.pg-ext-act', {}, open, e.options && e.on && !hold && act(e, 'options', () => run('ext.options', { id: e.id })), again, act(e, 'remove', () => remove(e))), more),
       toggle(t('ext.on', { name: e.name }), e.on, (on) => run('ext.on', { id: e.id, on })));
   }
   async function remove(e) {
@@ -46,12 +47,17 @@ export function render(root, ctx) {
       h('div.pg-ext-act', {}, yes, h('button.pg-btn', { onclick: () => run('ext.decline', { id: e.id }) }, t('ext.decline')))));
   }
 
-  function draw(all) {
+  function late() {
+    const go = h('button.pg-btn', { onclick: () => run('ext.start') }, t('ext.start'));
+    return group(t('ext.later_title'), h('div.pg-row', {}, h('div.pg-row-text', {}, h('p.pg-note', {}, t('ext.later_text', { brand }))), go));
+  }
+  function draw({ list: all, later }) {
     const at = document.activeElement?.closest?.('.pg-ext')?.dataset.id, key = document.activeElement?.dataset?.act, wasSwitch = document.activeElement?.role === 'switch';
     head.lastChild.replaceChildren(...(all.length ? [store()] : []));
+    hold = later;
     const asks = all.filter((e) => e.waiting);
     body.replaceChildren(...(all.length
-      ? [...(asks.length ? [group(t('ext.waiting'), ...asks.map(wish))] : []), group(t('ext.installed'), ...all.map(row))]
+      ? [...(later ? [late()] : []), ...(asks.length ? [group(t('ext.waiting'), ...asks.map(wish))] : []), group(t('ext.installed'), ...all.map(row))]
       : [h('div.pg-empty', {}, icon('puzzle'), h('h2', {}, t('ext.empty')), h('p', {}, t('ext.empty_text', { brand })), h('div', { style: 'margin-top:14px' }, store(true)))]));
     updates.hidden = !all.length;
     if (at) { const r = body.querySelector(`.pg-ext[data-id="${at}"]`); (wasSwitch ? r?.querySelector('[role=switch]') : r?.querySelector(`[data-act="${key}"]`))?.focus(); }
@@ -64,7 +70,7 @@ export function render(root, ctx) {
     async function found(e) {
       if (!e) return;
       const ok = await ask({ title: t(e.installed ? 'ext.replace' : 'ext.ask', { name: e.name }), danger: false, yes: t('ext.yes'), no: t('ext.no'),
-        body: h('div', {}, h('p.pg-note', {}, t('ext.may')), list(e.rights), e.restart && h('p.pg-note', {}, t('ext.restart'))) });
+        body: h('div', {}, h('p.pg-note', {}, t('ext.may')), list(e.rights), e.later && h('p.pg-note', {}, t('ext.later', { brand }))) });
       if (ok) run('ext.install', { id: e.id }); else call('ext.forget');
     }
     const box = (title, text, button, out) => h('div.pg-row', {}, h('div.pg-row-text', {}, title && h('h3', {}, title), h('p.pg-note', {}, text), out), button);
@@ -72,9 +78,9 @@ export function render(root, ctx) {
     return h('div', {}, updates, group(t('ext.develop'), box(t('ext.develop_title'), t('ext.develop_text', { brand }), pick, told)), group(t('ext.limits'), h('div.pg-about', {}, h('p.pg-note', {}, t('ext.limits_text', { brand })))));
   }
 
-  const load = () => { own.replaceChildren(); call('ext.list').then((d) => draw(d.list), (e) => own.replaceChildren(line('bad', problem(e, brand)), h('button.pg-btn', { onclick: load }, t('pg.retry')))); };
+  const load = () => { own.replaceChildren(); call('ext.list').then((d) => draw(d), (e) => own.replaceChildren(line('bad', problem(e, brand)), h('button.pg-btn', { onclick: load }, t('pg.retry')))); };
   root.append(h('div.pg-doc-in', {}, head, own, body, tools()));
-  ctx.on('ext', (d) => draw(d.list));
+  ctx.on('ext', (d) => draw(d));
   ctx.end(flush);
   load();
 }

@@ -4,15 +4,18 @@
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::{Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos}, core::{Interface, PCWSTR, Result}};
+use windows::{Win32::{Foundation::{POINT, RECT}, UI::WindowsAndMessaging::GetCursorPos}, core::{Interface, PCWSTR, Result}};
 
-use crate::{browser::{Browser, language}, pdf, ui_thread, view::text, wide, window};
+use crate::{browser::{Browser, language}, extensions, pdf, ui_thread, view::text, wide, window};
 
 const WIDTH: f64 = 400.0;
 /// Mehr liest niemand, und die Fläche soll nicht an einem Megabyte Text hängen.
 const LONGEST: usize = 4000;
 /// Fragt eine Website nach ihrer letzten Antwort so bald wieder, lässt sie sich zum Schweigen bringen.
 const AGAIN: Duration = Duration::from_secs(20);
+
+/// Steht für das Popup einer Erweiterung. Echte Tabs zählen von 1 an aufwärts.
+pub const POPUP: u32 = u32::MAX - 2;
 
 enum Args { Script(ICoreWebView2ScriptDialogOpeningEventArgs), Login(ICoreWebView2BasicAuthenticationRequestedEventArgs) }
 struct Ask { id: u64, tab: u32, who: String, args: Args, deferral: ICoreWebView2Deferral, data: Value }
@@ -91,15 +94,23 @@ fn add(b: &mut Browser, tab: u32, who: String, args: Args, deferral: ICoreWebVie
     let d = &mut b.page.dialogs;
     d.next += 1;
     let ask = Ask { id: d.next, tab, who, args, deferral, data };
-    if b.tab(tab).is_none_or(|t| t.view.is_none()) { return finish(ask, None) }
+    let there = if tab == POPUP { extensions::popup_view(b).is_some() } else { b.tab(tab).is_some_and(|t| t.view.is_some()) };
+    if !there { return finish(ask, None) }
     b.page.dialogs.open.push(ask);
     tell(b, tab);
     show(b, tab);
 }
 /// Die Oberfläche zeigt im Adressfeld, dass eine Frage wartet.
 fn tell(b: &Browser, tab: u32) {
+    if tab == POPUP { return }
     let who = b.page.dialogs.open.iter().find(|a| a.tab == tab).map(|a| &a.who);
     b.emit("dialog", json!({"tab": tab, "who": who}));
+}
+
+/// Wo die Seite steht, in Pixeln des Hauptfensters, und ob sie gerade dran ist.
+fn place(b: &Browser, tab: u32) -> Option<(RECT, bool)> {
+    if tab == POPUP { return extensions::popup_area(b) }
+    Some((b.area_of(tab), b.active == tab && window::is_active(b.hwnd)))
 }
 
 /// Zeigt die älteste offene Frage dieses Tabs, sofern er vorn ist. Auch wenn man in die Seite klickt oder zu ihr zurückkommt.
@@ -107,12 +118,13 @@ pub fn show(b: &mut Browser, tab: u32) {
     let Some(a) = b.page.dialogs.open.iter().find(|a| a.tab == tab) else { return };
     let nr = format!("dialog-{}", a.id);
     // Liegt gerade ein Menü oder ein anderes Programm vorn, kommt sie, sobald das Fenster wieder dran ist.
-    if b.active != tab || b.overlay.is_nr(&json!(nr)) || !window::is_active(b.hwnd) { return }
-    let (s, r) = (window::scale(b.hwnd), b.area_of(tab));
+    let Some((r, true)) = place(b, tab) else { return };
+    if b.overlay.is_nr(&json!(nr)) { return }
+    let s = window::scale(b.hwnd);
     let width = WIDTH.min(f64::from(r.right - r.left) / s - 16.0).max(280.0);
     let args = json!({
         "kind": "dialog", "nr": nr, "x": (f64::from(r.left + r.right) / s - width) / 2.0, "y": f64::from(r.top) / s + 8.0, "w": width,
-        "h": (f64::from(r.bottom - r.top) / s - 16.0).max(200.0), "focus": true, "back": "page", "data": {"id": a.id, "ask": a.data},
+        "h": (f64::from(r.bottom - r.top) / s - 16.0).max(if tab == POPUP { 320.0 } else { 200.0 }), "focus": true, "back": "page", "data": {"id": a.id, "ask": a.data},
         "ui": {"language": b.settings["language"], "system": language(), "theme": if b.dark() { "dark" } else { "light" }},
     });
     b.overlay.show(args);
@@ -122,11 +134,15 @@ pub fn show(b: &mut Browser, tab: u32) {
 pub fn insists(b: &Browser) -> bool {
     let mut at = POINT::default();
     if !b.overlay.showing("dialog-") || unsafe { GetCursorPos(&mut at) }.is_err() { return false }
-    let (at, r) = (window::to_client(b.hwnd, at), b.area_of(b.active));
+    let Some((r, _)) = place(b, if from_popup(b) { POPUP } else { b.active }) else { return false };
+    let at = window::to_client(b.hwnd, at);
     let inside = (r.left..r.right).contains(&at.x) && (r.top..r.bottom).contains(&at.y);
     if inside { b.overlay.take_focus() }
     inside
 }
+
+/// Wartet das Popup einer Erweiterung auf eine Antwort? So lange bleibt es stehen.
+pub fn from_popup(b: &Browser) -> bool { b.page.dialogs.asked_by(POPUP) }
 
 /// Antwort aus dem Overlay: `{request, ok, text?, user?, password?, quiet?}`.
 pub fn answer(b: &mut Browser, args: &Value) {

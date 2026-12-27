@@ -16,7 +16,7 @@ use windows::core::{Interface, PCWSTR, Result};
 use crate::{background, browser::{Browser, START}, ipc::Reply, page, pdf, ui_thread, view::text, wide};
 use crx::Res;
 use manifest::{BRIDGE, Entry, SCRIPT};
-pub use popup::{close as close_popup, focus as focus_popup, left as popup_left, view as popup_view};
+pub use popup::{area as popup_area, close as close_popup, focus as focus_popup, left as popup_left, view as popup_view};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 
@@ -33,6 +33,12 @@ pub struct Extensions {
     staged: Option<Entry>,
     /// Zustimmung da, muss noch ins Profil.
     queue: Vec<Entry>,
+    /// Mit Ja beantwortet, läuft aber erst mit dem nächsten Start der Laufzeit, siehe `install`.
+    later: Vec<String>,
+    /// Die Laufzeit ist gerade neu, alle Seiten haben also schon neu geladen.
+    anew: bool,
+    /// Der Knopf im Chrome Web Store lässt sich nicht mehr abfangen. Dann steht unserer in der Adressleiste.
+    plain: bool,
     /// Gerade auf dem Weg ins Profil.
     loading: Vec<String>,
     /// Was die Oberfläche noch erzählen soll. Überlebt den Neustart der Laufzeit.
@@ -96,7 +102,7 @@ fn save(b: &Browser) {
 
 pub fn json(b: &Browser) -> Value {
     let e = &b.extensions;
-    json!({"list": e.list.iter().map(Entry::json).collect::<Vec<_>>(), "news": e.news})
+    json!({"list": e.list.iter().map(Entry::json).collect::<Vec<_>>(), "news": e.news, "later": !e.engine && !e.list.is_empty(), "plain": e.plain})
 }
 fn changed(b: &Browser) {
     save(b);
@@ -221,30 +227,32 @@ fn sweep(b: &Browser) {
 /// Bringt alles, wozu der Nutzer Ja gesagt hat, ins Profil. Gleiche Kennung ersetzt die alte Fassung.
 fn flush(b: &mut Browser) {
     if b.extensions.queue.is_empty() { return }
-    web_profile(b, |b, p| {
+    let anew = std::mem::take(&mut b.extensions.anew);
+    web_profile(b, move |b, p| {
         for entry in std::mem::take(&mut b.extensions.queue) {
-            let Ok(p) = &p else { added(b, entry, None); continue };
+            let Ok(p) = &p else { added(b, entry, None, anew); continue };
             let path = wide(&entry.folder.to_string_lossy());
             let mut waiting = Some(entry.clone());
             b.extensions.loading.push(entry.id.clone());
             let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |result, e| {
                 if let Err(e) = &result { eprintln!("Erweiterung: {e}") }
-                if let Some(entry) = waiting.take() { ui_thread::later(move |b| added(b, entry, e)) }
+                if let Some(entry) = waiting.take() { ui_thread::later(move |b| added(b, entry, e, anew)) }
                 Ok(())
             }));
-            if unsafe { p.AddBrowserExtension(PCWSTR(path.as_ptr()), &handler) }.is_err() { added(b, entry, None) }
+            if unsafe { p.AddBrowserExtension(PCWSTR(path.as_ptr()), &handler) }.is_err() { added(b, entry, None, anew) }
         }
     });
 }
 
-fn added(b: &mut Browser, entry: Entry, e: Option<ICoreWebView2BrowserExtension>) {
+fn added(b: &mut Browser, entry: Entry, e: Option<ICoreWebView2BrowserExtension>, anew: bool) {
     if let Some(i) = b.extensions.loading.iter().position(|id| *id == entry.id) { b.extensions.loading.remove(i); }
     let good = e.filter(|e| {
         let id = text(|p| unsafe { e.Id(p) });
         if id != entry.id { remove(e, &id) }
         id == entry.id
     });
-    let known = b.extensions.find(&entry.id).map(|e| e.folder == entry.folder);
+    let first = b.extensions.later.iter().position(|id| *id == entry.id).map(|i| b.extensions.later.remove(i)).is_some();
+    let known = b.extensions.find(&entry.id).map(|e| e.folder == entry.folder).filter(|_| !first);
     let (id, name) = (entry.id.clone(), entry.name.clone());
     let Some(e) = good else {
         let gone = b.extensions.gone.contains(&id);
@@ -254,7 +262,7 @@ fn added(b: &mut Browser, entry: Entry, e: Option<ICoreWebView2BrowserExtension>
     match b.extensions.settle(entry) {
         Ok(before) => {
             if b.extensions.find(&id).is_some_and(|e| !e.on) { enable(&e, false) }
-            if known != Some(true) { b.extensions.news = json!({"kind": if known.is_some() { "updated" } else { "added" }, "id": id, "name": name}) }
+            if known != Some(true) { b.extensions.news = json!({"kind": if known.is_some() { "updated" } else { "added" }, "id": id, "name": name, "anew": anew}) }
             if let Some(before) = before { background(move || _ = fs::remove_dir_all(before.folder)) }
         }
         Err(entry) => {
@@ -302,7 +310,7 @@ fn stage(b: &mut Browser, entry: Entry, reply: Reply) {
     let known = b.extensions.find(&entry.id).map(|e| e.version.clone());
     let mut shown = entry.json();
     shown["installed"] = json!(known);
-    shown["restart"] = json!(!b.extensions.engine);
+    shown["later"] = json!(!b.extensions.engine && !alone(b));
     if let Some(old) = b.extensions.staged.replace(entry) { background(move || _ = fs::remove_dir_all(old.folder)) }
     reply.send(Ok(shown));
 }
@@ -317,10 +325,32 @@ fn install(b: &mut Browser, mut entry: Entry) {
     b.extensions.gone.retain(|id| *id != entry.id);
     b.extensions.queue.push(entry);
     if b.extensions.engine { return flush(b) }
-    // Alle Tabs laden neu. Was in einem PDF noch nicht gespeichert ist, darf dabei nicht verschwinden.
+    if alone(b) { return switch_on(b) }
+    // Erweiterungen kann WebView2 nur beim Start der Laufzeit einschalten, und mit ihr gingen alle offenen Seiten zu.
+    // Video, Anruf und halb ausgefülltes Formular sind wichtiger: Die erste Erweiterung wartet auf den nächsten Start.
+    for entry in std::mem::take(&mut b.extensions.queue) {
+        let (id, name) = (entry.id.clone(), entry.name.clone());
+        if !b.extensions.later.contains(&id) { b.extensions.later.push(id.clone()) }
+        b.extensions.news = json!({"kind": "later", "id": id, "name": name});
+        if let Ok(Some(before)) = b.extensions.settle(entry) { background(move || _ = fs::remove_dir_all(before.folder)) }
+    }
+    changed(b);
+}
+
+/// Ist außer Store-Seiten nichts geladen, stört ein Neustart der Laufzeit niemanden.
+fn alone(b: &Browser) -> bool {
+    !b.page.downloads.running() && b.tabs.iter().filter(|t| t.view.is_some()).all(|t| store::is_store(&t.url) && !t.audible)
+}
+
+/// Startet die Laufzeit mit Erweiterungen neu. Alle Tabs laden dabei neu.
+fn switch_on(b: &mut Browser) {
+    // Was in einem PDF noch nicht gespeichert ist, darf dabei nicht verschwinden.
     let tabs = b.tabs.iter().map(|t| t.id).collect();
-    pdf::before(b, tabs, Box::new(|b| if !b.extensions.engine && !b.extensions.queue.is_empty() {
-        b.extensions.engine = true;
+    pdf::before(b, tabs, Box::new(|b| if !b.extensions.engine {
+        let x = &mut b.extensions;
+        for e in &x.list { if !x.queue.iter().any(|q| q.id == e.id) { x.queue.push(e.clone()) } }
+        if x.queue.is_empty() { return }
+        (x.engine, x.anew) = (true, true);
         b.change_engine();
     }));
 }
@@ -400,7 +430,32 @@ pub fn listen(web: &ICoreWebView2, popup: bool, blank: bool) {
     }
 }
 
-pub fn attach(b: &Browser, web: &ICoreWebView2) { if b.extensions.engine { listen(web, false, false) } }
+pub fn attach(b: &Browser, tab: u32, web: &ICoreWebView2) {
+    if b.extensions.engine { listen(web, false, false) }
+    let (js, mut token) = (wide(include_str!("store.js")), 0);
+    unsafe {
+        _ = web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None);
+        _ = web.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            if !store::is_store(&text(|p| args.Source(p))) { return Ok(()) }
+            let message: Value = serde_json::from_str(&text(|p| args.WebMessageAsJson(p))).unwrap_or_default();
+            let what = message["store"].clone();
+            if !what.is_null() { ui_thread::later(move |b| offered(b, tab, &what)) }
+            Ok(())
+        })), &mut token);
+    }
+}
+
+/// Der Knopf auf der Seite des Chrome Web Store. Mehr als unsere Frage öffnen kann die Seite damit nicht.
+fn offered(b: &mut Browser, tab: u32, what: &Value) {
+    if what == "plain" {
+        if !std::mem::replace(&mut b.extensions.plain, true) { b.emit("ext", json(b)) }
+    } else if what == "manage" && b.active == tab {
+        b.open("pellucid:extensions", Some(tab), false);
+    } else if let Some(id) = what["add"].as_str().filter(|id| crx::valid_id(id)) && b.active == tab {
+        b.emit("ext.add", json!({"url": format!("https://chromewebstore.google.com/detail/{id}")}));
+    }
+}
 
 /// Kennung aus `chrome-extension://<kennung>/…`.
 fn owner(url: &str) -> Option<String> {
@@ -501,13 +556,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             });
         }
         "ext.install" => match b.extensions.staged.take_if(|e| e.id == id) {
-            // Der Neustart der Laufzeit bräche laufende Downloads ab.
-            Some(entry) if !b.extensions.engine && b.page.downloads.running() => {
-                b.extensions.staged = Some(entry);
-                return reply.send(Err("downloads".into()));
-            }
             Some(entry) => install(b, entry),
             None => return reply.send(Err("missing".into())),
+        },
+        // Der Neustart der Laufzeit bräche laufende Downloads ab.
+        "ext.start" => if !b.extensions.engine {
+            if b.page.downloads.running() { return reply.send(Err("downloads".into())) }
+            switch_on(b);
         },
         "ext.forget" => if let Some(old) = b.extensions.staged.take() { background(move || _ = fs::remove_dir_all(old.folder)) },
         "ext.on" => {
@@ -523,19 +578,20 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             let Some(i) = e.list.iter().position(|e| e.id == id) else { return reply.send(Err("missing".into())) };
             let old = e.list.remove(i);
             e.queue.retain(|q| q.id != id);
+            e.later.retain(|l| *l != id);
             // Gemerkt, falls das Entfernen erst nach einem Neustart gelingt.
-            e.gone.push(id.clone());
+            if e.engine { e.gone.push(id.clone()) }
             for tab in b.tabs.iter().filter(|t| owner(&t.url).is_some_and(|o| o == id)).map(|t| t.id).collect::<Vec<_>>() { b.close(tab) }
             changed(b);
-            sync(b);
+            if b.extensions.engine { sync(b) }
             ui_thread::after(3000, move |_| background(move || {
                 for dir in std::iter::once(old.folder).chain(old.waiting.map(|w| w.folder)) { _ = fs::remove_dir_all(dir) }
             }));
         }
-        "ext.options" => if let Some(page) = b.extensions.find(&id).filter(|e| e.on && !e.options.is_empty()).map(|e| format!("chrome-extension://{id}/{}", e.options)) {
+        "ext.options" => if b.extensions.engine && let Some(page) = b.extensions.find(&id).filter(|e| e.on && !e.options.is_empty()).map(|e| format!("chrome-extension://{id}/{}", e.options)) {
             match b.tabs.iter().find(|t| t.url.split('#').next() == Some(&page)).map(|t| t.id) { Some(tab) => b.select(tab), None => _ = b.open(&page, None, false) }
         },
-        "ext.click" => if b.extensions.find(&id).is_some_and(|e| e.on && e.action) {
+        "ext.click" => if b.extensions.engine && b.extensions.find(&id).is_some_and(|e| e.on && e.action) {
             popup::open(b, &id, (args["x"].as_f64().unwrap_or(0.0), args["y"].as_f64().unwrap_or(0.0)));
         },
         "ext.check" => return check(b, move |_, r| reply.send(r.map(|n| json!(n)).map_err(Into::into))),

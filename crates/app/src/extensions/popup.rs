@@ -102,7 +102,18 @@ pub fn sized(b: &mut Browser, what: &Value) {
     if !std::mem::replace(&mut p.shown, true) {
         window::focus_popup(p.hwnd);
         view.focus();
+        // Hat sie schon beim Laden gefragt, gab es dafür noch keinen Platz.
+        page::dialogs::show(b, page::dialogs::POPUP);
     }
+}
+
+/// Sichtbare Fläche in Pixeln des Hauptfensters, und ob sie vorn ist.
+pub fn area(b: &Browser) -> Option<(RECT, bool)> {
+    let p = b.extensions.popup.as_ref().filter(|p| p.shown)?;
+    let (size, mut at) = (window::client(p.hwnd), POINT::default());
+    unsafe { _ = ClientToScreen(p.hwnd, &mut at) };
+    let at = window::to_client(b.hwnd, at);
+    Some((RECT { left: at.x, top: at.y, right: at.x + size.right, bottom: at.y + size.bottom }, window::is_active(p.hwnd)))
 }
 
 pub fn view(b: &Browser) -> Option<&View> { b.extensions.popup.as_ref()?.view.as_ref() }
@@ -126,4 +137,5 @@ pub fn close(b: &mut Browser) {
     super::let_go(b, p);
     b.emit("ext.popup", json!({"id": null}));
     if had_focus { b.focus(false) }
+    page::dialogs::left(b, page::dialogs::POPUP);
 }

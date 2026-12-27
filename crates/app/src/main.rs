@@ -48,6 +48,39 @@ pub fn background(job: impl FnOnce() + Send + 'static) {
     _ = std::thread::Builder::new().stack_size(1 << 20).spawn(job);
 }
 
+#[derive(Default, PartialEq, Debug)]
+struct Start { urls: Vec<String>, dir: Option<PathBuf>, uninstall: bool, private: Option<String> }
+
+impl Start {
+    /// Nimmt nur an, was eine Adresse oder Datei ist. Alles andere fiele als Suche an die Suchmaschine, auch der Wert
+    /// eines Schalters, den diese Version nicht kennt.
+    fn read(args: impl IntoIterator<Item = String>) -> Self {
+        let (mut start, mut args, mut value) = (Self::default(), args.into_iter(), false);
+        while let Some(arg) = args.next() {
+            // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
+            #[cfg(debug_assertions)]
+            if arg == "--set" {
+                if let Some((name, value)) = args.next().as_deref().and_then(|a| a.split_once('=')) && (name.starts_with("PELLUCID_") || name.starts_with("WEBVIEW2_")) {
+                    // Hier läuft noch kein zweiter Thread.
+                    unsafe { std::env::set_var(name, value) }
+                }
+                continue;
+            }
+            // Hinter einem fremden Schalter zählt nur, was unverkennbar eine Adresse ist, nicht schon `name=wert.at`.
+            let after = std::mem::take(&mut value);
+            match arg.as_str() {
+                "--data-dir" => start.dir = args.next().map(PathBuf::from),
+                "--uninstall" => start.uninstall = true,
+                private::SWITCH => start.private = args.next(),
+                "--timing" | "--updated" => {}
+                _ if arg.starts_with('-') => value = !arg.contains('='),
+                _ => if browser::is_address(&arg, after) { start.urls.push(arg) },
+            }
+        }
+        start
+    }
+}
+
 fn main() -> windows::core::Result<()> {
     let started = std::time::Instant::now();
     // Der abgesicherte Prozess für PDFs. Er ist diese exe, macht aber nichts von dem, was hier folgt.
@@ -55,23 +88,7 @@ fn main() -> windows::core::Result<()> {
         pellucid_pdf::worker::run(&std::env::args().skip(2).collect::<Vec<_>>());
         return Ok(());
     }
-    let mut urls = Vec::new();
-    let mut dir = None;
-    let mut uninstall = false;
-    let mut private = None;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
-        #[cfg(debug_assertions)]
-        if arg == "--set" {
-            if let Some((name, value)) = args.next().as_deref().and_then(|a| a.split_once('=')) && (name.starts_with("PELLUCID_") || name.starts_with("WEBVIEW2_")) {
-                // Hier läuft noch kein zweiter Thread.
-                unsafe { std::env::set_var(name, value) }
-            }
-            continue;
-        }
-        if arg == "--data-dir" { dir = args.next().map(PathBuf::from) } else if arg == private::SWITCH { private = args.next() } else if arg == "--uninstall" { uninstall = true } else if !arg.starts_with("--") { urls.push(arg) }
-    }
+    let Start { urls, dir, uninstall, private } = Start::read(std::env::args().skip(1));
     let own_data = dir.is_some() || private.is_some();
     let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
     // Ab hier gilt nur noch der eigene Ordner des privaten Fensters. Sonst landete es im offenen normalen.
@@ -101,4 +118,27 @@ fn main() -> windows::core::Result<()> {
         update::after_quit();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_addresses_and_files_open() {
+        let read = |all: &[&str]| Start::read(all.iter().map(|s| s.to_string()));
+        for good in ["https://a.example/?q=--x", "orf.at", "localhost:3000", r"C:\Alte Seiten\a.html", r"\\nas\a.pdf", "pellucid:settings"] {
+            assert_eq!(read(&["--timing", good]).urls, [good]);
+        }
+        for none in [&["--fremd"][..], &["--fremd=1"], &["-x"], &["--fremd", "NAME=--port=1"], &["--fremd", "name=wert.at"], &["geheime notiz"], &[""]] {
+            assert_eq!(read(none), Start::default(), "{none:?}");
+        }
+        assert_eq!(read(&["--single-argument", "https://a.example/"]).urls, ["https://a.example/"]);
+        assert_eq!(read(&["--fremd=1", "orf.at"]).urls, ["orf.at"]);
+        // So startet das private Fenster. Verlöre es den Schalter, ginge ein normales auf.
+        let hidden = read(&["--data-dir", "D:\\x", private::SWITCH, "4711", "https://a.example/"]);
+        assert_eq!((hidden.private.as_deref(), hidden.dir, hidden.urls), (Some("4711"), Some("D:\\x".into()), vec!["https://a.example/".into()]));
+        let all = read(&["--data-dir", "D:\\x", "a.at", "--uninstall", "b.at"]);
+        assert_eq!((all.dir, all.uninstall, all.urls), (Some("D:\\x".into()), true, vec!["a.at".into(), "b.at".into()]));
+    }
 }
