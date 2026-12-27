@@ -269,7 +269,9 @@ impl Browser {
         Ok(())
     }
 
-    fn create_environment(&self) -> Result<()> {
+    fn create_environment(&self) -> Result<()> { self.request_environment(Instant::now()) }
+    /// `since`: seit wann es versucht wird, siehe `refused`.
+    fn request_environment(&self, since: Instant) -> Result<()> {
         let options = CoreWebView2EnvironmentOptions::default();
         unsafe {
             // Eigener Blocker, darum kein zweiter. Edge-Zusätze braucht hier niemand.
@@ -284,9 +286,9 @@ impl Browser {
         unsafe { options.set_scheme_registrations(vec![Some(pdf::scheme())]) }
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let data = wide(&self.dir.join("web").to_string_lossy());
-        let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {
+        let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
             ui_thread::later(move |b| match (hr, env) {
-                (Ok(()), Some(env)) => b.environment_ready(env),
+                (Ok(()), Some(env)) => b.environment_ready(env, since),
                 (hr, _) => b.no_engine(&hr.err().unwrap_or_else(windows::core::Error::empty)),
             });
             Ok(())
@@ -313,7 +315,7 @@ impl Browser {
         unsafe { _ = DestroyWindow(self.hwnd) };
     }
 
-    fn environment_ready(&mut self, env: ICoreWebView2Environment) {
+    fn environment_ready(&mut self, env: ICoreWebView2Environment, since: Instant) {
         self.mark("Laufzeit bereit");
         let env2 = env.clone();
         View::create(&env, self.hwnd, true, move |b, view| match view {
@@ -326,13 +328,19 @@ impl Browser {
                 page::color_scheme(b, &view.web);
                 b.ui = Some(view);
                 b.arrange();
+                // Erst jetzt steht fest, dass die Laufzeit unsere Einstellungen angenommen hat.
+                extensions::engine_ready(b);
+            }
+            Err(e) if refused(&e, since.elapsed()) => {
+                b.env = None;
+                for t in b.tabs.iter_mut().filter(|t| t.view.is_none()) { t.loading = false }
+                ui_thread::after(300, move |b| if b.env.is_none() && let Err(e) = b.request_environment(since) { b.no_engine(&e) });
             }
             Err(e) => b.no_engine(&e),
         });
         self.env = Some(env);
         // Die Seite des aktiven Tabs lädt gleichzeitig mit der Oberfläche.
         for t in self.visible_tabs() { self.wake(t) }
-        extensions::engine_ready(self);
         turbo::settings_changed(self);
     }
 
@@ -1420,6 +1428,14 @@ mod tests {
         assert_eq!((t.rest(true, false), t.rest(false, false)), ((true, false), (true, false)));
         (t.loading, t.url) = (false, START.into());
         assert_eq!(t.rest(true, true), (false, false));
+    }
+    #[test]
+    fn a_leftover_engine_is_worth_another_try() {
+        let error = |code: u32| windows::core::Error::from_hresult(windows::core::HRESULT(code as i32));
+        let now = Duration::from_secs(1);
+        assert!(refused(&error(0x8007139F), now) && !refused(&error(0x8007139F), Duration::from_secs(20)));
+        // Fehlt WebView2, hilft kein Warten.
+        assert!(!refused(&error(0x80070002), now));
     }
     #[test]
     fn own_pages_have_names() {
