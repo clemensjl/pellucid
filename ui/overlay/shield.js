@@ -63,7 +63,7 @@ export function render(root, data, ctx) {
     el('div', { class: 'h-top' }, el('div', { style: 'flex:1;min-width:0' }, el('h2', { class: 'o-title', text: data.host }), el('p', { class: 'o-note', text: t('shield.on') })), toggle),
     body, note,
     !data.all && el('button', { class: 'o-link', style: 'margin-top:10px', text: t('shield.settings'), onclick: () => ctx.pick({ settings: true }) }),
-    line(safe ? 'lock' : local ? 'file' : data.safety ? 'lockoff' : 'globe', t(local ? 'shield.local' : `shield.${data.safety || 'unknown'}`, { host: data.host, brand: data.brand }), !safe && data.safety), kept));
+    line(safe ? 'lock' : local ? 'file' : data.safety ? 'lockoff' : 'globe', t(local ? (/^http:/.test(data.url) ? 'shield.server' : 'shield.local') : `shield.${data.safety || 'unknown'}`, { host: data.host, brand: data.brand }), !safe && data.safety), kept));
   toggle.ariaChecked = on;
   toggle.disabled = !data.all;
   note.hidden = true;
