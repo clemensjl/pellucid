@@ -5,7 +5,7 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: What do you want to do, and what gets in the way? / Was möchtest du tun, und was steht im Weg?
+      label: What are you trying to do, and what's getting in the way? / Was möchtest du tun, und was steht im Weg?
     validations:
       required: true
   - type: textarea
