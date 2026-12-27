@@ -80,7 +80,11 @@ export function render(root, ctx) {
   /** Zeigt den Ordner selbst statt einer Beschreibung. */
   function folder() {
     const at = h('p.pg-note.pg-path', {}, '\u00a0');
-    call('download.dir').then((dir) => { at.textContent = dir; }, () => { at.textContent = t('set.downloads_text'); });
+    call('download.dir').then((dir) => {
+      at.textContent = dir;
+      // Bei einem Netzlaufwerk ohne Antwort dauert das eine Weile.
+      call('download.away').then((to) => { if (to) at.after(line('bad', t('set.downloads_away', { dir: to }))); }, () => {});
+    }, () => { at.textContent = t('set.downloads_text'); });
     const again = () => { draw(); [...root.querySelectorAll('[data-id="downloads"] button')].at(-1)?.focus(); };
     const pick = h('button.pg-btn', { onclick: () => busy(pick, t('set.downloads_wait'), () => call('download.choose')).then((all) => { if (all) { state.settings = all; again(); } }, (e) => toast(ctx, t('pg.error', { why: e.message }))) }, t('set.downloads_go'));
     const el = row('downloads', h('div.pg-act', {}, state.settings.download_dir && h('button.pg-btn', { onclick: () => set('download_dir', '').then(again) }, t('set.downloads_reset')), pick), { words: 'ordner speicherort herunterladen folder location save' });

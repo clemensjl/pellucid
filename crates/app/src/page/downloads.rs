@@ -1,11 +1,12 @@
 //! Eigene Downloadverwaltung statt der Edge-Blase. SmartScreen prüft weiter mit.
 use serde_json::{Value, json};
-use std::{cell::{Cell, RefCell}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, rc::Rc, sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant, SystemTime}};
+use std::{cell::Cell, os::windows::{ffi::OsStrExt, fs::OpenOptionsExt}, path::{Path, PathBuf}, rc::Rc, sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant, SystemTime}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
+        Storage::FileSystem::{FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_FLAG_BACKUP_SEMANTICS},
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
-        UI::{Shell::{Common::ITEMIDLIST, FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
+        UI::{Shell::{Common::ITEMIDLIST, FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW}, WindowsAndMessaging::*},
     },
     core::{BOOL, IUnknown, Interface, PCWSTR, Result, w},
 };
@@ -25,7 +26,11 @@ pub struct Downloads {
     /// Warten auf eine Antwort im Speichern-Dialog.
     asked: Vec<Asked>,
     /// Zuletzt an WebView2 gegebener Ordner.
-    folder: RefCell<Option<PathBuf>>,
+    folder: Option<PathBuf>,
+    /// Der eingestellte Ordner und wohin wirklich gespeichert wird, seit wann geprüft.
+    place: Option<(PathBuf, PathBuf, Instant)>,
+    /// Diesen Ordner prüft gerade ein Hintergrund-Thread.
+    checking: Option<PathBuf>,
     asking: bool,
     /// Von vorn begonnene: der Hilfstab und der alte Eintrag, den der neue Download ersetzt.
     again: Vec<(u32, u64)>,
@@ -57,6 +62,8 @@ struct Download {
     state: &'static str,
     /// Alles ist da, aber SmartScreen kennt die Datei nicht und wartet auf ein Ja oder Nein.
     unknown: bool,
+    /// Liegt hier, weil der eingestellte Ordner nicht ging. Sonst leer.
+    instead: String,
     /// Beginn in ms seit 1970.
     time: u64,
     live: Option<(ICoreWebView2DownloadOperation, u32)>,
@@ -67,7 +74,7 @@ const KEEP: usize = 200;
 impl Download {
     fn json(&self) -> Value {
         let name = self.path.file_name().unwrap_or_default().to_string_lossy();
-        json!({"id": self.id, "name": name, "url": self.url, "received": self.received, "total": self.total, "state": self.state, "unknown": self.unknown, "time": self.time})
+        json!({"id": self.id, "name": name, "url": self.url, "received": self.received, "total": self.total, "state": self.state, "unknown": self.unknown, "instead": self.instead, "time": self.time})
     }
     fn active(&self) -> bool { matches!(self.state, "running" | "paused") }
 
@@ -115,6 +122,7 @@ impl Downloads {
                 total: d["total"].as_i64().unwrap_or(0),
                 state: if d["state"] == "done" { "done" } else { "failed" },
                 unknown: false,
+                instead: d["instead"].as_str().unwrap_or_default().into(),
                 time: d["time"].as_u64().unwrap_or(0),
                 live: None,
             });
@@ -125,7 +133,7 @@ impl Downloads {
         self.kept.clear();
         self.reviewing = None;
         self.asked.clear();
-        self.folder.take();
+        self.folder = None;
         for d in &mut self.list {
             d.live = None;
             d.unknown = false;
@@ -201,7 +209,7 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
                 let deferral = args.GetDeferral()?;
                 ui_thread::later(move |b| choose(b, Asked { id: 0, tab, empty, path, args, op, deferral }));
             } else {
-                ui_thread::later(move |b| started(b, tab, op, path, empty));
+                ui_thread::later(move |b| started(b, tab, op, path, empty, placed));
             }
             Ok(())
         })), &mut token)
@@ -239,7 +247,7 @@ fn choose(b: &mut Browser, mut asked: Asked) {
                 _ = a.deferral.Complete();
             }
             match picked {
-                Some(path) => started(b, a.tab, a.op, path, a.empty),
+                Some(path) => started(b, a.tab, a.op, path, a.empty, true),
                 // Nie begonnen, also auch nichts für die Liste.
                 None => {
                     b.page.downloads.again.retain(|(tab, _)| *tab != a.tab);
@@ -252,28 +260,90 @@ fn choose(b: &mut Browser, mut asked: Asked) {
 }
 
 /// Gibt WebView2 den eingestellten Ordner. Leer heißt: der Downloads-Ordner von Windows.
-pub fn folder(b: &Browser, web: &ICoreWebView2) {
+/// WebView2 sieht dabei auf der Platte nach, bei einem Netzlaufwerk ohne Antwort 20 Sekunden lang. Darum erst nach der Prüfung.
+pub fn folder(b: &Browser) {
     ASK.store(b.settings["download_ask"] == true, Ordering::Relaxed);
+    ui_thread::later(|b| look(b, false));
+}
+/// Prüft im Hintergrund, ob sich im eingestellten Ordner speichern lässt. `again`: auch, wenn es zuletzt ging.
+fn look(b: &mut Browser, again: bool) {
     let dir = target(b);
-    if b.page.downloads.folder.borrow().as_ref() == Some(&dir) { return }
-    let path = wide_path(&dir);
-    let set = || -> Result<()> { unsafe { web.cast::<ICoreWebView2_13>()?.Profile()?.SetDefaultDownloadFolderPath(PCWSTR(path.as_ptr())) } };
+    let d = &mut b.page.downloads;
+    if let Some((wish, real, when)) = &d.place && *wish == dir {
+        let due = again || wish != real;
+        if !due || when.elapsed() < Duration::from_secs(30) { return hand_over(b) }
+    }
+    if d.checking.as_ref() == Some(&dir) { return }
+    d.checking = Some(dir.clone());
+    background(move || {
+        let place = place(&dir);
+        ui_thread::remote(move |b| {
+            b.page.downloads.checking.take_if(|c| *c == dir);
+            settle(b, dir, place);
+        });
+    });
+}
+fn settle(b: &mut Browser, dir: PathBuf, place: Option<PathBuf>) {
+    // Inzwischen kann ein anderer eingestellt sein.
+    if target(b) != dir { return }
+    b.page.downloads.place = place.map(|real| (dir, real, Instant::now()));
+    hand_over(b);
+}
+fn hand_over(b: &mut Browser) {
+    let Some(real) = b.page.downloads.place.as_ref().map(|p| p.1.clone()).filter(|real| b.page.downloads.folder.as_ref() != Some(real)) else { return };
+    // Ohne offene Website übernimmt ihn die nächste.
+    let Some(view) = b.tabs.iter().find_map(|t| t.view.as_ref()) else { return };
+    let path = wide_path(&real);
+    let set = || -> Result<()> { unsafe { view.web.cast::<ICoreWebView2_13>()?.Profile()?.SetDefaultDownloadFolderPath(PCWSTR(path.as_ptr())) } };
     match set() {
-        Ok(()) => _ = b.page.downloads.folder.replace(Some(dir)),
+        Ok(()) => b.page.downloads.folder = Some(real),
         Err(e) => eprintln!("Downloadordner: {e}"),
     }
 }
-fn target(b: &Browser) -> PathBuf {
-    static WINDOWS: LazyLock<PathBuf> = LazyLock::new(|| unsafe {
-        let Ok(path) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) else { return PathBuf::new() };
-        let dir = path.to_hstring().to_os_string();
-        CoTaskMemFree(Some(path.0 as _));
-        dir.into()
-    });
-    match b.settings["download_dir"].as_str().unwrap_or_default() { "" => WINDOWS.clone(), dir => Path::new(dir).components().collect() }
+/// Wohin wirklich gespeichert wird, soweit schon geprüft.
+fn now(b: &Browser) -> PathBuf {
+    let dir = target(b);
+    match &b.page.downloads.place { Some((wish, real, _)) if *wish == dir => real.clone(), _ => dir }
+}
+/// Der Ordner, falls dieser Download nicht im eingestellten liegt. Zählt auch, solange die Prüfung noch läuft.
+fn instead(wish: &Path, path: &Path) -> Option<String> {
+    let real = path.parent()?;
+    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+    (!same(real, wish)).then(|| real.to_string_lossy().into_owned())
 }
 
-fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool) {
+static WINDOWS: LazyLock<PathBuf> = LazyLock::new(|| unsafe {
+    let Ok(path) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, None) else { return PathBuf::new() };
+    let dir = path.to_hstring().to_os_string();
+    CoTaskMemFree(Some(path.0 as _));
+    dir.into()
+});
+fn target(b: &Browser) -> PathBuf {
+    match b.settings["download_dir"].as_str().unwrap_or_default() { "" => WINDOWS.clone(), dir => Path::new(dir).components().collect() }
+}
+/// Der Ordner selbst, sonst der von Windows, sonst keiner. Kann lange dauern, nur im Hintergrund.
+fn place(dir: &Path) -> Option<PathBuf> { [dir, &WINDOWS].into_iter().find(|d| open_to_us(d)).map(Into::into) }
+/// Darf man hier speichern? Fragt nur nach den Rechten und legt nichts an. Fehlt der Ordner, zählt der nächste darüber: WebView2 legt ihn an.
+fn open_to_us(dir: &Path) -> bool {
+    let ask = |dir: &Path, right: u32| std::fs::OpenOptions::new().access_mode(right).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(dir);
+    if dir.is_file() { return false }
+    match ask(dir, FILE_ADD_FILE.0) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => dir.ancestors().skip(1).find(|d| d.exists()).is_some_and(|d| d.is_dir() && ask(d, FILE_ADD_SUBDIRECTORY.0).is_ok()),
+        Err(_) => false,
+    }
+}
+/// Speichert zur Probe eine leere Datei, die gleich wieder verschwindet. Nur, wenn jemand den Ordner gerade ausgesucht hat.
+fn takes_files(dir: &Path) -> bool {
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    let probe = dir.join(format!("~{}-{}.tmp", brand::ID, std::process::id()));
+    std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(DELETE_ON_CLOSE).open(probe).is_ok()
+}
+
+fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: PathBuf, empty: bool, chosen: bool) {
+    // Fällt der Ordner erst jetzt aus, weiß es wenigstens der nächste Download.
+    look(b, true);
+    let instead = instead(&target(b), &path).filter(|_| !chosen).unwrap_or_default();
     let list = &mut b.page.downloads;
     // Der neue Anlauf übernimmt Nummer und Platz des alten Eintrags.
     let old = list.again.iter().position(|a| a.0 == tab).map(|i| list.again.remove(i).1).and_then(|old| list.list.iter().position(|d| d.id == old));
@@ -283,7 +353,7 @@ fn started(b: &mut Browser, tab: u32, op: ICoreWebView2DownloadOperation, path: 
     if url.starts_with("data:") { url = "data:".into() }
     if let Err(e) = follow(id, &op) { eprintln!("Download: {e}") }
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    list.list.insert(0, Download { id, path, url, received: 0, total: 0, state: "running", unknown: false, time, live: Some((op, tab)) });
+    list.list.insert(0, Download { id, path, url, received: 0, total: 0, state: "running", unknown: false, instead, time, live: Some((op, tab)) });
     list.list.truncate(KEEP.max(list.list.iter().rposition(Download::active).map_or(0, |i| i + 1)));
     changed(b, id);
     super::save(b);
@@ -429,10 +499,22 @@ fn review(b: &mut Browser) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.review" { review(b); return reply.ok() }
     if cmd == "download.dir" { return reply.send(Ok(json!(target(b)))) }
+    if cmd == "download.away" {
+        let dir = target(b);
+        return background(move || {
+            let place = place(&dir);
+            ui_thread::remote(move |b| {
+                let away = place.as_ref().filter(|p| **p != dir).map(|p| json!(p));
+                settle(b, dir, place);
+                reply.send(Ok(away.unwrap_or_default()));
+            });
+        });
+    }
     if cmd == "download.choose" {
-        let (owner, now, title) = (b.hwnd.0 as isize, target(b), if b.german() { "Ordner für Downloads" } else { "Choose download folder" });
+        let (owner, now, title) = (b.hwnd.0 as isize, now(b), if b.german() { "Ordner für Downloads" } else { "Choose download folder" });
         return background(move || {
             let dir = file_dialog::ask(owner, title, Ask::Folder(&now));
+            if dir.as_ref().is_some_and(|d| !takes_files(d)) { return reply.send(Err("err.dl_place".into())) }
             ui_thread::remote(move |b| match dir {
                 Some(dir) => crate::data::command(b, "settings.set", &json!({"key": "download_dir", "value": dir}), reply),
                 None => reply.ok(),
@@ -442,7 +524,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if cmd == "download.list" { return reply.send(Ok(b.page.downloads.json())) }
     // Ohne Nummer: der Ordner, in dem Downloads landen.
     if cmd == "download.folder" && args["id"].is_null() {
-        let dir = target(b);
+        let dir = now(b);
         return background(move || reply.send(open_folder(&dir).map(|_| Value::Null)));
     }
     let id = args["id"].as_u64().unwrap_or(0);
@@ -562,5 +644,28 @@ mod tests {
         assert!(!take_placed("https://a.at/bild.png"), "gilt nur einmal");
         placed("");
         assert!(!take_placed(""));
+    }
+
+    #[test]
+    fn a_download_elsewhere_says_where() {
+        assert_eq!(instead(Path::new(r"C:\Laden"), Path::new(r"c:\laden\a.txt")), None);
+        assert_eq!(instead(Path::new(r"\\nas\frei"), Path::new(r"C:\Downloads\a.txt")).as_deref(), Some(r"C:\Downloads"));
+    }
+    #[test]
+    fn a_folder_that_takes_no_files_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("pellucid-ordner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("datei");
+        std::fs::write(&file, "x").unwrap();
+        let free = ('D'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).find(|d| !d.exists()).unwrap();
+        let locked = std::env::var_os("SystemRoot").map(|r| Path::new(&r).join(r"System32\config")).unwrap();
+        // Fehlt er nur, entsteht er mit dem ersten Download, vorher nicht.
+        assert_eq!((open_to_us(&dir), open_to_us(&dir.join(r"neu\tief")), dir.join("neu").exists()), (true, true, false));
+        for bad in [free.join("Laden"), file.clone(), file.join("darin"), locked.clone()] { assert!(!open_to_us(&bad), "{bad:?}") }
+        assert_eq!(place(&dir), Some(dir.clone()));
+        assert_ne!(place(&free.join("Laden")), Some(free.join("Laden")));
+        assert!(takes_files(&dir) && !takes_files(&locked));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "die Probe bleibt nicht liegen");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
