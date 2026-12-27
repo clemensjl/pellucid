@@ -116,3 +116,5 @@ export function siteIcon(src, url) {
 export function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
+/** Wem die Seite gehört, für Leiste und Tab. Was hinter ? oder # steht, wählt die Seite selbst: Dort stünde sonst ein fremder Name. */
+export const ownerOf = (url) => hostOf(url.replace(/^blob:/, '')) || url.split(/[?#]/)[0];

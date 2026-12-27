@@ -2,7 +2,7 @@
 import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
 import { state, activeTab, internal, extensionOf } from './state.js';
-import { icon, engine, hostOf } from './icons.js';
+import { icon, engine, hostOf, ownerOf } from './icons.js';
 import { open, post, close, showing, toggle } from './float.js';
 import { select, titleOf } from './tabs.js';
 
@@ -25,7 +25,8 @@ let soon = 0;
 
 // ---- Anzeige
 
-const urlOf = (tab) => (!tab || tab.url.startsWith('pellucid:start') ? '' : tab?.url ?? '');
+// Ein Name vor dem @ sieht aus wie die Website, ist aber nur eine Anmeldung.
+const urlOf = (tab) => (!tab || tab.url.startsWith('pellucid:start') ? '' : (tab?.url ?? '').replace(/^(https?:\/\/)[^/?#]*@/, '$1'));
 let drawn = '';
 export function draw() {
   const tab = activeTab();
@@ -37,7 +38,7 @@ export function draw() {
   if (!active) input.value = url;
   const inner = internal(tab);
   shown.classList.toggle('empty', !url);
-  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? (hostOf(url) || url);
+  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? ownerOf(url);
   // Das Schloss kommt nur, wenn die Verbindung wirklich in Ordnung ist. `https://` allein reicht nicht.
   const safe = !inner && tab.safety === 'secure', bad = !inner && !safe && !!tab.safety;
   lead.classList.toggle('bad', bad);
@@ -51,7 +52,8 @@ export function draw() {
   lead.title = lead.ariaLabel = t(bad ? 'addr.insecure' : safe ? 'addr.secure' : 'addr.info');
   box.classList.toggle('inner', inner);
   marked(false);
-  if (!inner) call('bookmark.has', { url }).then((yes) => { if (activeTab()?.url === url) marked(yes); }, () => {});
+  const whole = tab.url;
+  if (!inner) call('bookmark.has', { url: whole }).then((yes) => { if (activeTab()?.url === whole) marked(yes); }, () => {});
 }
 function marked(yes) {
   if (star.set === yes) return;

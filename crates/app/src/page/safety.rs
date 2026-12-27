@@ -34,6 +34,8 @@ fn judge(v: &Value) -> Link {
     if state == "secure" { Link::Secure } else { Link::Unknown }
 }
 
+pub const BLANK: &str = "about:blank";
+
 /// Die Seite, die im Tab wirklich zu sehen ist. Ihre Adresse und ihr Zustand stehen nur hier und wechseln nur zusammen.
 #[derive(Default)]
 pub struct Open {
@@ -46,6 +48,9 @@ pub struct Open {
     pub error: Value,
     /// Als Pellucid zuletzt eine Adresse abschickte, war schon eine andere unterwegs.
     over: bool,
+    /// Wohin ein Fenster soll, das eine Website geöffnet hat, solange dort noch kein Dokument ist. Nur zum Merken, nie zum Anzeigen:
+    /// Bis dahin gehört das leere Fenster der Website, die es geöffnet hat, und sie kann hineinschreiben.
+    aim: String,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Load {
@@ -61,7 +66,18 @@ impl Open {
     /// Für die Oberfläche. Steht oben schon die nächste Adresse, ist über sie noch nichts bekannt.
     pub fn safety(&self, url: &str) -> &'static str { if self.at(url) { name(url, self.link) } else { "" } }
     pub fn at(&self, url: &str) -> bool { self.url == url }
-    pub fn leaving(&mut self) { (self.over, self.load) = (self.under_way(), Load::Sent) }
+    /// Ein Fenster, das eine Website öffnet. Zu sehen ist eine leere Seite, auch wenn sie `aim` nie erreicht.
+    pub fn window(aim: &str) -> Open {
+        // Nur eine Website lässt sich später noch einmal öffnen.
+        let aim = if aim.starts_with("http://") || aim.starts_with("https://") { aim.into() } else { String::new() };
+        Open { url: BLANK.into(), aim, ..Default::default() }
+    }
+    /// Was ein Tab nach dem Neustart oder Wiederöffnen laden soll.
+    pub fn goal<'a>(&'a self, url: &'a str) -> &'a str { if url == BLANK && !self.aim.is_empty() { &self.aim } else { url } }
+    pub fn leaving(&mut self) {
+        (self.over, self.load) = (self.under_way(), Load::Sent);
+        self.aim.clear();
+    }
     /// Eine Seite ist unterwegs, ihr Dokument noch nicht da. Skripte hält WebView2 dann zurück und führt sie erst in ihr aus.
     pub fn under_way(&self) -> bool { match self.load { Load::Sent => self.over, Load::Started(_) => true, Load::Idle | Load::Here(_) => false } }
     pub fn started(&mut self, load: u64) { (self.load, self.next) = (Load::Started(load), None) }
@@ -75,6 +91,7 @@ impl Open {
     fn came(&mut self) -> bool {
         if let Load::Started(load) = self.load { self.load = Load::Here(load) }
         self.error = Value::Null;
+        self.aim.clear();
         let told = self.next.take();
         self.link = told.unwrap_or_default();
         told.is_none()
@@ -94,6 +111,7 @@ impl Open {
             Load::Here(l) if l == load => { self.load = Load::Idle; true }
             Load::Started(l) if l == load => {
                 self.load = Load::Idle;
+                self.aim.clear();
                 if let Some(link) = self.next.take() { self.link = link }
                 false
             }
@@ -234,6 +252,29 @@ mod tests {
     }
     fn send(url: &mut String, o: &mut Open, to: &str) { *url = to.into(); o.leaving() }
 
+    /// example.com öffnet ein Fenster zu einer Adresse, die nicht antwortet, und schreibt selbst hinein.
+    #[test]
+    fn a_window_never_claims_an_address_it_has_not_reached() {
+        let open = || { let mut o = Open::window(NEW); o.started(1); (BLANK.to_owned(), o) };
+        // Hineinschreiben bricht das Laden ab. Oben bleibt die leere Seite, auch wenn die Website danach ihre Adresse ändert.
+        let (mut url, mut o) = open();
+        assert_eq!((o.goal(&url), o.safety(&url)), (NEW, ""));
+        assert!(!o.ended(1) && o.at(&url));
+        assert_eq!((url.as_str(), o.goal(&url)), (BLANK, BLANK));
+        o.arrived(&mut url, OLD.into(), false);
+        assert_eq!(url, OLD);
+        // Kommt die Seite, steht sie da.
+        let (mut url, mut o) = open();
+        o.told(Link::Secure);
+        o.arrived(&mut url, NEW.into(), true);
+        assert_eq!((url.as_str(), o.safety(&url), o.goal(&url)), (NEW, "secure", NEW));
+        // Jemand tippt etwas anderes, das auch nicht kommt.
+        let (mut url, mut o) = open();
+        send(&mut url, &mut o, OLD);
+        o.started(2);
+        assert!(!o.ended(2) && !o.at(&url));
+        assert_eq!((o.url.as_str(), o.goal(BLANK)), (BLANK, BLANK));
+    }
     /// PDF, tote Adresse, dasselbe PDF: Ein Skript liefe erst in der übernächsten Seite.
     #[test]
     fn an_address_over_a_pending_one_is_known() {

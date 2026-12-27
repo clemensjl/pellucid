@@ -49,13 +49,13 @@ pub fn background(job: impl FnOnce() + Send + 'static) {
 }
 
 #[derive(Default, PartialEq, Debug)]
-struct Start { urls: Vec<String>, dir: Option<PathBuf>, uninstall: bool, private: Option<String> }
+struct Start { urls: Vec<String>, dir: Option<PathBuf>, uninstall: bool, private: Option<isize> }
 
 impl Start {
     /// Nimmt nur an, was eine Adresse oder Datei ist. Alles andere fiele als Suche an die Suchmaschine, auch der Wert
     /// eines Schalters, den diese Version nicht kennt.
     fn read(args: impl IntoIterator<Item = String>) -> Self {
-        let (mut start, mut args, mut value) = (Self::default(), args.into_iter(), false);
+        let (mut start, mut args, mut value) = (Self::default(), args.into_iter().peekable(), false);
         while let Some(arg) = args.next() {
             // Nur im Debug-Bau, für Testfenster ohne eigene Umgebung: `--set PELLUCID_UI_DIR=C:\...`.
             #[cfg(debug_assertions)]
@@ -71,7 +71,8 @@ impl Start {
             match arg.as_str() {
                 "--data-dir" => start.dir = args.next().map(PathBuf::from),
                 "--uninstall" => start.uninstall = true,
-                private::SWITCH => start.private = args.next(),
+                // Die Nummer des normalen Fensters gibt nur Pellucid selbst mit, in einer Verknüpfung fehlt sie.
+                private::SWITCH => start.private = Some(args.next_if(|a| a.parse::<isize>().is_ok()).and_then(|a| a.parse().ok()).unwrap_or(0)),
                 "--timing" | "--updated" => {}
                 _ if arg.starts_with('-') => value = !arg.contains('='),
                 _ => if browser::is_address(&arg, after) { start.urls.push(arg) },
@@ -89,10 +90,14 @@ fn main() -> windows::core::Result<()> {
         return Ok(());
     }
     let Start { urls, dir, uninstall, private } = Start::read(std::env::args().skip(1));
-    let own_data = dir.is_some() || private.is_some();
+    let usual = dir.is_none();
+    let own_data = !usual || private.is_some();
     let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
     // Ab hier gilt nur noch der eigene Ordner des privaten Fensters. Sonst landete es im offenen normalen.
-    let dir = if let Some(from) = private { private::enter(dir, from.parse().unwrap_or(0))? } else { dir };
+    let dir = if let Some(from) = private {
+        let from = if from != 0 { from } else { single::running(&dir, usual).map_or(0, |h| h.0 as isize) };
+        private::enter(dir, from)?
+    } else { dir };
 
     unsafe {
         if uninstall {
@@ -137,7 +142,13 @@ mod tests {
         assert_eq!(read(&["--fremd=1", "orf.at"]).urls, ["orf.at"]);
         // So startet das private Fenster. Verlöre es den Schalter, ginge ein normales auf.
         let hidden = read(&["--data-dir", "D:\\x", private::SWITCH, "4711", "https://a.example/"]);
-        assert_eq!((hidden.private.as_deref(), hidden.dir, hidden.urls), (Some("4711"), Some("D:\\x".into()), vec!["https://a.example/".into()]));
+        assert_eq!((hidden.private, hidden.dir, hidden.urls), (Some(4711), Some("D:\\x".into()), vec!["https://a.example/".into()]));
+        // Von Hand oder in einer Verknüpfung, ohne Nummer.
+        let by_hand = |rest: &[&str]| { let s = read(&[&[private::SWITCH], rest].concat()); (s.private, s.dir, s.urls) };
+        assert_eq!(by_hand(&[]), (Some(0), None, vec![]));
+        assert_eq!(by_hand(&["https://a.example/"]), (Some(0), None, vec!["https://a.example/".into()]));
+        assert_eq!(by_hand(&["--data-dir", "D:\\x", "a.at"]), (Some(0), Some("D:\\x".into()), vec!["a.at".into()]));
+        assert_eq!(read(&["https://a.example/", private::SWITCH]).private, Some(0));
         let all = read(&["--data-dir", "D:\\x", "a.at", "--uninstall", "b.at"]);
         assert_eq!((all.dir, all.uninstall, all.urls), (Some("D:\\x".into()), true, vec!["a.at".into(), "b.at".into()]));
     }
