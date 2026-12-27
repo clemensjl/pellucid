@@ -14,15 +14,15 @@ add({
   'up.auto': 'Automatisch nach Updates suchen', 'up.auto_text': 'Fragt alle paar Stunden bei GitHub nach und lädt Neues im Hintergrund. Eingesetzt wird es erst, wenn du auf „Pellucid aktualisieren“ klickst.',
   'up.setup': 'Auf diesem PC einrichten', 'up.setup_text': 'Pellucid läuft gerade direkt aus der heruntergeladenen Datei. Eingerichtet steht es im Startmenü und kann sich selbst aktualisieren. Es startet dafür einmal neu.', 'up.setup_go': 'Einrichten', 'up.setup_running': 'Wird eingerichtet …',
 }, {
-  'up.title': 'Updates', 'up.none': 'You have the latest version. Last checked: {when}.', 'up.last': 'Last checked: {when}.', 'up.never': 'Not checked yet.', 'up.checking': 'Checking …', 'up.check': 'Check now', 'up.again': 'Try again',
-  'up.loading': 'Downloading version {version}, {n}%. You can keep browsing.', 'up.ready': 'Version {version} is ready. Pellucid restarts briefly, and your tabs come back.', 'up.restart': 'Update Pellucid', 'up.installing': 'Updating …',
-  'up.manual': 'Version {version} is out. You need to download and start this one yourself.', 'up.download': 'Download', 'up.new': 'New in {version}',
+  'up.title': 'Updates', 'up.none': 'Pellucid is up to date. Last checked: {when}.', 'up.last': 'Last checked: {when}.', 'up.never': 'Not checked yet.', 'up.checking': 'Checking for updates…', 'up.check': 'Check for updates', 'up.again': 'Try again',
+  'up.loading': 'Downloading version {version}, {n}%. You can keep browsing.', 'up.ready': 'Version {version} is ready to install. Pellucid will restart and bring back your tabs.', 'up.restart': 'Update Pellucid', 'up.installing': 'Updating…',
+  'up.manual': 'Version {version} is available. You’ll need to download and run this one yourself.', 'up.download': 'Download', 'up.new': 'What’s new in {version}',
   'up.missing': 'No version has been published on GitHub yet. You have version {current}.',
-  'up.e_offline': 'Could not check just now. Maybe there is no internet connection, or GitHub is not responding.', 'up.e_broken': 'The download of version {version} broke off. Pellucid will try again later.', 'up.e_invalid': 'The answer had no valid signature and was thrown away. Your Pellucid has not changed.',
-  'up.e_damaged': 'The download was damaged and has been deleted. Your Pellucid has not changed.', 'up.e_folder': 'The program folder cannot be written to. Your Pellucid has not changed.',
-  'up.e_setup': 'Setting up did not work. Maybe the disk is full, or a virus scanner blocked it.', 'up.bad': 'Version {version} did not start on this PC, so {current} is running again.',
-  'up.auto': 'Look for updates automatically', 'up.auto_text': 'Asks GitHub every few hours and downloads new versions in the background. Nothing is installed until you click “Update Pellucid”.',
-  'up.setup': 'Set up on this PC', 'up.setup_text': 'Pellucid is running straight from the downloaded file. Once set up, it is in the Start menu and can update itself. It restarts once to do that.', 'up.setup_go': 'Set up', 'up.setup_running': 'Setting up …',
+  'up.e_offline': 'Couldn’t check for updates. You may be offline, or GitHub isn’t responding.', 'up.e_broken': 'The download of version {version} was interrupted. Pellucid will try again later.', 'up.e_invalid': 'The update didn’t have a valid signature, so it was discarded. Your current version hasn’t changed.',
+  'up.e_damaged': 'The download was damaged and has been deleted. Your current version hasn’t changed.', 'up.e_folder': 'Pellucid can’t write to its program folder. Your current version hasn’t changed.',
+  'up.e_setup': 'Couldn’t install Pellucid. Your disk may be full, or antivirus software may have blocked it.', 'up.bad': 'Version {version} didn’t start on this PC, so Pellucid went back to {current}.',
+  'up.auto': 'Check for updates automatically', 'up.auto_text': 'Checks GitHub every few hours and downloads new versions in the background. Nothing is installed until you click “Update Pellucid”.',
+  'up.setup': 'Install on this PC', 'up.setup_text': 'Pellucid is running straight from the downloaded file. Install it to add it to the Start menu and get updates. Pellucid will restart once.', 'up.setup_go': 'Install', 'up.setup_running': 'Installing…',
 });
 
 export function updates(ctx) {

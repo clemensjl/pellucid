@@ -8,7 +8,7 @@ add({
   'pdf.pick.move': 'Pfeiltasten verschieben.', 'pdf.pick.grow': 'Plus und Minus ändern die Größe.', 'pdf.pick.del': 'Entf löscht.',
 }, {
   'pdf.mark.kind.highlight': 'Highlight', 'pdf.mark.kind.ink': 'Drawing', 'pdf.mark.kind.sign': 'Signature', 'pdf.mark.kind.note': 'Note: {text}', 'pdf.mark.note': 'Note', 'pdf.delete': 'Delete',
-  'pdf.pick.move': 'Arrow keys move it.', 'pdf.pick.grow': 'Plus and minus change the size.', 'pdf.pick.del': 'Delete removes it.',
+  'pdf.pick.move': 'Use the arrow keys to move it.', 'pdf.pick.grow': 'Press plus or minus to resize it.', 'pdf.pick.del': 'Press Delete to remove it.',
 });
 
 const MOVES = ['ink', 'sign', 'note'], GROWS = ['ink', 'sign'];

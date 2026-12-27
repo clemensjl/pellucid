@@ -4,7 +4,7 @@
 globalThis.pellucidReader ??= (() => {
   const TEXT = {
     de: { read: 'Vorlesen', stop: 'Anhalten', smaller: 'Kleinere Schrift', larger: 'Größere Schrift', narrower: 'Schmaler', wider: 'Breiter', light: 'Hell', sepia: 'Sepia', dark: 'Dunkel', close: 'Zurück zur Seite', bar: 'Lesemodus', minutes: (n) => n === 1 ? '1 Minute Lesezeit' : `${n} Minuten Lesezeit`, mute: 'Für diese Sprache ist in Windows keine Stimme installiert.', image: 'Bild' },
-    en: { read: 'Read aloud', stop: 'Stop', smaller: 'Smaller text', larger: 'Larger text', narrower: 'Narrower', wider: 'Wider', light: 'Light', sepia: 'Sepia', dark: 'Dark', close: 'Back to page', bar: 'Reading mode', minutes: (n) => n === 1 ? '1 minute read' : `${n} minute read`, mute: 'Windows has no voice installed for this language.', image: 'Image' },
+    en: { read: 'Read aloud', stop: 'Stop', smaller: 'Smaller text', larger: 'Larger text', narrower: 'Narrower text', wider: 'Wider text', light: 'Light', sepia: 'Sepia', dark: 'Dark', close: 'Back to page', bar: 'Reading mode', minutes: (n) => `${n} min read`, mute: 'Windows doesn’t have a voice installed for this language.', image: 'Image' },
   };
   const KEEP = new Set('P H1 H2 H3 H4 H5 H6 UL OL LI DL DT DD BLOCKQUOTE Q CITE PRE CODE KBD SAMP VAR EM STRONG B I U S DEL INS SUB SUP SMALL MARK BR HR FIGURE FIGCAPTION TABLE THEAD TBODY TFOOT TR TH TD CAPTION TIME ABBR DIV SECTION A IMG'.split(' '));
   const DROP = new Set('SCRIPT STYLE NOSCRIPT TEMPLATE IFRAME FRAME OBJECT EMBED APPLET FORM INPUT BUTTON SELECT TEXTAREA SVG MATH CANVAS VIDEO AUDIO SOURCE TRACK LINK META BASE DIALOG PORTAL SLOT MAP AREA'.split(' '));

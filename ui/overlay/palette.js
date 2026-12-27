@@ -21,17 +21,17 @@ add({
   'pal.group': 'Neue Gruppe mit diesem Tab', 'pal.aside': 'Gruppe „{name}“ weglegen', 'pal.back': 'Gruppe „{name}“ zurückholen', 'pal.beside': 'Anderen Tab daneben öffnen',
   'pal.updates': 'Updates', 'pal.ai_provider': 'Anbieter und Modell', 'pal.ai_selection': 'Hilfe an markiertem Text', 'pal.ai_commands': 'Eigene Kurzbefehle',
 }, {
-  'pal.label': 'Quick search', 'pal.hint': 'Tabs, history, bookmarks, settings and commands', 'pal.results': 'Results', 'pal.tabs_hint': 'Search open tabs', 'pal.tabs_none': 'No open tab matches',
-  'pal.k_tab': 'Open tab', 'pal.k_here': 'This tab', 'pal.k_closed': 'Closed', 'pal.k_aside': 'Put away', 'pal.k_bookmark': 'Bookmark', 'pal.k_history': 'History', 'pal.k_download': 'Download', 'pal.k_setting': 'Setting', 'pal.k_command': 'Command', 'pal.k_web': 'Web search', 'pal.k_go': 'Address',
-  'pal.a_tab': 'Switch to tab', 'pal.a_here': 'Back to the page', 'pal.a_closed': 'Reopen tab', 'pal.a_whole': 'Reopen group', 'pal.a_aside': 'Bring back the group', 'pal.a_open': 'Open', 'pal.a_download': 'Open file', 'pal.a_downloads': 'Show in downloads', 'pal.a_setting': 'Go to setting', 'pal.a_command': 'Run', 'pal.a_web': 'Search with {engine}', 'pal.a_new': 'In new tab',
-  'pal.no_file': 'The file cannot be opened. It may have been moved or deleted.',
-  'pal.dark': 'Switch to dark', 'pal.light': 'Switch to light', 'pal.shield_off': 'Turn off the shield for {host}', 'pal.shield_on': 'Turn on the shield for {host}', 'pal.marks_on': 'Show bookmarks bar', 'pal.marks_off': 'Hide bookmarks bar',
-  'pal.pin': 'Pin tab', 'pal.unpin': 'Unpin tab', 'pal.duplicate': 'Duplicate tab', 'pal.mute': 'Mute this tab', 'pal.unmute': 'Unmute this tab', 'pal.reload': 'Reload page', 'pal.bookmark': 'Bookmark this page', 'pal.full': 'Turn full screen on or off',
-  'pal.mini': 'Open video in mini player', 'pal.update': 'Check for updates', 'pal.assistant': 'Show or hide the assistant', 'pal.zoom_in': 'Zoom in', 'pal.zoom_out': 'Zoom out', 'pal.zoom_reset': 'Reset zoom', 'pal.source': 'View source', 'pal.devtools': 'Developer tools', 'pal.licenses': 'Licenses',
+  'pal.label': 'Quick search', 'pal.hint': 'Search tabs, history, bookmarks, settings, and commands', 'pal.results': 'Results', 'pal.tabs_hint': 'Search open tabs', 'pal.tabs_none': 'No matching tabs',
+  'pal.k_tab': 'Open tab', 'pal.k_here': 'This tab', 'pal.k_closed': 'Recently closed', 'pal.k_aside': 'Set aside', 'pal.k_bookmark': 'Bookmark', 'pal.k_history': 'History', 'pal.k_download': 'Download', 'pal.k_setting': 'Setting', 'pal.k_command': 'Command', 'pal.k_web': 'Web search', 'pal.k_go': 'Address',
+  'pal.a_tab': 'Switch to tab', 'pal.a_here': 'Back to page', 'pal.a_closed': 'Reopen tab', 'pal.a_whole': 'Reopen group', 'pal.a_aside': 'Restore group', 'pal.a_open': 'Open', 'pal.a_download': 'Open file', 'pal.a_downloads': 'Show in Downloads', 'pal.a_setting': 'Go to setting', 'pal.a_command': 'Run', 'pal.a_web': 'Search with {engine}', 'pal.a_new': 'In new tab',
+  'pal.no_file': 'Can’t open this file. It may have been moved or deleted.',
+  'pal.dark': 'Switch to dark mode', 'pal.light': 'Switch to light mode', 'pal.shield_off': 'Turn off shield for {host}', 'pal.shield_on': 'Turn on shield for {host}', 'pal.marks_on': 'Show bookmarks bar', 'pal.marks_off': 'Hide bookmarks bar',
+  'pal.pin': 'Pin tab', 'pal.unpin': 'Unpin tab', 'pal.duplicate': 'Duplicate tab', 'pal.mute': 'Mute this tab', 'pal.unmute': 'Unmute this tab', 'pal.reload': 'Reload page', 'pal.bookmark': 'Bookmark this page', 'pal.full': 'Enter or exit full screen',
+  'pal.mini': 'Play video in mini player', 'pal.update': 'Check for updates', 'pal.assistant': 'Show or hide assistant', 'pal.zoom_in': 'Zoom in', 'pal.zoom_out': 'Zoom out', 'pal.zoom_reset': 'Reset zoom', 'pal.source': 'View page source', 'pal.devtools': 'Developer tools', 'pal.licenses': 'Licenses',
   'pal.pdf_save': 'Save PDF', 'pal.pdf_highlight': 'Highlight in PDF', 'pal.pdf_note': 'Add note to PDF', 'pal.pdf_draw': 'Draw on PDF', 'pal.pdf_sign': 'Sign PDF', 'pal.pdf_side': 'Show PDF pages',
-  'pal.reader': 'Open in reading mode', 'pal.reader_off': 'Leave reading mode',
-  'pal.group': 'New group with this tab', 'pal.aside': 'Put away group “{name}”', 'pal.back': 'Bring back group “{name}”', 'pal.beside': 'Open another tab side by side',
-  'pal.updates': 'Updates', 'pal.ai_provider': 'Provider and model', 'pal.ai_selection': 'Help with selected text', 'pal.ai_commands': 'Your own shortcuts',
+  'pal.reader': 'Open in reading mode', 'pal.reader_off': 'Exit reading mode',
+  'pal.group': 'New group with this tab', 'pal.aside': 'Set aside group “{name}”', 'pal.back': 'Restore group “{name}”', 'pal.beside': 'Open another tab in split view',
+  'pal.updates': 'Updates', 'pal.ai_provider': 'Provider and model', 'pal.ai_selection': 'Help with selected text', 'pal.ai_commands': 'Custom commands',
 });
 const ENGINES = { google: 'Google', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', ecosia: 'Ecosia', startpage: 'Startpage' };
 const PAGES = ['start', 'settings', 'history', 'bookmarks', 'downloads', 'extensions', 'licenses'];
