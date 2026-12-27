@@ -375,7 +375,11 @@ fn drop_empty(b: &mut Browser, tab: u32, empty: bool) {
     view.eval("!document.body?.hasChildNodes()", move |b, unused| {
         if unused != "true" || b.tab(tab).is_none() { return }
         // In einen frischen Tab getippte Adresse: zurück zur Startseite. Sonst war der Tab nur Mittel zum Zweck.
-        if b.active == tab && b.tab(tab).is_some_and(|t| t.opener.is_none()) { b.go(tab, START) } else { b.close_unused(tab) }
+        let typed = b.tab(tab).is_some_and(|t| t.opener.is_none() && !t.outside);
+        if b.active == tab && (typed || b.tabs.len() == 1) { return b.go(tab, START) }
+        // Kam der Link aus einem anderen Programm, ist danach wieder der Tab von vorher dran.
+        if b.active == tab && b.tab(tab).is_some_and(|t| t.outside) && let Some(id) = b.palette.before(tab, |id| b.tab(id).is_some()) { b.select(id) }
+        b.close_unused(tab)
     });
 }
 

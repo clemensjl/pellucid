@@ -65,14 +65,16 @@ export function layout() {
   $('marks').hidden = !state.settings.bookmark_bar;
   // Das Setup braucht das ganze Fenster, auch wenn schon eine Website offen ist (erster Start über einen Link).
   const top = guiding === true ? innerHeight : guiding ? guiding : full && !peek ? 0 : state.settings.bookmark_bar ? 122 : 90;
-  const right = full && !peek ? 0 : aside.hidden ? 0 : aside.offsetWidth;
+  // In einem schmalen Fenster liegt die KI-Spalte über der Seite, statt sie zusammenzudrücken.
+  const wide = full && !peek || aside.hidden ? 0 : aside.offsetWidth, above = aside.classList.contains('as-over');
+  const right = above ? 0 : wide, over = above ? wide : 0;
   // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
   const grip = maximized ? 0 : 4;
   const max = full ? null : { right: 44, top: grip, w: 44, h: 40 - grip };
-  const key = `${top}|${right}|${full}|${maximized}`;
+  const key = `${top}|${right}|${over}|${full}|${maximized}`;
   if (key === sent) return;
   sent = key;
-  call('layout.set', { top, right, max });
+  call('layout.set', { top, right, over, max });
   split.layout();
 }
 
@@ -143,7 +145,7 @@ function menu(focusFirst) {
     new: () => call('tab.new'), private: () => call('app.private').catch(quiet), open: () => call('app.open_file'), reopen: () => call('tab.reopen'),
     // Erst muss das Menü ganz zu sein.
     group: () => setTimeout(() => groups.create([state.active]), 30), split: () => setTimeout(split.shortcut, 30),
-    history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
+    quick: () => setTimeout(() => call('palette.open'), 30), history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet),
     save: () => call('page.save_as').catch(quiet), devtools: () => call('page.devtools'), tasks: () => call('page.tasks'), update: () => update.pick(ctx), quit: () => call('app.quit'),
@@ -155,15 +157,15 @@ function menu(focusFirst) {
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
       { id: 'private', label: t('menu.private'), icon: 'private', hint: `${ctrl}+${t('key.shift')}+N` },
       { id: 'open', label: t('menu.open'), icon: 'open', hint: `${ctrl}+O` },
-      { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      { id: 'reopen', label: t('menu.reopen'), icon: 'undo', off: !state.closed, hint: `${ctrl}+${t('key.shift')}+T` },
       { id: 'closed', label: t('menu.closed'), icon: 'clock', sub: 'closed', off: !state.closed },
       { id: 'group', label: t('menu.group'), icon: 'group', off: activeTab()?.pinned },
       { id: 'split', label: t('menu.split'), icon: 'split', hint: `${ctrl}+${t('key.shift')}+D` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
+      { id: 'quick', label: t('menu.quick'), icon: 'search', hint: `${ctrl}+K` },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
       { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
-      { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
       { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
       ...(state.private ? [] : [{ id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' }]),
       { sep: true },
@@ -171,6 +173,7 @@ function menu(focusFirst) {
       { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off },
       { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off },
       { id: 'tools', label: t('menu.tools'), icon: 'tools', sub: [
+        { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
         { id: 'save', label: t('menu.save'), icon: 'download', off },
         { id: 'devtools', label: t('menu.devtools'), icon: 'code', hint: 'F12', off },
         { id: 'tasks', label: t('menu.tasks'), icon: 'tasks' },

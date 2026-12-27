@@ -16,6 +16,8 @@ pub struct View {
     at: Cell<Option<RECT>>,
     shown: Cell<Option<bool>>,
     hole: Cell<Option<Hole>>,
+    /// So viel ist rechts verdeckt, in Pixeln.
+    cover: Cell<i32>,
 }
 
 /// Ausschnitt oben rechts in einer Seite. Darin liegt die Oberfläche frei, die immer unter den Seiten steht.
@@ -79,7 +81,7 @@ impl View {
                     let c2: ICoreWebView2Controller2 = controller.cast()?;
                     unsafe { c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 })? };
                 }
-                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None), hole: Cell::new(None) })
+                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None), hole: Cell::new(None), cover: Cell::new(0) })
             });
             if view.is_err() { unsafe { _ = DestroyWindow(host) } }
             if let Some(done) = done.take() {
@@ -101,20 +103,28 @@ impl View {
             _ = SetWindowPos(self.host, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
             _ = self.controller.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
         }
-        if self.hole.get().is_some() { self.cut() }
+        if self.hole.get().is_some() || self.cover.get() > 0 { self.cut() }
     }
 
     pub fn hole(&self, hole: Option<Hole>) {
         if self.hole.replace(hole) != hole { self.cut() }
     }
+    /// Lässt rechts einen Streifen für die Oberfläche frei, ohne die Seite schmaler zu machen.
+    pub fn cover(&self, w: i32) {
+        if self.cover.replace(w) != w { self.cut() }
+    }
     fn cut(&self) {
         unsafe {
-            let Some(o) = self.hole.get() else { _ = SetWindowRgn(self.host, None, true); return };
+            let (hole, cover) = (self.hole.get(), self.cover.get());
+            if hole.is_none() && cover == 0 { _ = SetWindowRgn(self.host, None, true); return }
             let c = window::client(self.host);
-            let (all, right) = (CreateRectRgn(0, 0, c.right, c.bottom), c.right - o.right);
-            let out = CreateRoundRectRgn(right - o.w, o.top, right + 1, o.top + o.h + 1, 2 * o.round, 2 * o.round);
-            _ = CombineRgn(Some(all), Some(all), Some(out), RGN_DIFF);
-            _ = DeleteObject(out.into());
+            let all = CreateRectRgn(0, 0, (c.right - cover).max(0), c.bottom);
+            if let Some(o) = hole {
+                let right = c.right - o.right;
+                let out = CreateRoundRectRgn(right - o.w, o.top, right + 1, o.top + o.h + 1, 2 * o.round, 2 * o.round);
+                _ = CombineRgn(Some(all), Some(all), Some(out), RGN_DIFF);
+                _ = DeleteObject(out.into());
+            }
             // Danach gehört die Region Windows.
             if SetWindowRgn(self.host, Some(all), true) == 0 { _ = DeleteObject(all.into()) }
         }
@@ -124,7 +134,7 @@ impl View {
     pub fn slide(&self, r: RECT) {
         self.at.set(None);
         unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
-        if self.hole.get().is_some() { self.cut() }
+        if self.hole.get().is_some() || self.cover.get() > 0 { self.cut() }
     }
 
     /// Ein Punkt der Seite auf dem Bildschirm. WebView2 nennt ihn in Pixeln ohne die Vergrößerung von Windows.

@@ -92,7 +92,7 @@ export function mount(root, outer) {
 
   // ---- Breite. Die Spalte sagt selbst, wie viel Platz sie braucht.
   const widest = () => Math.max(WIDTH.min, Math.min(WIDTH.max, innerWidth - 320));
-  let told = -1;
+  let told = '';
   function place() {
     const w = open ? Math.round(Math.min(widest(), Math.max(WIDTH.min, width))) : rail ? WIDTH.rail : 0;
     root.hidden = !w;
@@ -101,7 +101,11 @@ export function mount(root, outer) {
     grip.hidden = !open;
     railBar.hidden = open || !rail;
     grip.setAttribute('aria-valuenow', w);
-    if (w !== told) call('layout.set', { right: told = w });
+    // Bliebe daneben zu wenig von der Seite, legt sich die Spalte darüber.
+    const over = open && innerWidth - w < 320, now = `${w}|${over}`;
+    root.classList.toggle('as-over', over);
+    if (now !== told) call('layout.set', over ? { right: 0, over: w } : { right: w, over: 0 });
+    told = now;
   }
   function resize(w, save) {
     width = Math.min(WIDTH.max, Math.max(WIDTH.min, w));
