@@ -284,7 +284,14 @@ function choose(index, newTab = false) {
   const tab = activeTab();
   leave();
   if (newTab) return call('tab.new', { url: text });
-  if (tab && !internal(tab)) shown.textContent = hostOf(isAddress(text) && !/^\w+:/.test(text) ? `https://${text}` : text) || text;
+  if (tab && !internal(tab)) {
+    shown.textContent = hostOf(isAddress(text) && !/^\w+:/.test(text) ? `https://${text}` : text) || text;
+    // Das Schloss gehört noch zur alten Seite.
+    lead.classList.remove('bad');
+    site.replaceChildren(icon('globe'));
+    lead.title = lead.ariaLabel = t('addr.info');
+    drawn = '';
+  }
   call('nav.go', { text });
 }
 async function remove(index) {

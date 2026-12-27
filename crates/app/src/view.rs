@@ -174,9 +174,11 @@ impl View {
         unsafe { _ = self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
     }
 
-    pub fn navigate(&self, url: &str) {
+    pub fn navigate(&self, url: &str) { self.starts(url); }
+    /// `false`: Mit dieser Adresse fängt WebView2 gar nicht erst an.
+    pub fn starts(&self, url: &str) -> bool {
         let url = wide(url);
-        unsafe { _ = self.web.Navigate(PCWSTR(url.as_ptr())) };
+        unsafe { self.web.Navigate(PCWSTR(url.as_ptr())) }.is_ok()
     }
 
     pub fn send(&self, json: &str) {

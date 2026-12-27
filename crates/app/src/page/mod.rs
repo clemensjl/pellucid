@@ -629,7 +629,6 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
-        "page.distrust" => return safety::distrust(b, id, reply),
         "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "page.dialog_answer" => dialogs::answer(b, args),
         "page.dialog_show" => dialogs::show(b, id),

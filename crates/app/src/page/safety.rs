@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{Interface, PCWSTR, Result, w};
 
-use crate::{ai_bridge::devtools, browser::Browser, ipc::Reply, ui_thread, view::text, wide};
+use crate::{ai_bridge::devtools, browser::Browser, pdf, ui_thread, view::text, wide};
 
 /// Was Chromium über die Seite im Tab sagt.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -34,6 +34,71 @@ fn judge(v: &Value) -> Link {
     if state == "secure" { Link::Secure } else { Link::Unknown }
 }
 
+/// Die Seite, die im Tab wirklich zu sehen ist. Ihre Adresse und ihr Zustand stehen nur hier und wechseln nur zusammen.
+#[derive(Default)]
+pub struct Open {
+    url: String,
+    link: Link,
+    load: Load,
+    /// Gemeldet, während eine neue Seite unterwegs ist: gehört ihr, sobald sie da ist, sonst der alten.
+    next: Option<Link>,
+    /// `Tab::error` dieser Seite. Wer die nächste abbricht, sieht sie wieder.
+    pub error: Value,
+}
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Load {
+    #[default]
+    Idle,
+    /// Pellucid hat eine Adresse abgeschickt, WebView2 hat noch nicht damit begonnen. Was jetzt ankommt, gehört zur Seite davor.
+    Sent,
+    Started(u64),
+    /// Ihr Dokument ist da und lädt noch.
+    Here(u64),
+}
+impl Open {
+    /// Für die Oberfläche. Steht oben schon die nächste Adresse, ist über sie noch nichts bekannt.
+    pub fn safety(&self, url: &str) -> &'static str { if self.at(url) { name(url, self.link) } else { "" } }
+    pub fn at(&self, url: &str) -> bool { self.url == url }
+    pub fn leaving(&mut self) { self.load = Load::Sent }
+    pub fn started(&mut self, load: u64) { (self.load, self.next) = (Load::Started(load), None) }
+    /// Dieselbe Seite heißt jetzt so, etwa ein gespeichertes PDF.
+    pub fn is(&mut self, url: &str) { *self = Open { url: url.into(), load: self.load, ..Default::default() } }
+
+    fn told(&mut self, link: Link) {
+        if matches!(self.load, Load::Started(_)) { self.next = Some(link) } else { self.link = link }
+    }
+    /// Das neue Dokument ist da. `true`: Dazu kam keine Meldung, also nachfragen.
+    fn came(&mut self) -> bool {
+        if let Load::Started(load) = self.load { self.load = Load::Here(load) }
+        self.error = Value::Null;
+        let told = self.next.take();
+        self.link = told.unwrap_or_default();
+        told.is_none()
+    }
+    /// Die Ansicht meldet eine Adresse. Setzt auch die im Tab, außer dort steht schon eine, die noch kommt.
+    fn arrived(&mut self, shown: &mut String, url: String, fresh: bool) -> bool {
+        let ahead = *shown != self.url && !self.url.is_empty() && if fresh { self.load == Load::Sent } else { matches!(self.load, Load::Sent | Load::Started(_)) };
+        let ask = fresh && self.came();
+        // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
+        self.url = if !ahead && shown.strip_prefix("view-source:") == Some(&url) { shown.clone() } else { url };
+        if !ahead { shown.clone_from(&self.url) }
+        ask
+    }
+    /// Das Laden ist zu Ende. `false`: ohne neue Seite, etwa nach Abbruch, Download oder einer leeren Antwort.
+    fn ended(&mut self, load: u64) -> bool {
+        match self.load {
+            Load::Here(l) if l == load => { self.load = Load::Idle; true }
+            Load::Started(l) if l == load => {
+                self.load = Load::Idle;
+                if let Some(link) = self.next.take() { self.link = link }
+                false
+            }
+            // Ein älteres Laden, das die nächste Adresse abgelöst hat. Oder nur ein Sprung in der Seite.
+            _ => self.load == Load::Idle,
+        }
+    }
+}
+
 /// Unverschlüsseltes HTTP zu diesem PC verlässt ihn nicht.
 fn local(rest: &str) -> bool {
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -41,8 +106,8 @@ fn local(rest: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Für die Oberfläche (docs/ipc.md). Nur `https://` kann sicher sein, und nur, wenn Chromium es sagt.
-pub fn name(url: &str, link: Link) -> &'static str {
+/// Kennung für die Oberfläche (docs/ipc.md). Nur `https://` kann sicher sein, und nur, wenn Chromium es sagt.
+fn name(url: &str, link: Link) -> &'static str {
     if let Some(rest) = url.strip_prefix("http://") { return if local(rest) { "" } else { "open" } }
     if !url.starts_with("https://") { return "" }
     match link { Link::Unknown => "", Link::Secure => "secure", Link::Mixed => "mixed", Link::Warning => "warning", Link::Accepted => "accepted" }
@@ -56,8 +121,9 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
             let link = judge(&serde_json::from_str(&text(|p| args.ParameterObjectAsJson(p))).unwrap_or_default());
             ui_thread::later(move |b| {
                 let Some(t) = b.tab_mut(tab).filter(|t| t.view.is_some()) else { return };
-                t.link_told = true;
-                if t.link != link { t.link = link; b.emit_tab(tab) }
+                let before = t.open.link;
+                t.open.told(link);
+                if t.open.link != before { b.emit_tab(tab) }
             });
             Ok(())
         })), &mut token)?;
@@ -66,13 +132,48 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
     Ok(())
 }
 
-/// Ein neues Dokument ist da. Kam dazu keine Meldung, gilt das Alte nicht weiter: Ein Fenster, das eine Website öffnet,
-/// bekommt seine Seite erst nach `watch`, und die alte Sitzung bleibt danach stumm. Eine neue meldet sofort.
-pub fn arrived(b: &mut Browser, tab: u32) {
-    let Some(t) = b.tab_mut(tab) else { return };
-    if t.link_told { return }
-    t.link = Link::Unknown;
-    let Some(web) = t.view.as_ref().map(|v| v.web.clone()) else { return };
+/// `SourceChanged`: Adresse und Zustand der offenen Seite wechseln zusammen.
+pub fn arrived(b: &mut Browser, tab: u32, url: String, fresh: bool) {
+    let Some(t) = b.tab_mut(tab).filter(|t| t.view.is_some()) else { return };
+    let quiet = t.open.arrived(&mut t.url, url, fresh);
+    b.emit_tab(tab);
+    if quiet { ask(b, tab) }
+}
+/// Ein neues Dokument lädt, ohne dass `SourceChanged` es gemeldet hat.
+pub fn unannounced(b: &Browser, tab: u32, load: u64) -> bool { b.tab(tab).is_some_and(|t| t.open.load == Load::Started(load) && !t.open.url.is_empty()) }
+/// `NavigationCompleted`. Kam keine neue Seite, steht oben wieder die alte. `false`: Inzwischen ist schon die nächste Adresse abgeschickt.
+pub fn ended(b: &mut Browser, tab: u32, load: u64) -> bool {
+    let Some(t) = b.tab_mut(tab) else { return false };
+    let before = t.open.load;
+    let came = t.open.ended(load);
+    if !came && t.open.load != before && !pdf::coming(b, tab) { stays(b, tab) }
+    // Im Zweifel noch einmal fragen, statt die Warnung wegzulassen.
+    else if b.tab(tab).is_some_and(|t| t.open.link == Link::Unknown && t.open.url.starts_with("https:")) { ask(b, tab) }
+    before != Load::Sent
+}
+/// Die alte Seite bleibt offen, also gehört auch ihre Adresse wieder nach oben.
+pub fn stays(b: &mut Browser, tab: u32) {
+    let Some(t) = b.tab_mut(tab).filter(|t| t.view.is_some() && !t.open.url.is_empty()) else { return };
+    t.open.load = Load::Idle;
+    if t.url != t.open.url {
+        t.url.clone_from(&t.open.url);
+        t.moves += 1;
+    }
+    if t.error != t.open.error {
+        t.error.clone_from(&t.open.error);
+        b.arrange();
+    }
+    b.save_soon();
+    b.emit_tab(tab);
+    // Nach einem Abbruch beschreibt die letzte Meldung manchmal noch die Seite, die nicht kam.
+    ask(b, tab);
+}
+
+/// Fragt nach dem Zustand der offenen Seite. Nötig, wenn zu einem neuen Dokument keine Meldung kam:
+/// Ein Fenster, das eine Website öffnet, bekommt seine Seite erst nach `watch`,
+/// und die alte Sitzung bleibt danach stumm. Eine neue meldet sofort.
+fn ask(b: &Browser, tab: u32) {
+    let Some(web) = b.tab(tab).and_then(|t| t.view.as_ref()).map(|v| v.web.clone()) else { return };
     let read = |r: std::result::Result<String, String>| serde_json::from_str::<Value>(&r.unwrap_or_default()).unwrap_or_default();
     let again = web.clone();
     devtools(&web, "Target.getTargetInfo", &json!({}), move |r| {
@@ -83,22 +184,6 @@ pub fn arrived(b: &mut Browser, tab: u32) {
             unsafe { _ = web.CallDevToolsProtocolMethodForSession(PCWSTR(session.as_ptr()), w!("Security.enable"), w!("{}"), &done) }
         });
     });
-}
-
-/// Nimmt „Trotzdem weiter“ zurück. WebView2 kennt das nur für alle Websites zusammen, darum laden alle betroffenen Tabs neu.
-pub fn distrust(b: &mut Browser, tab: u32, reply: Reply) {
-    let Some(web) = b.tab(tab).and_then(|t| t.view.as_ref()).and_then(|v| v.web.cast::<ICoreWebView2_14>().ok()) else { return reply.send(Err("err.tab_gone".into())) };
-    let handler = ClearServerCertificateErrorActionsCompletedHandler::create(Box::new(move |result| {
-        ui_thread::later(move |b| {
-            if let Err(e) = result { return reply.send(Err(e.message())) }
-            for t in b.tabs.iter().filter(|t| t.link == Link::Accepted) {
-                if let Some(v) = &t.view { unsafe { _ = v.web.Reload() } }
-            }
-            reply.ok();
-        });
-        Ok(())
-    }));
-    unsafe { _ = web.ClearServerCertificateErrorActions(&handler) }
 }
 
 #[cfg(test)]
@@ -128,5 +213,91 @@ mod tests {
     fn the_address_can_only_lower_it() {
         for url in ["http://a.example/", "http://localhost.a.example/", "http://127.0.0.1.a.example/", "http://localhost@a.example/"] { assert_eq!(name(url, Link::Secure), "open", "{url}") }
         for url in ["http://localhost:3000/a", "http://127.0.0.1/", "http://[::1]:80/", "file:///C:/a.html", "view-source:https://a.example/", "pellucid:settings", ""] { assert_eq!(name(url, Link::Secure), "", "{url}") }
+    }
+
+    const OLD: &str = "https://old.example/";
+    const NEW: &str = "https://new.example/";
+    /// Ein Tab, in dem OLD sicher offen ist.
+    fn old() -> (String, Open) {
+        let (mut url, mut o) = (OLD.to_owned(), Open::default());
+        o.leaving();
+        o.started(1);
+        o.told(Link::Secure);
+        assert!(!o.arrived(&mut url, OLD.into(), true));
+        assert!(o.ended(1));
+        assert_eq!(o.safety(&url), "secure");
+        (url, o)
+    }
+    fn send(url: &mut String, o: &mut Open, to: &str) { *url = to.into(); o.leaving() }
+
+    #[test]
+    fn a_page_that_is_not_there_yet_has_no_lock() {
+        let (mut url, mut o) = old();
+        send(&mut url, &mut o, NEW);
+        assert_eq!(o.safety(&url), "");
+        o.started(2);
+        // Die alte Seite meldet noch etwas, danach die neue, kurz vor ihrer Adresse.
+        o.told(Link::Secure);
+        assert_eq!(o.safety(&url), "");
+        o.told(Link::Warning);
+        assert_eq!((o.safety(&url), o.safety(OLD)), ("", "secure"));
+        assert!(!o.arrived(&mut url, NEW.into(), true));
+        assert_eq!((url.as_str(), o.safety(&url)), (NEW, "warning"));
+        // Ab jetzt gilt jede Meldung sofort, auch vor dem Ende des Ladens.
+        o.told(Link::Mixed);
+        assert_eq!(o.safety(&url), "mixed");
+        // http bekommt sein „Nicht sicher“ auch erst, wenn es da ist.
+        send(&mut url, &mut o, "http://new.example/");
+        assert_eq!(o.safety(&url), "");
+    }
+
+    #[test]
+    fn without_a_new_page_the_old_one_stays() {
+        let (mut url, mut o) = old();
+        send(&mut url, &mut o, NEW);
+        o.started(2);
+        o.told(Link::Mixed);
+        assert!(!o.ended(2));
+        assert_eq!((o.url.as_str(), o.safety(OLD)), (OLD, "mixed"));
+        // Ein Link: Oben steht bis zuletzt die offene Seite mit ihrem eigenen Zustand.
+        let (mut url, mut o) = old();
+        o.started(2);
+        o.told(Link::Accepted);
+        assert_eq!((url.as_str(), o.safety(&url)), (OLD, "secure"));
+        assert!(!o.arrived(&mut url, NEW.into(), true));
+        assert_eq!((url.as_str(), o.safety(&url)), (NEW, "accepted"));
+    }
+
+    #[test]
+    fn late_news_belongs_to_the_page_before() {
+        let (mut url, mut o) = old();
+        o.started(2);
+        send(&mut url, &mut o, "https://third.example/");
+        // NEW kommt noch an und endet, als oben schon die dritte Adresse steht.
+        assert!(o.arrived(&mut url, NEW.into(), true));
+        o.told(Link::Secure);
+        assert!(!o.ended(2));
+        assert_eq!((url.as_str(), o.safety(&url), o.safety(NEW)), ("https://third.example/", "", "secure"));
+        o.started(3);
+        // Eine Seite, die ihre Adresse selbst ändert, während die nächste lädt.
+        assert!(!o.arrived(&mut url, "https://new.example/#a".into(), false));
+        assert_eq!((url.as_str(), o.safety(&url)), ("https://third.example/", ""));
+        o.told(Link::Secure);
+        assert!(!o.arrived(&mut url, "https://third.example/home".into(), true));
+        assert_eq!((url.as_str(), o.safety(&url)), ("https://third.example/home", "secure"));
+    }
+
+    #[test]
+    fn a_new_page_without_news_is_unknown() {
+        let (mut url, mut o) = old();
+        o.started(2);
+        assert!(o.arrived(&mut url, NEW.into(), true));
+        assert_eq!(o.safety(&url), "");
+        // Quelltext behält seinen Vorsatz und hat nie ein Schloss.
+        send(&mut url, &mut o, "view-source:https://new.example/");
+        o.started(3);
+        o.told(Link::Secure);
+        o.arrived(&mut url, NEW.into(), true);
+        assert_eq!((url.as_str(), o.safety(&url)), ("view-source:https://new.example/", ""));
     }
 }

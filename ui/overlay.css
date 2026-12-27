@@ -81,9 +81,6 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .h-kept .o-link:disabled { opacity: .5 }
 .h-kept .o-note { margin-top: 4px }
 .h-kept .o-note:empty { display: none }
-.h-more { margin: 8px 0 0 27px }
-.h-more .o-link { min-height: 24px }
-.h-more .o-link:disabled { opacity: .5 }
 
 /* Downloads */
 .d-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px }
