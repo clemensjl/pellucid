@@ -678,7 +678,10 @@ mod tests {
         let file = dir.join("datei");
         std::fs::write(&file, "x").unwrap();
         let free = ('D'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).find(|d| !d.exists()).unwrap();
-        let locked = std::env::var_os("SystemRoot").map(|r| Path::new(&r).join(r"System32\config")).unwrap();
+        // Ausdrücklich gesperrt: Einen Systemordner dürften Administratoren beschreiben.
+        let locked = dir.with_extension("zu");
+        std::fs::create_dir_all(&locked).unwrap();
+        assert!(std::process::Command::new("icacls").arg(&locked).args(["/deny", "*S-1-1-0:(WD,AD)", "/q"]).output().unwrap().status.success());
         // Fehlt er nur, entsteht er mit dem ersten Download, vorher nicht.
         assert_eq!((open_to_us(&dir), open_to_us(&dir.join(r"neu\tief")), dir.join("neu").exists()), (true, true, false));
         for bad in [free.join("Laden"), file.clone(), file.join("darin"), locked.clone()] { assert!(!open_to_us(&bad), "{bad:?}") }
@@ -687,5 +690,6 @@ mod tests {
         assert!(takes_files(&dir) && !takes_files(&locked));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "die Probe bleibt nicht liegen");
         std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&locked).unwrap();
     }
 }
