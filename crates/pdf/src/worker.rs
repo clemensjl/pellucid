@@ -253,7 +253,7 @@ impl Worker {
                 // Viele Seiten nachzumessen dauert. Das erste Bild soll darauf nicht warten.
                 let few = if e.early() { 1 } else { e.count.min(24) };
                 let sizes: Vec<_> = (0..few).map(|i| e.size(i)).collect();
-                self.out.page(json!({"ev": "open", "count": e.count, "sizes": sizes, "rest": first, "title": e.title(), "signed": e.signatures() > 0, "form": e.form_kind(), "early": e.early()}));
+                self.out.page(json!({"ev": "open", "count": e.count, "sizes": sizes, "rest": first, "title": e.title(), "signed": e.signed(), "form": e.form_kind(), "early": e.early()}));
                 self.ready = true;
                 if !e.early() && few < e.count && let Ok(mut i) = self.shared.inbox.lock() { i.orders.push_back(json!({"cmd": "sizes"})) }
             }

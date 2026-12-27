@@ -77,6 +77,8 @@ functions! {
     FPDFLink_CloseWebLinks: fn(Ptr);
     FPDF_GetMetaText: fn(Ptr, *const i8, Ptr, u32) -> u32;
     FPDF_GetSignatureCount: fn(Ptr) -> i32;
+    FPDF_GetSignatureObject: fn(Ptr, i32) -> Ptr;
+    FPDFSignatureObj_GetContents: fn(Ptr, Ptr, u32) -> u32;
     FPDF_GetFormType: fn(Ptr) -> i32;
     FPDFDOC_InitFormFillEnvironment: fn(Ptr, Ptr) -> Ptr;
     FPDFDOC_ExitFormFillEnvironment: fn(Ptr);

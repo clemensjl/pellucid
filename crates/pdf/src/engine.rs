@@ -531,7 +531,11 @@ impl Engine {
         json!(walk(self, null_mut(), 0, &mut HashSet::new()))
     }
     pub fn title(&self) -> String { utf16(|p, n| unsafe { (self.f.FPDF_GetMetaText)(self.doc, c"Title".as_ptr() as _, p as Ptr, n) }).trim().chars().take(300).collect() }
-    pub fn signatures(&self) -> i32 { unsafe { (self.f.FPDF_GetSignatureCount)(self.doc) }.max(0) }
+    /// PDFium zählt auch leere Unterschriftsfelder mit. Signiert ist erst, was einen Inhalt hat.
+    pub fn signed(&self) -> bool {
+        let f = &self.f;
+        unsafe { (0..(f.FPDF_GetSignatureCount)(self.doc)).any(|i| { let s = (f.FPDF_GetSignatureObject)(self.doc, i); !s.is_null() && (f.FPDFSignatureObj_GetContents)(s, std::ptr::null_mut(), 0) > 0 }) }
+    }
     pub fn form_kind(&self) -> i32 { unsafe { (self.f.FPDF_GetFormType)(self.doc) } }
 
     // ---- Ändern

@@ -293,3 +293,17 @@ fn marks_move_and_grow() {
     e.ask(json!({"cmd": "turn", "turn": 1}));
     near(mark(&mut e, "sign").1, after);
 }
+
+/// Ein leeres Unterschriftsfeld ist noch keine Signatur. Gleich lange Ersetzungen lassen das Verzeichnis der Datei stimmen.
+#[test]
+fn an_empty_signature_field_is_not_signed() {
+    let swap = |pdf: Vec<u8>, a: &[u8], b: &[u8]| {
+        assert_eq!(a.len(), b.len());
+        let at = pdf.windows(a.len()).position(|w| w == a).unwrap();
+        [&pdf[..at], b, &pdf[at + a.len()..]].concat()
+    };
+    let empty = swap(sample(&["Vertrag"]), b"/FT/Tx/T(name)", b"/FT/Sig/T(ame)");
+    let signed = swap(empty.clone(), b"/P 10 0 R/DA(/F1 12 Tf 0 g)>>", b"/P 10 0 R/V<</Contents<A>>>>>");
+    assert_eq!(Doc::open(&empty).event("open")["signed"], false);
+    assert_eq!(Doc::open(&signed).event("open")["signed"], true);
+}
