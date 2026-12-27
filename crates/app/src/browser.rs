@@ -1058,8 +1058,8 @@ impl Browser {
         });
     }
 
-    /// Windows fährt herunter oder meldet ab. Danach darf der Prozess jederzeit weg sein.
-    pub fn windows_ends(&self) {
+    /// Etwa, wenn Windows herunterfährt oder abmeldet. Danach darf der Prozess jederzeit weg sein.
+    pub fn save_now(&self) {
         if !self.tabs.is_empty() { self.store.save_session(&self.session()) }
     }
 

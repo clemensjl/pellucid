@@ -502,7 +502,15 @@ impl Store {
         let db = self.db();
         db.execute("DELETE FROM history WHERE last>=?1", [since])
             .map_err(err)?;
-        self.after_delete(&db)
+        self.after_delete(&db)?;
+        drop(db);
+        self.scrub_session();
+        Ok(())
+    }
+    /// Ältere Fassungen der Sitzung nennen Seiten, die gerade gelöscht wurden. Danach steht in der Datei nur noch die jetzige.
+    fn scrub_session(&self) {
+        self.write_session();
+        _ = lock(&self.state.db).execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     }
     /// Gelöschtes soll auch nicht im Protokoll der Datenbank liegen bleiben.
     fn after_delete(&self, db: &Connection) -> Result<()> {
