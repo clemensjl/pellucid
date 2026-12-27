@@ -13,7 +13,7 @@ add({
   'pdf.signed': 'Dieses PDF ist digital signiert', 'pdf.signed.t': 'Wenn du es änderst, wird die Signatur in der neuen Datei ungültig.', 'pdf.signed.go': 'Trotzdem bearbeiten',
   'pdf.wait': 'Bearbeiten geht, sobald das PDF ganz geladen ist.', 'pdf.fail': 'Diese Änderung hat nicht geklappt.', 'pdf.mark.none': 'Wähle Text aus, um ihn zu markieren.', 'pdf.note.place': 'Klicke dorthin, wo die Notiz stehen soll, oder drücke Enter.',
   'pdf.turn.pages': 'Gewählte Seiten drehen', 'pdf.delete.pages': 'Gewählte Seiten löschen', 'pdf.moved': 'Seite {a} ist jetzt Seite {b}', 'pdf.deleted.one': '1 Seite gelöscht. Rückgängig mit Strg+Z.', 'pdf.deleted': '{n} Seiten gelöscht. Rückgängig mit Strg+Z.', 'pdf.append.fail': 'Dieses PDF lässt sich nicht anhängen. Vielleicht ist es beschädigt oder mit einem Passwort geschützt.',
-  'pdf.leave': 'Änderungen an „{name}“ speichern?', 'pdf.leave.t': 'Sonst gehen sie verloren.', 'pdf.leave.no': 'Nicht speichern', 'pdf.draft': 'Nicht gespeicherte Änderungen gefunden', 'pdf.draft.t': 'Pellucid wurde beendet, bevor du „{name}“ gespeichert hast. Letzter Stand: {time}.', 'pdf.draft.cut': 'Ein angehängtes PDF ist nicht mehr da. Alles ab dort fehlt.', 'pdf.draft.yes': 'Wiederherstellen', 'pdf.draft.no': 'Verwerfen', 'pdf.draft.changed': 'Dieses PDF hat sich seit deinen letzten Änderungen verändert. Sie passen nicht mehr dazu und sind verworfen.', 'pdf.last': 'Mindestens eine Seite muss bleiben.', 'pdf.field': 'Feld',
+  'pdf.leave': 'Änderungen an „{name}“ speichern?', 'pdf.leave.t': 'Sonst gehen sie verloren.', 'pdf.leave.no': 'Nicht speichern', 'pdf.draft': 'Nicht gespeicherte Änderungen gefunden', 'pdf.draft.t': 'Pellucid wurde beendet, bevor du „{name}“ gespeichert hast. Letzter Stand: {time}.', 'pdf.draft.gone': 'Ein angehängtes PDF fehlt', 'pdf.draft.gone.t': 'Zu deinen nicht gespeicherten Änderungen an „{name}“ gehört eine angehängte Datei, die nicht mehr da ist: {path}', 'pdf.draft.other': 'Ein angehängtes PDF hat sich verändert', 'pdf.draft.other.t': 'Zu deinen nicht gespeicherten Änderungen an „{name}“ gehört eine angehängte Datei, die inzwischen anders aussieht: {path}', 'pdf.draft.wait': 'Sobald sie wieder da ist wie zuvor, lässt sich alles wiederherstellen. Bis dahin bleiben die Änderungen 30 Tage aufgehoben.', 'pdf.draft.still': 'Noch nicht gefunden.', 'pdf.draft.before': 'Nur bis vor dem Anhängen', 'pdf.draft.later': 'Später', 'pdf.draft.yes': 'Wiederherstellen', 'pdf.draft.no': 'Verwerfen', 'pdf.draft.changed': 'Dieses PDF hat sich seit deinen letzten Änderungen verändert. Sie passen nicht mehr dazu und sind verworfen.', 'pdf.last': 'Mindestens eine Seite muss bleiben.', 'pdf.field': 'Feld',
 }, {
   'pdf.mark': 'Highlight text', 'pdf.note': 'Add note', 'pdf.draw': 'Draw', 'pdf.undo': 'Undo', 'pdf.append': 'Append another PDF…',
   'pdf.yellow': 'Yellow', 'pdf.green': 'Green', 'pdf.blue': 'Blue', 'pdf.pink': 'Pink', 'pdf.red': 'Red', 'pdf.black': 'Black', 'pdf.thin': 'Thin', 'pdf.medium': 'Medium', 'pdf.thick': 'Thick',
@@ -21,7 +21,7 @@ add({
   'pdf.signed': 'This PDF is digitally signed', 'pdf.signed.t': 'If you change it, the signature in the new file will no longer be valid.', 'pdf.signed.go': 'Edit anyway',
   'pdf.wait': 'You can edit once the PDF has loaded completely.', 'pdf.fail': 'That change did not work.', 'pdf.mark.none': 'Select text to highlight it.', 'pdf.note.place': 'Click where the note should go, or press Enter.',
   'pdf.turn.pages': 'Rotate selected pages', 'pdf.delete.pages': 'Delete selected pages', 'pdf.moved': 'Page {a} is now page {b}', 'pdf.deleted.one': '1 page deleted. Undo with Ctrl+Z.', 'pdf.deleted': '{n} pages deleted. Undo with Ctrl+Z.', 'pdf.append.fail': 'This PDF can’t be appended. It may be damaged or protected with a password.',
-  'pdf.leave': 'Save changes to “{name}”?', 'pdf.leave.t': 'Otherwise they will be lost.', 'pdf.leave.no': 'Don’t save', 'pdf.draft': 'Unsaved changes found', 'pdf.draft.t': 'Pellucid closed before you saved “{name}”. Last change: {time}.', 'pdf.draft.cut': 'An appended PDF is no longer there. Everything from that point on is missing.', 'pdf.draft.yes': 'Restore', 'pdf.draft.no': 'Discard', 'pdf.draft.changed': 'This PDF has changed since your last edits. They no longer fit and were discarded.', 'pdf.last': 'At least one page has to stay.', 'pdf.field': 'Field',
+  'pdf.leave': 'Save changes to “{name}”?', 'pdf.leave.t': 'Otherwise they will be lost.', 'pdf.leave.no': 'Don’t save', 'pdf.draft': 'Unsaved changes found', 'pdf.draft.t': 'Pellucid closed before you saved “{name}”. Last change: {time}.', 'pdf.draft.gone': 'An appended PDF is missing', 'pdf.draft.gone.t': 'Your unsaved changes to “{name}” include an appended file that is no longer there: {path}', 'pdf.draft.other': 'An appended PDF has changed', 'pdf.draft.other.t': 'Your unsaved changes to “{name}” include an appended file that is different now: {path}', 'pdf.draft.wait': 'Once it is back as it was, everything can be restored. Until then, your changes are kept for 30 days.', 'pdf.draft.still': 'Not found yet.', 'pdf.draft.before': 'Only up to the append', 'pdf.draft.later': 'Later', 'pdf.draft.yes': 'Restore', 'pdf.draft.no': 'Discard', 'pdf.draft.changed': 'This PDF has changed since your last edits. They no longer fit and were discarded.', 'pdf.last': 'At least one page has to stay.', 'pdf.field': 'Field',
 });
 export const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 export const press = (text, cls, act) => { const b = make('button', cls, text); b.type = 'button'; b.addEventListener('click', act); return b; };
@@ -436,13 +436,23 @@ let offered = false;
 async function offer() {
   if (offered || !S.ready || S.early) return;
   offered = true;
-  const d = await ask('draft').catch(() => null);
+  let d = await ask('draft').catch(() => null), before = false, tries = 0;
+  while (d?.missing?.length) {
+    const kind = d.missing.every((m) => m.changed) ? 'other' : 'gone', path = d.missing.map((m) => m.path).join(', ');
+    const text = `${tries++ ? `${t('pdf.draft.still')} ` : ''}${t(`pdf.draft.${kind}.t`, { name: S.boot.name, path })}. ${t('pdf.draft.wait')}`;
+    const a = await question(t(`pdf.draft.${kind}`), text, [[t('pdf.draft.no'), 'drop', 'quiet'], ...(d.steps.length ? [[t('pdf.draft.before'), 'before', 'quiet']] : []), [t('pdf.draft.later'), 'later', 'quiet'], [t('pdf.again'), 'again', 'main']], 'later');
+    if (a === 'drop') return post({ cmd: 'no_draft' });
+    if (a === 'later') return post({ cmd: 'draft_later' });
+    // Der ganze Entwurf wartet trotzdem weiter auf die fehlende Datei.
+    if (a === 'before') { post({ cmd: 'draft_later' }); before = true; break; }
+    d = await ask('draft').catch(() => null);
+  }
   if (d?.changed) return say(t('pdf.draft.changed'), true);
   if (!d?.steps) return;
   const time = new Date(d.time * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
-  const text = t('pdf.draft.t', { name: S.boot.name, time }) + (d.cut ? ` ${t('pdf.draft.cut')}` : '');
+  const text = t('pdf.draft.t', { name: S.boot.name, time });
   // Wer nur Esc drückt, verliert nichts: Zurücknehmen geht danach noch.
-  if (!await question(t('pdf.draft'), text, [[t('pdf.draft.no'), false, 'quiet'], [t('pdf.draft.yes'), true, 'main']], true)) return post({ cmd: 'no_draft' });
+  if (!before && !await question(t('pdf.draft'), text, [[t('pdf.draft.no'), false, 'quiet'], [t('pdf.draft.yes'), true, 'main']], true)) return post({ cmd: 'no_draft' });
   await queue(async () => {
     forgetTiles();
     const r = await ask('rebuild', { ops: d.steps.flat() }).catch(() => null);

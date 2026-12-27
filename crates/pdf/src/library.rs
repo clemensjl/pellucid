@@ -13,11 +13,26 @@ pub const SHA256: &str = "1e87882fd4e480fc1ced12d6fb5c1b39f0d920f00a228832422cc8
 
 static READY: Mutex<Option<(PathBuf, File)>> = Mutex::new(None);
 
+fn hex(hash: &[u8]) -> String { hash.iter().map(|b| format!("{b:02x}")).collect() }
 pub fn sha256(data: &[u8]) -> String {
     let mut hash = [0u8; 32];
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) }.is_ok();
-    if ok { hash.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() }
+    if ok { hex(&hash) } else { String::new() }
 }
+/// Dieselbe Prüfsumme Stück für Stück, für Dateien, die nicht im Speicher liegen.
+pub struct Hash(BCRYPT_HASH_HANDLE);
+impl Hash {
+    pub fn new() -> Option<Hash> {
+        let mut h = BCRYPT_HASH_HANDLE::default();
+        unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h, None, None, 0) }.is_ok().then_some(Hash(h))
+    }
+    pub fn add(&mut self, data: &[u8]) -> bool { unsafe { BCryptHashData(self.0, data, 0) }.is_ok() }
+    pub fn end(self) -> Option<String> {
+        let mut hash = [0u8; 32];
+        unsafe { BCryptFinishHash(self.0, &mut hash, 0) }.is_ok().then(|| hex(&hash))
+    }
+}
+impl Drop for Hash { fn drop(&mut self) { unsafe { _ = BCryptDestroyHash(self.0) } } }
 
 /// Öffnet die Datei so, dass sie niemand mehr ändern oder löschen kann, und prüft dann ihren Inhalt.
 fn check(path: &Path) -> Option<File> {

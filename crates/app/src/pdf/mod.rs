@@ -8,14 +8,13 @@ mod http;
 mod net;
 
 use pellucid_ai::Snapshot;
-use pellucid_pdf::{host::{Message, Worker}, library, stream::Stream};
+use pellucid_pdf::{base::{Base, Seal}, host::{Message, Worker}, library, stream::Stream};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    fs::File,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}},
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU32, Ordering}},
     time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -49,9 +48,18 @@ type Then = Box<dyn FnOnce(&mut Browser)>;
 
 #[derive(Clone)]
 enum Source {
-    File { file: Arc<File>, len: u64 },
-    Net { stream: Arc<Mutex<Stream>>, stop: Arc<AtomicBool> },
+    File(Arc<Base>),
+    /// `mark`: Prüfsumme des Inhalts, sobald sie jemand gebraucht hat.
+    Net { stream: Arc<Mutex<Stream>>, stop: Arc<AtomicBool>, mark: Arc<OnceLock<String>> },
 }
+
+impl Source {
+    /// Ist noch, was der PDF-Prozess liest, dasselbe wie beim Öffnen? Ein anderes Programm kann in dieselbe Datei schreiben.
+    fn intact(&self) -> bool { match self { Source::File(base) => base.intact(), Source::Net { .. } => true } }
+}
+/// Ein angehängtes PDF: Nummer, Inhalt, Herkunft und Prüfsumme.
+#[derive(Clone)]
+struct Extra { nr: u32, stream: Arc<Stream>, path: PathBuf, mark: String }
 
 pub struct Doc {
     id: u64,
@@ -91,17 +99,19 @@ pub struct Doc {
     /// Wohin es geht, sobald die Frage nach den Änderungen beantwortet ist.
     next: Option<String>,
     password: Option<String>,
-    extra: Vec<(u32, Arc<Stream>, PathBuf)>,
+    extra: Vec<Extra>,
     napping: bool,
     /// Die Datei gibt es nicht mehr. Die Anzeige sagt das.
     lost: bool,
     /// Die gespeicherte Fassung, sobald es eine gibt. Ihr gehört der Tab dann.
-    file: Option<PathBuf>,
+    file: Option<(PathBuf, Seal)>,
     /// Nach einem Entwurf ist gefragt. Vorher schreibt niemand darüber.
     offered: bool,
     /// Auf der Platte liegt ein Entwurf dieses Dokuments.
     draft: bool,
     draft_due: bool,
+    /// Dass ein anderes Programm die Datei geändert hat, ist schon gesagt.
+    stale: bool,
 }
 
 #[derive(Default)]
@@ -165,7 +175,7 @@ fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -
     b.pdf.past.insert(id, (tab, url.into(), only_here));
     b.pdf.docs.insert(tab, Doc {
         id, url: url.into(), name, only_here, source: None, worker: None, run: 0, buffer: None, booted: false, asked: false, shown: false, ready: false, queue: vec![],
-        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None, offered: false, draft: false, draft_due: false,
+        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None, offered: false, draft: false, draft_due: false, stale: false,
     });
     id
 }
@@ -199,13 +209,10 @@ fn begin(b: &mut Browser, tab: u32, url: &str) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let id = create(b, tab, url, name, false);
     launch(b, tab, id, move || {
-        use std::os::windows::fs::OpenOptionsExt;
-        // Andere dürfen die Datei weiter ändern, ersetzen und löschen.
-        let file = std::fs::OpenOptions::new().read(true).share_mode(7).open(&path).ok()?;
+        let base = Base::open(&path)?;
         let mut head = [0; 1024];
-        let n = std::os::windows::fs::FileExt::seek_read(&file, &mut head, 0).ok()?;
-        let len = file.metadata().ok()?.len();
-        (is_head(head.get(..n)?) && len <= pellucid_pdf::stream::MOST as u64).then(|| Source::File { file: Arc::new(file), len })
+        let n = std::os::windows::fs::FileExt::seek_read(&base.file, &mut head, 0).ok()?;
+        (is_head(head.get(..n)?) && base.len <= pellucid_pdf::stream::MOST as u64).then(|| Source::File(Arc::new(base)))
     });
     true
 }
@@ -322,13 +329,13 @@ fn start_worker(d: &mut Doc, worker: Worker, ops: &Value, turn: i64) {
         (order["pixels"], order["room"]) = (json!(worker.give_memory(section, true)), json!(ROOM));
     }
     match &d.source {
-        Some(Source::File { file, len, .. }) => (order["file"], order["len"]) = (json!(worker.give_file(file)), json!(len)),
+        Some(Source::File(base)) => (order["file"], order["len"]) = (json!(worker.give_file(&base.file)), json!(base.len)),
         Some(Source::Net { stream, .. }) => if let Ok(s) = stream.lock() {
             (order["stream"], order["stream2"]) = (json!(worker.give_memory(s.handle(), false)), json!(worker.give_memory(s.handle(), false)));
         },
         None => {}
     }
-    order["extra"] = d.extra.iter().map(|(n, s, _)| json!({"file": n, "handle": worker.give_memory(s.handle(), false)})).collect();
+    order["extra"] = d.extra.iter().map(|e| json!({"file": e.nr, "handle": worker.give_memory(e.stream.handle(), false)})).collect();
     worker.send(&order);
     d.worker = Some(worker);
 }
@@ -523,11 +530,11 @@ pub fn may_quit(b: &mut Browser) -> bool {
 }
 /// Ab jetzt gehört der Tab der gespeicherten Datei: Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem weiter,
 /// was er schon hat, darum bleibt auch das Rückgängigmachen.
-fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf) {
+fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf, seal: Seal) {
     drafts::forget(b, tab);
     let (url, name) = (crate::browser::resolve(&path.to_string_lossy(), ""), path.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let Some(d) = same(b, tab, id) else { return };
-    (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some(path));
+    (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some((path, seal)));
     b.pdf.past.insert(id, (tab, url.clone(), false));
     b.patch(tab, |t| { t.link = Default::default(); t.url = url; t.title = name.clone(); });
     b.visited(tab, name);
@@ -667,7 +674,7 @@ fn boot(b: &mut Browser, tab: u32) {
     let place = files::place(b, tab);
     let Some(d) = doc(b, tab).filter(|d| d.booted && d.ready) else { return };
     let hello = json!({"ev": "boot", "name": d.name, "url": d.url, "language": settings["language"], "system": system, "theme": settings["theme"], "place": place, "steps": d.steps, "kept": d.kept,
-        "total": match &d.source { Some(Source::File { len, .. }) => *len, _ => 0 }, "only_here": d.only_here, "local": file_of(&d.url).is_some(), "lost": d.lost});
+        "total": match &d.source { Some(Source::File(base)) => base.len, _ => 0 }, "only_here": d.only_here, "local": file_of(&d.url).is_some(), "lost": d.lost});
     let (buffer, queue) = (d.buffer.clone(), std::mem::take(&mut d.queue));
     let Some(v) = page(b, tab) else { return };
     if let (Some(buffer), Ok(web)) = (buffer, v.web.cast::<ICoreWebView2_17>()) {
@@ -716,6 +723,7 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         }
         "draft" => drafts::offer(b, tab, id, v["id"].clone()),
         "no_draft" => drafts::forget(b, tab),
+        "draft_later" => drafts::put_aside(b, tab),
         "signs" => {
             let list = files::signs(b);
             tell(b, tab, json!({"id": v["id"], "ok": list}).to_string());
@@ -768,9 +776,14 @@ fn respawn(b: &mut Browser, tab: u32, id: u64, ops: Value, turn: i64) {
     let dir = b.dir.clone();
     let Some(d) = same(b, tab, id).filter(|d| !d.lost) else { return };
     d.run += 1;
-    let run = d.run;
+    let (run, source) = (d.run, d.source.clone());
     dismiss(b, tab);
     background(move || {
+        // Auf einer fremden Fassung ergeben die Änderungen etwas anderes.
+        if source.is_some_and(|s| !s.intact()) {
+            let edited = ops.as_array().is_some_and(|o| !o.is_empty());
+            return ui_thread::remote(move |b| if same(b, tab, id).is_some_and(|d| d.run == run) { if edited { event(b, tab, json!({"ev": "stale", "stop": true})) } else { _ = reload(b, tab) } });
+        }
         let worker = spawn(&dir, tab, id, run);
         ui_thread::remote(move |b| match (worker, same(b, tab, id).filter(|d| d.run == run)) {
             (Ok(w), Some(d)) => start_worker(d, w, &ops, turn),

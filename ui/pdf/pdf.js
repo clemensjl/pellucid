@@ -26,6 +26,7 @@ add({
   'pdf.crashed': 'Dieses PDF hat die Anzeige zum Absturz gebracht', 'pdf.crashed.t': 'Nur dieser Tab ist betroffen. Deine Änderungen sind noch da.', 'pdf.crashed.plain': 'Nur dieser Tab ist betroffen.',
   'pdf.lost': '„{name}“ ist nicht mehr da', 'pdf.lost.t': 'Die Datei wurde verschoben, umbenannt oder gelöscht. Gesucht wurde sie hier: {path}', 'pdf.pick': 'Andere Datei öffnen',
   'pdf.gone': 'Dieses PDF ist nicht mehr da', 'pdf.gone.t': 'Es kam direkt aus einer Website und wurde nicht gespeichert. Öffne es dort noch einmal.',
+  'pdf.stale': 'Ein anderes Programm hat dieses PDF geändert', 'pdf.stale.t': 'Deine Änderungen passen nicht mehr dazu und lassen sich nicht speichern. Lade das PDF neu, um die neue Fassung zu sehen.', 'pdf.reload': 'Neu laden',
   'pdf.again': 'Erneut versuchen', 'pdf.builtin': 'Mit dem Standard-Viewer öffnen', 'pdf.locked': 'Dieses PDF ist mit einem Passwort geschützt', 'pdf.password': 'Passwort', 'pdf.wrong': 'Das Passwort stimmt nicht.', 'pdf.unlock': 'Öffnen',
 }, {
   'pdf.page': 'Page', 'pdf.page.of': 'of {n}', 'pdf.page.n': 'Page {n}', 'pdf.pages': 'Pages and contents', 'pdf.out': 'Smaller', 'pdf.in': 'Larger', 'pdf.fit.width': 'Fit to width', 'pdf.fit.page': 'Show whole page',
@@ -35,6 +36,7 @@ add({
   'pdf.crashed': 'This PDF crashed the viewer', 'pdf.crashed.t': 'Only this tab is affected. Your changes are still here.', 'pdf.crashed.plain': 'Only this tab is affected.',
   'pdf.lost': '“{name}” is gone', 'pdf.lost.t': 'The file was moved, renamed, or deleted. Pellucid looked here: {path}', 'pdf.pick': 'Open another file',
   'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came straight from a website and was not saved. Open it there again.',
+  'pdf.stale': 'Another program has changed this PDF', 'pdf.stale.t': 'Your changes no longer fit and can’t be saved. Reload the PDF to see the new version.', 'pdf.reload': 'Reload',
   'pdf.again': 'Try again', 'pdf.builtin': 'Open with the standard viewer', 'pdf.locked': 'This PDF is protected with a password', 'pdf.password': 'Password', 'pdf.wrong': 'That password is not correct.', 'pdf.unlock': 'Open',
 });
 
@@ -524,6 +526,11 @@ const events = {
     tell(t(`pdf.${key}`), t(`pdf.${key}.t`), [[t('pdf.builtin'), builtin]]);
   },
   crashed() { S.ready = false; dropAsks(); tell(t('pdf.crashed'), t(edited() ? 'pdf.crashed.t' : 'pdf.crashed.plain'), [[t('pdf.again'), restart], [t('pdf.builtin'), builtin]]); },
+  stale(m) {
+    if (!m.stop) return say(`${t('pdf.stale')}. ${t('pdf.stale.t')}`, true);
+    // Zum Speichern gibt es nichts mehr, also auch nichts zu fragen.
+    S.ready = false; dropAsks(); tell(t('pdf.stale'), t('pdf.stale.t'), [[t('pdf.reload'), () => { window.onbeforeunload = null; post({ cmd: 'leave', why: 'reload' }); }]]);
+  },
   woken: () => restart(),
   gone: () => { setLanguage('auto', navigator.language); tell(t('pdf.gone'), t('pdf.gone.t')); },
   zoom(m) { step(m.delta); },
