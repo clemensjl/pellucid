@@ -48,6 +48,8 @@ impl State {
         self.recent.insert(0, tab);
         self.recent.truncate(500);
     }
+    /// Der zuletzt gezeigte Tab außer diesem.
+    pub fn before(&self, tab: u32, open: impl Fn(u32) -> bool) -> Option<u32> { self.recent.iter().copied().find(|t| *t != tab && open(*t)) }
 }
 
 /// Was die Oberfläche beisteuert.
@@ -342,6 +344,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "palette.query" => query(b, args),
         "palette.tabs" => show(b, false, true),
+        "palette.open" => show(b, false, false),
         // Erst schließen, dann handeln: Sonst nähme die Rückkehr der Tastatur dem Ziel den Fokus wieder weg.
         "palette.run" => {
             b.overlay.hide();

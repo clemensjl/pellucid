@@ -70,10 +70,12 @@ function lines(from) {
   return { strokes, high: unit(c.height), line: unit(1.25) };
 }
 function written(text) {
-  const c = make('canvas'), g = c.getContext('2d'), font = '160px "Segoe Script", "Segoe Print", cursive';
-  g.font = font;
-  c.width = Math.min(4000, Math.ceil(g.measureText(text).width) + 160); c.height = 420;
-  g.font = font; g.textBaseline = 'middle'; g.fillText(text, 80, 210);
+  const c = make('canvas'), g = c.getContext('2d'), font = (px) => `${px}px "Segoe Script", "Segoe Print", cursive`;
+  g.font = font(160);
+  // Ein langer Name wird kleiner geschrieben, abgeschnitten nie.
+  const wide = g.measureText(text).width, k = Math.min(1, 3840 / wide);
+  c.width = Math.ceil(wide * k) + 160; c.height = 420;
+  g.font = font(160 * k); g.textBaseline = 'middle'; g.fillText(text, 80, 210);
   return lines(c);
 }
 async function photo(file) {

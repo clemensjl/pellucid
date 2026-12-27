@@ -245,6 +245,7 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
     // Noch einmal gespeichert wird unter demselben Namen, nicht als „bearbeitet bearbeitet“.
     let name = if edited && d.file.is_none() { format!("{} {}.pdf", name.trim_end_matches(".pdf").trim_end_matches(".PDF"), if german { "bearbeitet" } else { "edited" }) } else { name };
     let source = d.source.clone();
+    let folder = d.file.as_ref().map(|f| f.0.clone()).or_else(|| super::file_of(&d.url)).and_then(|p| p.parent().map(PathBuf::from));
     // Die Datei, der dieser Tab gehört, so wie wir sie zuletzt kannten.
     let ours: Option<(PathBuf, Unchanged)> = match (d.file.clone(), &source) {
         (Some((path, seal)), _) => Some((path, Box::new(move |p| seal.is_at(p)))),
@@ -267,7 +268,7 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
         };
         if source.is_some_and(|s| !s.intact()) { return told(Err(CHANGED.into())) }
         let part = loop {
-            let Some(path) = file_dialog::ask(owner, title, Ask::SavePdf(&name)) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
+            let Some(path) = file_dialog::ask(owner, title, Ask::SavePdf(&name, folder.as_deref())) else { return ui_thread::remote(move |b| { event(b, tab, json!({"ev": "saved", "cancelled": true})); saved(b, tab, id, false) }) };
             let part = Part::new(path);
             if let (Ok(p), Some((own, unchanged))) = (&part, &ours) && flat(own) == flat(&p.path) && p.seen.is_some() && !unchanged(&p.path) {
                 let name = p.path.file_name().unwrap_or_default().to_string_lossy();

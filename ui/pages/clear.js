@@ -24,14 +24,16 @@ export async function clear(ctx) {
       if (boxes[i].disabled) boxes[i].checked = false;
       notes[i].textContent = t(boxes[i].disabled ? 'set.clear_whole' : `set.clear_${id}_text`);
     });
+    go.disabled = !boxes.some((b) => b.checked);
   }
-  fit();
-  const ok = await ask({
+  const answer = ask({
     title: t('set.clear_q'), yes: t('set.clear_yes'), no: t('pg.cancel'),
     body: h('div', {}, h('div.pg-range', {}, time.el), KINDS.map((id, i) => h('label.pg-check', {}, boxes[i], h('span', {}, t(`set.clear_${id}`)), notes[i]))),
   });
-  if (!ok) return;
+  const go = boxes[0].closest('dialog').querySelector('[value=yes]');
+  boxes.forEach((b) => { b.onchange = fit; });
+  fit();
+  if (!await answer) return;
   const what = KINDS.filter((_, i) => boxes[i].checked);
-  if (!what.length) return toast(ctx, t('set.clear_nothing'));
   call('data.clear', { what, since: time.since() }).then(() => toast(ctx, t('set.clear_done')), (e) => toast(ctx, t('pg.error', { why: e.message })));
 }

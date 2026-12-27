@@ -377,7 +377,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ==============================================================================
-Inhalte von Dritten und Quelltext / Third-party content and source code
+Third-party content and source code
 ==============================================================================
 
 Third-party content in pellucid.exe, and where to get the source code
@@ -1235,7 +1235,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Mozilla Readability 0.6.0
 ==============================================================================
 
-Mozilla Readability 0.6.0 (https://github.com/mozilla/readability, npm @mozilla/readability), unverändert in pellucid.exe / unmodified in pellucid.exe
+Mozilla Readability 0.6.0 (https://github.com/mozilla/readability, npm @mozilla/readability), unmodified in pellucid.exe
 
 Copyright (c) 2010 Arc90 Inc
 

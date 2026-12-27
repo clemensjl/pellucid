@@ -46,7 +46,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `win.min/max/close/fullscreen/resize_top` | `corner?` | `resize_top` zieht am oberen Rand, mit `corner` an der rechten oberen Ecke |
 | `win.menu` | | eigenes Menü der Titelleiste an der Maus. Alt+Leertaste und die Taskleiste öffnen weiter das Fenstermenü von Windows |
 | `layout.find` | `tab, top, right, w, h, round` | spart in dieser Webseite oben rechts Platz für das Suchfeld aus, das die Oberfläche darunter zeichnet. `top` und `right` von der Ecke der Seite aus, `round` der Eckenradius. Ohne `w` schließt sich die Seite wieder |
-| `layout.set` | `top?, right?, max?` | Höhe der Leisten, Breite der KI-Spalte. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
+| `layout.set` | `top?, right?, over?, max?` | Höhe der Leisten, Breite der KI-Spalte. In einem schmalen Fenster ist `right` 0 und `over` ihre Breite: Sie liegt dann über der Seite. `max` `{right, top, w, h}`: Lage des Maximieren-Knopfs von der rechten oberen Ecke aus, `null` ohne Knöpfe |
 | `overlay.show` | `kind, x, y, w, h, data, nr, focus, back, origin, ui` | Popup über der Webseite, `kind` wählt den Inhalt in `overlay.js`. Lädt nur den Inhalt, sichtbar wird es mit `overlay.place`. `nr`: laufende Nummer gegen veraltete Antworten. `focus`: Popup bekommt die Tastatur (Menüs ja, Vorschläge nein). `back` "page"/"bar": wohin der Fokus beim Schließen geht. Die Oberfläche ruft das über `ui/bar/float.js` auf |
 | `overlay.place` | `x, y, w, h, nr` | Lage setzen und zeigen; mit veralteter `nr` ohne Wirkung |
 | `overlay.warm`, `overlay.warmed` | `kind, w, h, data, ui` | Fläche einmal verhüllt zeichnen, damit das erste Öffnen nicht ruckelt. `overlay.warmed` meldet das Overlay danach selbst |
@@ -56,6 +56,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `suggest.query` | `text` | `[{kind, title, url, fill}]`, `kind`: history, bookmark, site, search |
 | `suggest.search` | `text` | Live-Vorschläge der Suchmaschine, gleiche Form, `kind: "search"` |
 | `palette.items` | `items: [{id, title, words, command}], names` | Befehle und Einstellungen der Schnellsuche in der Sprache der Oberfläche, dazu die Namen der internen Seiten. Kommt bei jedem Öffnen |
+| `palette.open` | | öffnet die Schnellsuche, auch aus dem Hauptmenü |
 | `palette.tabs` | | öffnet die Schnellsuche als Liste aller offenen Tabs (`only: "tabs"` in den Daten), in der Reihenfolge der Leiste |
 | `palette.query` | `nr, seq, text, only?` | Antwort über das Ereignis `palette.rows` |
 | `palette.run` | `reopen?, name?, row?, cmd?, args?` | schließt die Schnellsuche und führt danach aus: `reopen` öffnet den geschlossenen Tab mit dieser Adresse (ging er mit seiner Gruppe zu, kommt sie ganz zurück), `name` ist ein Kürzel aus der Liste in `palette.rs`, `row` springt in den Einstellungen zur Zeile mit dieser Überschrift, `cmd` und `args` sind ein Befehl aus dieser Tabelle |

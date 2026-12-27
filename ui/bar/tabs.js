@@ -350,7 +350,7 @@ function menuFor(tab, at, focusFirst) {
       { id: 'others', label: t('tab.others'), off: !others.length },
       { id: 'right', label: t('tab.right'), off: !right.length },
       { sep: true },
-      { id: 'reopen', label: t('tab.reopen'), icon: 'undo', hint: `${t('key.ctrl')}+${t('key.shift')}+T` },
+      { id: 'reopen', label: t('tab.reopen'), icon: 'undo', off: !state.closed, hint: `${t('key.ctrl')}+${t('key.shift')}+T` },
     ] },
   });
 }

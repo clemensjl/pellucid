@@ -48,6 +48,8 @@ pub struct Tab {
     pub error: Value,
     /// Kennung der Gruppe, 0 ohne.
     pub group: u32,
+    /// Ein anderes Programm hat ihn geöffnet.
+    pub outside: bool,
 }
 
 impl Tab {
@@ -104,6 +106,8 @@ pub struct Browser {
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
     pub top: f64,
     right: f64,
+    /// So breit liegt die KI-Spalte über der Seite, statt neben ihr. Nur in einem schmalen Fenster.
+    over: f64,
     /// Unsichtbares Fenster über dem Maximieren-Knopf der Oberfläche, für die Andock-Vorschau von Windows.
     max_button: Option<caption::MaxButton>,
     max_place: Option<caption::Place>,
@@ -159,6 +163,12 @@ pub fn resolve(input: &str, search: &str) -> String {
 pub fn is_address(input: &str, sure: bool) -> bool {
     let (t, url) = (input.trim(), resolve(input, ""));
     !t.is_empty() && url != search_url(t, "") && (!sure || url == t || url.starts_with("file:"))
+}
+
+/// Die Startseite von Edge oder Chromium. WebView2 schickt Tabs von selbst dorthin, zeigen kann es sie nicht. Bei uns steht dort `START`.
+fn own_new_tab(url: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    ["chrome-search://local-ntp", "edge://newtab", "edge://new-tab-page", "chrome://newtab", "chrome://new-tab-page"].iter().any(|s| url.starts_with(s))
 }
 
 pub fn search_url(text: &str, search: &str) -> String {
@@ -221,7 +231,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, over: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
             restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -238,7 +248,10 @@ impl Browser {
             b.active = b.tabs.get(i).or(b.tabs.last()).map_or(0, |t| t.id);
             groups::tidy(&mut b);
         }
-        for url in &urls { b.active = b.add_tab(&resolve(url, ""), None) }
+        for url in &urls {
+            b.active = b.add_tab(&resolve(url, ""), None);
+            if let Some(t) = b.tabs.last_mut() { t.outside = true }
+        }
         if b.tabs.is_empty() { b.active = b.add_tab(START, None) }
 
         let first = b.active;
@@ -430,9 +443,9 @@ impl Browser {
             i + 1 + self.tabs[i + 1..].iter().take_while(|t| t.opener == opener).count()
         });
         self.tabs.insert(at, Tab {
-            id, url: url.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
+            id, url: if own_new_tab(url) { START } else { url }.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, open: Default::default(), blocked: 0,
-            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, error: Value::Null,
+            opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, error: Value::Null, outside: false,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
         });
@@ -444,8 +457,10 @@ impl Browser {
     pub fn restore_tab(&mut self, saved: &Value, group: u32) -> u32 {
         let id = self.add_tab(saved["url"].as_str().unwrap_or(START), None);
         if let Some(tab) = self.tab_mut(id) {
-            tab.title = saved["title"].as_str().unwrap_or_default().into();
-            tab.favicon = icons::saved(saved);
+            if saved["url"] == tab.url {
+                tab.title = saved["title"].as_str().unwrap_or_default().into();
+                tab.favicon = icons::saved(saved);
+            }
             tab.pinned = saved["pinned"] == true;
             tab.group = group;
         }
@@ -460,7 +475,10 @@ impl Browser {
 
     pub fn open_from_outside(&mut self, url: &str) {
         // Im Setup bleibt vorn, was dort gerade zu sehen ist, etwa eine Anmeldung.
-        if !url.is_empty() { self.open(&resolve(url, ""), None, self.setting_up() && !self.covered()); }
+        if !url.is_empty() {
+            let id = self.open(&resolve(url, ""), None, self.setting_up() && !self.covered());
+            if let Some(t) = self.tab_mut(id) { t.outside = true }
+        }
         unsafe {
             if IsIconic(self.hwnd).as_bool() { _ = ShowWindow(self.hwnd, SW_RESTORE) }
             _ = SetForegroundWindow(self.hwnd);
@@ -689,7 +707,15 @@ impl Browser {
             web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if page::repost::stopped(args.as_ref()) { return Ok(()) }
                 let mut load = 0;
-                if let Some(a) = args { a.NavigationId(&mut load)? }
+                if let Some(a) = args {
+                    // „Zurück“ auf der Warnung vor einem falschen Zertifikat, wenn es davor nichts gab.
+                    if own_new_tab(&text(|p| a.Uri(p))) {
+                        a.SetCancel(true)?;
+                        ui_thread::later(move |b| b.go(id, START));
+                        return Ok(());
+                    }
+                    a.NavigationId(&mut load)?
+                }
                 ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.open.started(load) }));
                 Ok(())
             })), &mut token)?;
@@ -908,7 +934,11 @@ impl Browser {
         // Im Mini-Player bestimmt der die Größe.
         if view.parent() != self.hwnd { return }
         view.hole(self.find_box.filter(|f| f.0 == id).map(|f| f.1));
-        view.bounds(self.area_of(id));
+        let r = self.area_of(id);
+        view.bounds(r);
+        // Was die KI-Spalte verdeckt, liegt in der Seite frei. Ihre Breite bleibt, sonst bräche sie auf ein paar Pixel um.
+        let free = window::client(self.hwnd).right - (self.over * window::scale(self.hwnd)).round() as i32;
+        view.cover(if self.page_full() { 0 } else { (r.right - free).max(0) });
     }
     /// Platz für Webseiten in der Fensterfläche.
     pub fn page_area(&self) -> RECT {
@@ -1299,6 +1329,7 @@ impl Browser {
             "layout.set" => {
                 self.top = args["top"].as_f64().unwrap_or(self.top);
                 self.right = args["right"].as_f64().unwrap_or(self.right);
+                self.over = args["over"].as_f64().unwrap_or(self.over);
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
                 split::refresh(self);
                 self.arrange();
@@ -1390,11 +1421,16 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
 mod tests {
     use super::*;
     #[test]
+    fn the_start_page_of_the_engine_is_ours() {
+        for url in ["chrome-search://local-ntp/local-ntp.html", "edge://newtab/", "Edge://NewTab", "chrome://new-tab-page/"] { assert!(own_new_tab(url), "{url}") }
+        for url in ["https://newtab.example/", "https://a.example/?u=edge://newtab/", START, "about:blank", ""] { assert!(!own_new_tab(url), "{url}") }
+    }
+    #[test]
     fn a_tab_that_loads_is_not_asleep() {
         let mut t = Tab {
             id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
             pinned: false, audible: false, muted: false, back: false, forward: false, open: Default::default(), blocked: 0,
-            opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0, error: Value::Null,
+            opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0, error: Value::Null, outside: false,
         };
         // (lädt, schläft)
         assert_eq!(t.rest(false, false), (false, true));

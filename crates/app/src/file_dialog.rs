@@ -15,7 +15,8 @@ pub enum Ask<'a> {
     OpenPdf,
     /// Alles, was ein Tab zeigen kann. Namen der beiden Filter.
     Open([&'a str; 2]),
-    SavePdf(&'a str),
+    /// Vorgeschlagener Name, dazu der Ordner des PDFs, falls es auf diesem PC liegt.
+    SavePdf(&'a str, Option<&'a Path>),
     /// Vorgeschlagener Ort samt Namen.
     Save(&'a Path),
     Folder(&'a Path),
@@ -33,17 +34,20 @@ pub fn ask(owner: isize, title: &str, what: Ask) -> Option<PathBuf> {
 
 unsafe fn show(owner: isize, title: &str, what: Ask) -> Result<PathBuf> {
     unsafe {
-        let save = matches!(what, Ask::SavePdf(_) | Ask::Save(_));
+        let save = matches!(what, Ask::SavePdf(..) | Ask::Save(_));
         let dialog: IFileDialog = CoCreateInstance(if save { &FileSaveDialog } else { &FileOpenDialog }, None, CLSCTX_INPROC_SERVER)?;
         let title = wide(title);
         dialog.SetTitle(PCWSTR(title.as_ptr()))?;
         let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | if save { FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST } else { FOS_FILEMUSTEXIST };
         if private::on() { options |= FOS_DONTADDTORECENT }
         match what {
-            Ask::OpenPdf | Ask::SavePdf(_) => {
+            Ask::OpenPdf | Ask::SavePdf(..) => {
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF"), pszSpec: w!("*.pdf") }])?;
                 dialog.SetDefaultExtension(w!("pdf"))?;
-                if let Ask::SavePdf(name) = what { dialog.SetFileName(&HSTRING::from(name))? }
+                if let Ask::SavePdf(name, folder) = what {
+                    dialog.SetFileName(&HSTRING::from(name))?;
+                    start_in(&dialog, folder);
+                }
             }
             Ask::Open(names) => {
                 let names = names.map(wide);

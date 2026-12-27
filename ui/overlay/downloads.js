@@ -6,8 +6,8 @@ import { el } from './dom.js';
 let items = [], rows = new Map(), list = null;
 const size = (bytes) => {
   const mb = bytes / 1048576;
-  const [n, unit] = mb >= 1000 ? [mb / 1024, 'GB'] : mb >= 1 ? [mb, 'MB'] : [bytes / 1024, 'KB'];
-  return `${new Intl.NumberFormat(language(), { maximumFractionDigits: unit === 'KB' ? 0 : 1 }).format(n)} ${unit}`;
+  const [n, unit] = mb >= 1000 ? [mb / 1024, 'GB'] : mb >= 1 ? [mb, 'MB'] : bytes >= 1000 ? [bytes / 1024, 'KB'] : [bytes, 'B'];
+  return `${new Intl.NumberFormat(language(), { maximumFractionDigits: mb >= 1 ? 1 : 0 }).format(n)} ${unit}`;
 };
 export function render(root, _, ctx) {
   list = el('div', { class: 'd-list' });
