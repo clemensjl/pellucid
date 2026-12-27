@@ -52,14 +52,14 @@ pub fn offer(place: &Place, data: &Path, urls: &[String]) -> bool {
     let version = brand::VERSION;
     let (title, text, yes) = if there {
         (pick("Pellucid aktualisieren?", "Update Pellucid?").to_owned(),
-         pick("Auf diesem PC ist schon ein älteres Pellucid eingerichtet. Deine Tabs, Lesezeichen und Einstellungen bleiben.", "An older Pellucid is already set up on this PC. Your tabs, bookmarks and settings stay.").to_owned(),
-         format!("{} {version}\n{}", pick("Aktualisieren auf", "Update to"), pick("Ersetzt das eingerichtete Pellucid.", "Replaces the Pellucid that is set up.")))
+         pick("Auf diesem PC ist schon ein älteres Pellucid eingerichtet. Deine Tabs, Lesezeichen und Einstellungen bleiben.", "An older version of Pellucid is installed on this PC. You’ll keep your tabs, bookmarks, and settings.").to_owned(),
+         format!("{} {version}\n{}", pick("Aktualisieren auf", "Update to"), pick("Ersetzt das eingerichtete Pellucid.", "Replaces the installed version.")))
     } else {
-        (pick("Pellucid auf diesem PC einrichten?", "Set up Pellucid on this PC?").to_owned(),
-         pick("Dafür braucht es kein Administratorkennwort. Entfernen kannst du es jederzeit unter „Installierte Apps“.", "No administrator password needed. You can remove it any time under “Installed apps”.").to_owned(),
-         pick("Einrichten\nMit Eintrag im Startmenü. Updates kommen von selbst, du bestätigst sie mit einem Klick.", "Set up\nAdds a Start menu entry. Updates arrive on their own, you confirm with one click.").to_owned())
+        (pick("Pellucid auf diesem PC einrichten?", "Install Pellucid on this PC?").to_owned(),
+         pick("Dafür braucht es kein Administratorkennwort. Entfernen kannst du es jederzeit unter „Installierte Apps“.", "You don’t need an administrator password. You can uninstall it any time under “Installed apps”.").to_owned(),
+         pick("Einrichten\nMit Eintrag im Startmenü. Updates kommen von selbst, du bestätigst sie mit einem Klick.", "Install\nAdds Pellucid to the Start menu. Updates download automatically and install when you click.").to_owned())
     };
-    let no = pick("Nur ausprobieren\nStartet ohne Einrichten. Updates lädst du dann selbst herunter.", "Just try it\nStarts without setting up. You download updates yourself.");
+    let no = pick("Nur ausprobieren\nStartet ohne Einrichten. Updates lädst du dann selbst herunter.", "Try without installing\nYou’ll need to download updates yourself.");
     match ask(&title, &text, &[&yes, no], None) {
         Ok(Some((0, _))) => match install(place) {
             Ok(()) => open(place, data, urls),
@@ -95,14 +95,14 @@ pub fn install(place: &Place) -> Result<(), String> {
     let newer = installed_version(place).and_then(|v| manifest::version(&v)).is_some_and(|v| v > manifest::own_version());
     if newer && dir.join(EXE).is_file() { return Ok(()) }
     fs::create_dir_all(dir).map_err(why)?;
-    let _lock = program::lock(dir, Duration::from_secs(3)).ok_or(pick("Der Programmordner ist gerade belegt.", "The program folder is busy."))?;
+    let _lock = program::lock(dir, Duration::from_secs(3)).ok_or(pick("Der Programmordner ist gerade belegt.", "The program folder is in use."))?;
     // Lesen und schreiben statt kopieren: Sonst nähme die Kopie die Herkunftsmarke aus dem Internet mit und Windows fragte noch einmal.
     fs::write(dir.join(NEW), fs::read(std::env::current_exe().map_err(why)?).map_err(why)?).map_err(why)?;
     program::replace(dir, NEW, &program::free_name(dir)).map_err(why)?;
     program::set_stand(dir, &json!({"current": brand::VERSION})).map_err(why)?;
     for (name, text) in PAPERS { fs::write(dir.join(name), text).map_err(why)? }
     let exe = dir.join(EXE);
-    shortcut(&exe, &menu_entry(place).ok_or("Startmenü")?).map_err(|e| e.message())?;
+    shortcut(&exe, &menu_entry(place).ok_or(pick("Startmenü", "Couldn’t find the Start menu folder."))?).map_err(|e| e.message())?;
     register(place)?;
     if !place.test { page::moved(&exe) }
     Ok(())
@@ -157,7 +157,7 @@ fn register(place: &Place) -> Result<(), String> {
     for (name, text) in texts {
         let (name, text) = (wide(name), wide(&text));
         let done = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), REG_SZ.0, Some(text.as_ptr() as _), text.len() as u32 * 2) };
-        if done != ERROR_SUCCESS { return Err(format!("Windows {}", done.0)) }
+        if done != ERROR_SUCCESS { return Err(format!("{} {}", pick("Windows", "Windows error"), done.0)) }
     }
     for (name, number) in [("EstimatedSize", size), ("NoModify", 1), ("NoRepair", 1)] {
         let name = wide(name);
@@ -172,25 +172,25 @@ fn register(place: &Place) -> Result<(), String> {
 pub fn uninstall(place: &Place, data: &Path) {
     if !inside(place) { return }
     let question = ask(
-        pick("Pellucid entfernen?", "Remove Pellucid?"),
-        pick("Löscht das Programm und seinen Eintrag im Startmenü. Ist Pellucid noch offen, wird es dafür geschlossen.", "Deletes the program and its Start menu entry. If Pellucid is still open, it will be closed."),
-        &[pick("Entfernen", "Remove"), pick("Behalten", "Keep")],
-        Some(pick("Auch meine Daten endgültig löschen: Lesezeichen, Verlauf, Anmeldungen, Einstellungen und KI-Schlüssel", "Also delete my data for good: bookmarks, history, sign-ins, settings and AI keys")),
+        pick("Pellucid entfernen?", "Uninstall Pellucid?"),
+        pick("Löscht das Programm und seinen Eintrag im Startmenü. Ist Pellucid noch offen, wird es dafür geschlossen.", "This deletes the app and its Start menu entry. If Pellucid is open, it will be closed."),
+        &[pick("Entfernen", "Uninstall"), pick("Behalten", "Cancel")],
+        Some(pick("Auch meine Daten endgültig löschen: Lesezeichen, Verlauf, Anmeldungen, Einstellungen und KI-Schlüssel", "Also permanently delete my data: bookmarks, history, sign-ins, settings, and AI keys")),
     );
     let Ok(Some((0, wipe))) = question else { return };
     if !close_windows(&place.dir) {
-        return failed(pick("Pellucid läuft noch. Beende es und versuch es dann noch einmal.", "Pellucid is still running. Quit it, then try again."));
+        return failed(pick("Pellucid läuft noch. Beende es und versuch es dann noch einmal.", "Pellucid is still running. Close it, then try again."));
     }
 
     let (left, last) = remove(place, data, wipe);
 
     let (title, text) = if left {
-        (pick("Pellucid ist entfernt, ein Teil der Daten nicht", "Pellucid is removed, some data is not"),
-         format!("{}\n{}", pick("Windows hält noch Dateien fest. Lösch diesen Ordner nach einem Neustart selbst:", "Windows still holds some files. Delete this folder yourself after a restart:"), data.display()))
+        (pick("Pellucid ist entfernt, ein Teil der Daten nicht", "Pellucid was uninstalled, but some data remains"),
+         format!("{}\n{}", pick("Windows hält noch Dateien fest. Lösch diesen Ordner nach einem Neustart selbst:", "Some files are still in use. Restart your PC, then delete this folder yourself:"), data.display()))
     } else if wipe {
-        (pick("Pellucid und deine Daten sind entfernt", "Pellucid and your data are removed"), String::new())
+        (pick("Pellucid und deine Daten sind entfernt", "Pellucid and your data were removed"), String::new())
     } else {
-        (pick("Pellucid ist entfernt", "Pellucid is removed"), format!("{}\n{}", pick("Deine Daten liegen weiter hier:", "Your data is still here:"), data.display()))
+        (pick("Pellucid ist entfernt", "Pellucid was uninstalled"), format!("{}\n{}", pick("Deine Daten liegen weiter hier:", "Your data is still here:"), data.display()))
     };
     _ = ask(title, &text, &[pick("Schließen", "Close")], None);
 
@@ -260,7 +260,7 @@ fn program_of(hwnd: HWND) -> Option<PathBuf> {
 
 // ---- Dialog von Windows, vor dem ersten eigenen Fenster
 
-fn failed(why: &str) { _ = ask(pick("Das hat nicht geklappt", "That did not work"), why, &[pick("Schließen", "Close")], None); }
+fn failed(why: &str) { _ = ask(pick("Das hat nicht geklappt", "That didn’t work"), why, &[pick("Schließen", "Close")], None); }
 
 /// Nummer des gedrückten Knopfs und ob das Kästchen angekreuzt ist. `None`: abgebrochen.
 /// Bei mehreren Zeilen im Knopf erklärt die zweite den ersten Satz.

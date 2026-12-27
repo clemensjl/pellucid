@@ -85,7 +85,7 @@ pub fn claim(dir: &Path, usual: bool, urls: &[String]) -> bool {
         sleep(Duration::from_millis(30));
     }
     let text = if browser::language().starts_with("de") { "Pellucid läuft schon, zeigt aber kein Fenster. Versuch es gleich noch einmal. Hilft das nicht, starte Windows neu." }
-        else { "Pellucid is already running but shows no window. Try again in a moment. If that does not help, restart Windows." };
+        else { "Pellucid is already running, but no window is open. Try again in a moment. If that doesn’t help, restart Windows." };
     let (text, title) = (wide(text), wide(brand::NAME));
     unsafe { MessageBoxW(None, windows::core::PCWSTR(text.as_ptr()), windows::core::PCWSTR(title.as_ptr()), MB_ICONINFORMATION) };
     false

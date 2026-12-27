@@ -9,11 +9,11 @@ add({
   'dlg.wrong': 'Das hat nicht gestimmt. Versuch es noch einmal.', 'dlg.user': 'Benutzername', 'dlg.password': 'Passwort', 'dlg.sign': 'Anmelden',
   'dlg.ok': 'OK', 'dlg.cancel': 'Abbrechen', 'dlg.answer': 'Deine Antwort', 'dlg.quiet': 'Diese Website nicht mehr fragen lassen',
 }, {
-  'dlg.alert': '{who} says', 'dlg.confirm': '{who} asks', 'dlg.prompt': '{who} asks', 'dlg.none': 'This page',
-  'dlg.leave': 'Leave this page?', 'dlg.leave_text': 'What you entered on {who} may not be saved yet.', 'dlg.stay': 'Stay here', 'dlg.go': 'Leave',
-  'dlg.login': 'Sign in to {who}', 'dlg.login_open': 'The connection is not encrypted. Others on the same network could read your password.', 'dlg.login_other': 'Requested on {page}, but your password goes to {who}.',
-  'dlg.wrong': 'That was not right. Try again.', 'dlg.user': 'Username', 'dlg.password': 'Password', 'dlg.sign': 'Sign in',
-  'dlg.ok': 'OK', 'dlg.cancel': 'Cancel', 'dlg.answer': 'Your answer', 'dlg.quiet': 'Stop this website from asking again',
+  'dlg.alert': '{who} says', 'dlg.confirm': '{who} says', 'dlg.prompt': '{who} says', 'dlg.none': 'This page',
+  'dlg.leave': 'Leave page?', 'dlg.leave_text': 'Changes you made on {who} may not be saved.', 'dlg.stay': 'Stay', 'dlg.go': 'Leave',
+  'dlg.login': 'Sign in to {who}', 'dlg.login_open': 'Your connection isn’t encrypted. Others on the same network could read your password.', 'dlg.login_other': 'Requested on {page}, but your password will be sent to {who}.',
+  'dlg.wrong': 'Wrong username or password. Try again.', 'dlg.user': 'Username', 'dlg.password': 'Password', 'dlg.sign': 'Sign in',
+  'dlg.ok': 'OK', 'dlg.cancel': 'Cancel', 'dlg.answer': 'Your answer', 'dlg.quiet': 'Don’t let this site ask again',
 });
 
 /** So lange gelten Tasten nicht: Wer gerade tippt, soll nichts bestätigen, was er noch nicht gesehen hat. */

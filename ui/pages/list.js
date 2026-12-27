@@ -1,6 +1,6 @@
 // Gemeinsames Gerüst für Verlauf, Lesezeichen und Downloads.
 import sheet from './settings.css' with { type: 'css' };
-import { h, icon, style, site, opens, hostOf, locale } from './kit.js';
+import { h, icon, style, site, opens, hostOf, locale, clock } from './kit.js';
 style(sheet);
 
 export function frame(root, ctx, { title, find, oninput, act }) {
@@ -23,7 +23,7 @@ export function dayName(time, t) {
 
 /** Zeile für eine Website mit Löschknopf. */
 export function pageRow(ctx, e, label, drop) {
-  const el = h('div.pg-item', {}, h('button.pg-item-main', { title: e.url, ...opens(ctx, e.url) }, e.time && h('time', {}, new Date(e.time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })), site(e.url, e.favicon), h('span.pg-item-title', {}, e.title || e.url), h('span.pg-item-host', {}, hostOf(e.url))),
+  const el = h('div.pg-item', {}, h('button.pg-item-main', { title: e.url, ...opens(ctx, e.url) }, e.time && h('time', {}, clock(e.time)), site(e.url, e.favicon), h('span.pg-item-title', {}, e.title || e.url), h('span.pg-item-host', {}, hostOf(e.url))),
     h('button.pg-round', { 'aria-label': label, title: ctx.t('pg.delete'), onclick: () => drop(el) }, icon('close')));
   return el;
 }
@@ -32,7 +32,7 @@ export function pageRow(ctx, e, label, drop) {
 export function closedRow({ call, t }, c) {
   const tabs = c.count === 1 ? t('group.tab') : t('group.tabs', { n: c.count });
   return h('div.pg-item', {}, h('button.pg-item-main', { title: c.whole ? tabs : c.url, onclick: () => call('tab.reopen', { closed: c.id }) },
-    h('time', {}, new Date(c.time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })),
+    h('time', {}, clock(c.time)),
     c.whole ? h('span.pg-dot', { style: `--group: var(--group-${c.color})` }) : site(c.url, c.favicon),
     h('span.pg-item-title', {}, c.whole ? c.name || t('group.unnamed') : c.title || c.url), h('span.pg-item-host', {}, c.whole ? tabs : hostOf(c.url))));
 }

@@ -114,12 +114,12 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
     let mut one = vec![];
     if link && s.tab {
         one.push(Entry::new(say("Link in neuem Tab öffnen", "Open link in new tab"), "tab", Act::Open(s.link.clone())));
-        one.push(Entry::new(say("Link daneben öffnen", "Open link side by side"), "split", Act::Beside(s.link.clone())).off(!s.wide));
-        if !s.private && !s.link.starts_with("blob:") { one.push(Entry::new(say("Link in privatem Fenster öffnen", "Open link in private window"), "private", Act::Private(s.link.clone()))) }
+        one.push(Entry::new(say("Link daneben öffnen", "Open link in split view"), "split", Act::Beside(s.link.clone())).off(!s.wide));
+        if !s.private && !s.link.starts_with("blob:") { one.push(Entry::new(say("Link in privatem Fenster öffnen", "Open link in new private window"), "private", Act::Private(s.link.clone()))) }
         let fresh = Entry::new(say("Neue Gruppe", "New group"), "plus", Act::Group(s.link.clone(), None));
         if s.groups.is_empty() { one.push(Entry { label: say("Link in neuer Gruppe öffnen", "Open link in new group"), icon: "group", ..fresh }) }
         else {
-            let all = s.groups.iter().map(|(id, name, color)| Entry { dot: color.clone(), ..Entry::new(if name.is_empty() { say("Ohne Namen", "Unnamed") } else { name.clone() }, "", Act::Group(s.link.clone(), Some(*id))) }).collect();
+            let all = s.groups.iter().map(|(id, name, color)| Entry { dot: color.clone(), ..Entry::new(if name.is_empty() { say("Ohne Namen", "Unnamed group") } else { name.clone() }, "", Act::Group(s.link.clone(), Some(*id))) }).collect();
             one.push(Entry { label: say("Link in Gruppe öffnen", "Open link in group"), icon: "group", sub: vec![all, vec![fresh]], ..Default::default() });
         }
     } else if link { one.push(Entry::new(say("Link in neuem Tab öffnen", "Open link in new tab"), "tab", Act::Open(s.link.clone()))) }
@@ -137,7 +137,7 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
 
     let video = s.media == Media::Video;
     let mut one = vec![];
-    if video && s.tab { one.push(Entry::new(say("Im Mini-Player ansehen", "Watch in mini player"), "mini", Act::Mini)) }
+    if video && s.tab { one.push(Entry::new(say("Im Mini-Player ansehen", "Play in mini player"), "mini", Act::Mini)) }
     one.extend([
         own("loop", "Wiederholen", "Loop", ""), own("showAllControls", "Bedienung zeigen", "Show controls", ""),
         own("copyVideoFrame", "Bild aus dem Video kopieren", "Copy video frame", "copy"), own("saveVideoFrameAs", "Bild aus dem Video speichern …", "Save video frame as…", ""),
@@ -164,7 +164,7 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
         if !words.is_empty() && s.tab && s.ai {
             parts.push(vec![
                 Entry::new(say("Erklären", "Explain"), "assistant", Act::Ai("explain")), Entry::new(say("Übersetzen", "Translate"), "globe", Act::Ai("translate")),
-                Entry::new(say("Den Assistenten fragen", "Ask the assistant"), "", Act::Ai("ask")),
+                Entry::new(say("Den Assistenten fragen", "Ask assistant"), "", Act::Ai("ask")),
             ]);
         }
     }
@@ -175,7 +175,7 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
         parts.push([way(key("back", "Zurück", "Back", "back", "Alt+←"), |w| w.0), way(key("forward", "Vor", "Forward", "forward", "Alt+→"), |w| w.1), key("reload", "Neu laden", "Reload", "reload", "*R")].into_iter().flatten().collect());
         if s.pdf { parts.push(vec![Entry::new(say("Speichern", "Save"), "download", Act::Pdf("save")), Entry::new(say("Drucken …", "Print…"), "print", Act::Pdf("print")).hint(format!("{ctrl}P"))]) }
         else {
-            let mut one: Vec<Entry> = if s.tab && s.internet { vec![Entry::new(say("Lesezeichen setzen", "Add bookmark"), "star", Act::Bookmark).hint(format!("{ctrl}D"))] } else { vec![] };
+            let mut one: Vec<Entry> = if s.tab && s.internet { vec![Entry::new(say("Lesezeichen setzen", "Bookmark this page"), "star", Act::Bookmark).hint(format!("{ctrl}D"))] } else { vec![] };
             one.extend([own("saveAs", "Seite speichern unter …", "Save page as…", "download"), key("print", "Drucken …", "Print…", "print", "*P")].into_iter().flatten());
             parts.push(one);
         }
@@ -183,7 +183,7 @@ pub fn page(s: &Seen) -> Vec<Vec<Entry>> {
     parts.extend(foreign(&s.items.iter().filter(|i| i.name == "extension").cloned().collect::<Vec<_>>()));
     if !s.pdf {
         let mut one = vec![];
-        if bare && s.tab && s.internet { one.push(Entry::new(say("Quelltext anzeigen", "View source"), "code", Act::Source).hint(format!("{ctrl}U"))) }
+        if bare && s.tab && s.internet { one.push(Entry::new(say("Quelltext anzeigen", "View page source"), "code", Act::Source).hint(format!("{ctrl}U"))) }
         one.extend(key("inspectElement", "Untersuchen", "Inspect", "", "*^I"));
         parts.push(one);
     }
@@ -226,7 +226,7 @@ mod tests {
     fn plain_page_is_short_and_ordered() {
         let mut acts = vec![];
         let v = json(page(&Seen { items: items(&["back", "forward", "reload", "saveAs", "print", "webCapture", "inspectElement"]), tab: true, internet: true, ..Default::default() }), &mut acts);
-        assert_eq!(labels(&v), ["Back", "Forward", "Reload", "-", "Add bookmark", "Save page as…", "Print…", "-", "View source", "Inspect"]);
+        assert_eq!(labels(&v), ["Back", "Forward", "Reload", "-", "Bookmark this page", "Save page as…", "Print…", "-", "View page source", "Inspect"]);
         // Die Kennung führt zum eingebauten Befehl. Was Edge dazuerfindet, fehlt.
         assert_eq!(acts[v[0]["id"].as_u64().unwrap() as usize], Act::Command(100));
         assert!(!acts.contains(&Act::Command(105)));

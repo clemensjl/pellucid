@@ -2,7 +2,7 @@
 
 *English: This document explains why Pellucid is built the way it is, how its parts fit together, and which risks remain when the AI assistant works on a page. It is written in German; the [README](../README.md) has the short version in English.*
 
-Stand: Version 0.3.0, Dezember 2026.
+Stand: Version 0.1.0, Dezember 2026.
 
 ## Wozu
 Ein schlanker Open-Source-Browser für Windows. Er soll schnell starten, ohne Erklärung bedienbar sein und wahlweise gar keine KI haben oder eine, deren Anbieter man selbst wählt.

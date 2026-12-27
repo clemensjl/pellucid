@@ -99,7 +99,7 @@ pub fn keep_signs(b: &mut Browser, list: &Value) {
 fn clean(name: &str) -> String {
     let name: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(120).collect();
     let name = name.trim().trim_end_matches('.');
-    if name.is_empty() { "Dokument.pdf".into() } else if name.to_ascii_lowercase().ends_with(".pdf") { name.into() } else { format!("{name}.pdf") }
+    if name.is_empty() { super::untitled() } else if name.to_ascii_lowercase().ends_with(".pdf") { name.into() } else { format!("{name}.pdf") }
 }
 
 // ---- Speichern
@@ -271,7 +271,7 @@ pub fn save(b: &mut Browser, tab: u32, id: u64, v: &Value) {
             let part = Part::new(path);
             if let (Ok(p), Some((own, unchanged))) = (&part, &ours) && flat(own) == flat(&p.path) && p.seen.is_some() && !unchanged(&p.path) {
                 let name = p.path.file_name().unwrap_or_default().to_string_lossy();
-                let text = if german { format!("Ein anderes Programm hat „{name}“ geändert, seit du die Datei geöffnet hast.\n\nWenn du sie ersetzt, geht diese Fassung verloren. Trotzdem ersetzen?") } else { format!("Another program has changed “{name}” since you opened it.\n\nIf you replace it, that version will be lost. Replace it anyway?") };
+                let text = if german { format!("Ein anderes Programm hat „{name}“ geändert, seit du die Datei geöffnet hast.\n\nWenn du sie ersetzt, geht diese Fassung verloren. Trotzdem ersetzen?") } else { format!("Another app changed “{name}” after you opened it.\n\nIf you replace the file, that version will be lost. Replace it anyway?") };
                 // Nein führt zurück zur Wahl, damit niemand seine Änderungen dafür aufgeben muss.
                 if !trouble::sure(owner, &text) { continue }
             }
@@ -327,7 +327,7 @@ pub fn attach(d: &mut Doc, e: Extra) {
 }
 /// Ein weiteres PDF zum Anhängen. Es geht als Speicher an den Prozess, der selbst keine Datei öffnen kann.
 pub fn append(b: &mut Browser, tab: u32, id: u64) {
-    let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Append PDF" });
+    let (owner, title) = (b.hwnd.0 as isize, if b.german() { "PDF anhängen" } else { "Add pages from another PDF" });
     background(move || {
         let Some(path) = file_dialog::ask(owner, title, Ask::OpenPdf) else { return };
         let more = extra(0, path);
@@ -405,6 +405,6 @@ mod tests {
         assert!(p.finish(false).is_ok() && open.read_to_string(&mut old).is_ok() && old == "%PDF-neu" && std::fs::read(&path).unwrap() == b"vorweg %PDF-3");
         drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), "Dokument.pdf".into()));
+        assert_eq!((clean("a:b"), clean("x.PDF"), clean(" ")), ("a_b.pdf".into(), "x.PDF".into(), super::super::untitled()));
     }
 }

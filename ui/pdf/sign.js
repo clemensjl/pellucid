@@ -10,9 +10,9 @@ add({
   'pdf.sign.clear': 'Leeren', 'pdf.sign.use': 'Verwenden', 'pdf.sign.saved': 'Unterschrift {n}', 'pdf.sign.drop': 'Unterschrift {n} löschen', 'pdf.sign.draw': 'Zeichnen', 'pdf.sign.type': 'Tippen', 'pdf.sign.image': 'Bild',
   'pdf.sign.name': 'Dein Name', 'pdf.sign.file': 'Bild wählen …', 'pdf.sign.image.t': 'Ein Foto deiner Unterschrift auf hellem Papier reicht.', 'pdf.sign.image.no': 'Auf diesem Bild ist keine Unterschrift zu erkennen. Am besten geht dunkle Schrift auf hellem Papier.', 'pdf.sign.area': 'Feld zum Zeichnen',
 }, {
-  'pdf.sign': 'Sign', 'pdf.place': 'Click where the signature should go, or press Enter.', 'pdf.sign.new': 'New signature', 'pdf.sign.t': 'It stays on this PC and is not sent anywhere.',
+  'pdf.sign': 'Sign', 'pdf.place': 'Click where you want the signature, or press Enter.', 'pdf.sign.new': 'New signature', 'pdf.sign.t': 'It stays on this PC and isn’t sent anywhere.',
   'pdf.sign.clear': 'Clear', 'pdf.sign.use': 'Use', 'pdf.sign.saved': 'Signature {n}', 'pdf.sign.drop': 'Delete signature {n}', 'pdf.sign.draw': 'Draw', 'pdf.sign.type': 'Type', 'pdf.sign.image': 'Image',
-  'pdf.sign.name': 'Your name', 'pdf.sign.file': 'Choose image…', 'pdf.sign.image.t': 'A photo of your signature on light paper is enough.', 'pdf.sign.image.no': 'No signature found in this image. Dark ink on light paper works best.', 'pdf.sign.area': 'Drawing area',
+  'pdf.sign.name': 'Your name', 'pdf.sign.file': 'Choose image…', 'pdf.sign.image.t': 'A photo of your signature on light paper works fine.', 'pdf.sign.image.no': 'Couldn’t find a signature in this image. Dark ink on light paper works best.', 'pdf.sign.area': 'Drawing area',
 });
 
 // Eine Unterschrift ist eine Einheit breit: { strokes, high, line? }. `line` ist die Strichbreite, wenn sie nicht gezeichnet wurde.

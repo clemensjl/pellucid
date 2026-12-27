@@ -277,9 +277,9 @@ fn restart(b: &mut Browser, go: fn(&mut Browser)) {
     b.update.asking = true;
     let text = match (b.german(), import) {
         (true, false) => "Die KI arbeitet noch an einem Auftrag, der dann abbricht. Trotzdem neu starten?",
-        (false, false) => "The AI is still working on a task, which will then stop. Restart anyway?",
+        (false, false) => "The AI is still working on a task. Restarting will stop it. Restart anyway?",
         (true, true) => "Die Übernahme aus dem anderen Browser läuft noch und bricht dann ab. Trotzdem neu starten?",
-        (false, true) => "Pellucid is still copying from the other browser, which will then stop. Restart anyway?",
+        (false, true) => "Pellucid is still importing from another browser. Restarting will cancel the import. Restart anyway?",
     };
     let (hwnd, text, title) = (b.hwnd.0 as isize, wide(text), wide(brand::NAME));
     background(move || {

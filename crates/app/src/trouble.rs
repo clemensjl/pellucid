@@ -28,7 +28,7 @@ pub fn no_store(dir: &Path, why: &str) {
     show(None, &if crate::browser::language().starts_with("de") {
         format!("{name} kann seine Daten nicht öffnen und startet darum nicht.\n\nOrdner: {dir}\n\nPrüf, ob auf dem Laufwerk Platz ist, ob du in den Ordner schreiben darfst und ob ihn gerade ein anderes Programm benutzt, etwa eine Datensicherung. Starte {name} danach noch einmal.\n\nFehler: {why}")
     } else {
-        format!("{name} cannot open its data and will not start.\n\nFolder: {dir}\n\nCheck that the drive has free space, that you are allowed to write to the folder and that no other program is using it, such as a backup. Then start {name} again.\n\nError: {why}")
+        format!("{name} can’t start because it can’t open its data.\n\nFolder: {dir}\n\nCheck that the drive has free space, that you have permission to write to the folder, and that no other app, such as a backup, is using it. Then start {name} again.\n\nError: {why}")
     }, MB_OK | MB_ICONERROR);
 }
 
@@ -41,13 +41,13 @@ pub fn no_engine(owner: HWND, german: bool, e: &Error) {
         return tell(owner, &if german {
             format!("WebView2 von Microsoft konnte nicht starten. Damit zeigt {name} alle Seiten an.\n\nStarte den PC neu. Hilft das nicht, installier WebView2 noch einmal:\n{WEBVIEW2}\n\nFehler: {code}")
         } else {
-            format!("Microsoft WebView2 could not start. {name} needs it to show pages.\n\nRestart your PC. If that does not help, install WebView2 again:\n{WEBVIEW2}\n\nError: {code}")
+            format!("Microsoft WebView2 couldn’t start. {name} needs it to show pages.\n\nRestart your PC. If that doesn’t help, reinstall WebView2:\n{WEBVIEW2}\n\nError: {code}")
         });
     }
     if show(Some(owner), &if german {
         format!("Auf diesem PC fehlt WebView2 von Microsoft. Damit zeigt {name} alle Seiten an.\n\nMöchtest du jetzt die Seite von Microsoft öffnen, auf der du es bekommst? Starte {name} nach der Installation noch einmal.\n\n{WEBVIEW2}")
     } else {
-        format!("Microsoft WebView2 is missing on this PC. {name} needs it to show pages.\n\nDo you want to open the Microsoft page where you can get it? Start {name} again after installing.\n\n{WEBVIEW2}")
+        format!("Microsoft WebView2 isn’t installed on this PC. {name} needs it to show pages.\n\nOpen the Microsoft download page now? After you install it, start {name} again.\n\n{WEBVIEW2}")
     }, MB_YESNO | MB_ICONERROR) {
         // Zuerst Edge: Ist Pellucid der Standardbrowser, käme der Link sonst wieder hier an.
         let open = |url: &str| { let url = wide(url); unsafe { ShellExecuteW(None, w!("open"), PCWSTR(url.as_ptr()), None, None, SW_SHOWNORMAL) }.0 as isize > 32 };

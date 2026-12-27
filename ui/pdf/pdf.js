@@ -1,6 +1,6 @@
 // Anzeige für PDFs: Seiten legen, sichtbare Kacheln beim PDF-Prozess bestellen, hinzeichnen.
 // Alles Weitere (Text, Suche, Miniaturen, Bearbeiten) lädt nach dem ersten Bild. Siehe docs/pdf.md.
-import { t, add, setLanguage } from '/i18n.js';
+import { t, percent as share, add, setLanguage } from '/i18n.js';
 import { icon } from '/pdf/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,15 +29,15 @@ add({
   'pdf.stale': 'Ein anderes Programm hat dieses PDF geändert', 'pdf.stale.t': 'Deine Änderungen passen nicht mehr dazu und lassen sich nicht speichern. Lade das PDF neu, um die neue Fassung zu sehen.', 'pdf.reload': 'Neu laden',
   'pdf.again': 'Erneut versuchen', 'pdf.builtin': 'Mit dem Standard-Viewer öffnen', 'pdf.locked': 'Dieses PDF ist mit einem Passwort geschützt', 'pdf.password': 'Passwort', 'pdf.wrong': 'Das Passwort stimmt nicht.', 'pdf.unlock': 'Öffnen',
 }, {
-  'pdf.page': 'Page', 'pdf.page.of': 'of {n}', 'pdf.page.n': 'Page {n}', 'pdf.pages': 'Pages and contents', 'pdf.out': 'Smaller', 'pdf.in': 'Larger', 'pdf.fit.width': 'Fit to width', 'pdf.fit.page': 'Show whole page',
-  'pdf.turn': 'Rotate view', 'pdf.search': 'Search in PDF', 'pdf.print': 'Print', 'pdf.save': 'Save', 'pdf.more': 'More', 'pdf.tools': 'PDF tools', 'pdf.percent': 'Zoom, {n} percent. Click for 100 percent',
-  'pdf.loading': 'Loading PDF', 'pdf.loading.n': 'Loading PDF, {n} MB', 'pdf.broken': 'This PDF is damaged', 'pdf.broken.t': 'The file can’t be read. It may not have been downloaded completely.',
-  'pdf.net': 'The PDF did not arrive completely', 'pdf.net.t': 'The connection was lost. Reload the page to try again.', 'pdf.cut': 'The connection was lost. Some pages are missing.',
+  'pdf.page': 'Page', 'pdf.page.of': 'of {n}', 'pdf.page.n': 'Page {n}', 'pdf.pages': 'Pages and contents', 'pdf.out': 'Zoom out', 'pdf.in': 'Zoom in', 'pdf.fit.width': 'Fit to width', 'pdf.fit.page': 'Fit to page',
+  'pdf.turn': 'Rotate view', 'pdf.search': 'Find in PDF', 'pdf.print': 'Print', 'pdf.save': 'Save', 'pdf.more': 'More', 'pdf.tools': 'PDF tools', 'pdf.percent': 'Zoom: {n}%. Click to reset to 100%',
+  'pdf.loading': 'Loading PDF', 'pdf.loading.n': 'Loading PDF, {n} MB', 'pdf.broken': 'This PDF is damaged', 'pdf.broken.t': 'Pellucid can’t read this file. It may not have downloaded completely.',
+  'pdf.net': 'This PDF didn’t load completely', 'pdf.net.t': 'The connection was lost. Reload the page to try again.', 'pdf.cut': 'The connection was lost. Some pages are missing.',
   'pdf.crashed': 'This PDF crashed the viewer', 'pdf.crashed.t': 'Only this tab is affected. Your changes are still here.', 'pdf.crashed.plain': 'Only this tab is affected.',
-  'pdf.lost': '“{name}” is gone', 'pdf.lost.t': 'The file was moved, renamed, or deleted. Pellucid looked here: {path}', 'pdf.pick': 'Open another file',
-  'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came straight from a website and was not saved. Open it there again.',
-  'pdf.stale': 'Another program has changed this PDF', 'pdf.stale.t': 'Your changes no longer fit and can’t be saved. Reload the PDF to see the new version.', 'pdf.reload': 'Reload',
-  'pdf.again': 'Try again', 'pdf.builtin': 'Open with the standard viewer', 'pdf.locked': 'This PDF is protected with a password', 'pdf.password': 'Password', 'pdf.wrong': 'That password is not correct.', 'pdf.unlock': 'Open',
+  'pdf.lost': 'Can’t find “{name}”', 'pdf.lost.t': 'The file was moved, renamed, or deleted. Pellucid looked here: {path}', 'pdf.pick': 'Open another file',
+  'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came directly from a site and wasn’t saved. Open it there again.',
+  'pdf.stale': 'Another app changed this PDF', 'pdf.stale.t': 'Your changes no longer fit and can’t be saved. Reload the PDF to see the new version.', 'pdf.reload': 'Reload',
+  'pdf.again': 'Try again', 'pdf.builtin': 'Open in the built-in Edge viewer', 'pdf.locked': 'This PDF is password-protected', 'pdf.password': 'Password', 'pdf.wrong': 'Wrong password. Try again.', 'pdf.unlock': 'Open',
 });
 
 // ---- Fragen an den PDF-Prozess
@@ -386,7 +386,7 @@ let toldZoom = 0;
 function showZoom() {
   const n = Math.round(S.zoom * 100);
   if (percent) {
-    percent.textContent = `${n} %`; percent.title = percent.ariaLabel = t('pdf.percent', { n });
+    percent.textContent = share(n); percent.title = percent.ariaLabel = t('pdf.percent', { n });
     const next = S.fit === 'width' ? 'page' : 'width';
     fitButton.replaceChildren(icon(next));
     fitButton.title = fitButton.ariaLabel = t(`pdf.fit.${next}`);

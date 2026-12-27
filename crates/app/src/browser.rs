@@ -31,9 +31,8 @@ pub struct Tab {
     pub muted: bool,
     pub back: bool,
     pub forward: bool,
-    /// Was Chromium über die Verbindung sagt, und ob es das seit dem letzten Seitenwechsel schon getan hat.
-    pub link: safety::Link,
-    pub link_told: bool,
+    /// Welche Seite wirklich zu sehen ist und wie sicher ihre Verbindung ist. `url` kann ihr voraus sein.
+    pub open: safety::Open,
     pub blocked: u32,
     pub opener: Option<u32>,
     pub view: Option<View>,
@@ -56,7 +55,7 @@ impl Tab {
     /// `shown`: Man sieht ihn gerade. `starting`: Die Laufzeit kommt erst noch, danach lädt er.
     pub fn json(&self, shown: bool, starting: bool) -> Value {
         let (loading, asleep) = self.rest(shown, starting);
-        let safety = safety::name(&self.url, self.link);
+        let safety = self.open.safety(&self.url);
         json!({
             "id": self.id, "url": self.url, "title": self.title, "favicon": self.favicon, "color": self.color,
             "loading": loading, "pinned": self.pinned, "audible": self.audible, "muted": self.muted,
@@ -152,6 +151,12 @@ pub fn resolve(input: &str, search: &str) -> String {
         return format!("{}://{t}", if is_ip || local { "http" } else { "https" });
     }
     search_url(t, search)
+}
+
+/// Wird daraus eine Adresse und keine Suche? `sure`: nur mit Protokoll, Laufwerk oder Netzpfad.
+pub fn is_address(input: &str, sure: bool) -> bool {
+    let (t, url) = (input.trim(), resolve(input, ""));
+    !t.is_empty() && url != search_url(t, "") && (!sure || url == t || url.starts_with("file:"))
 }
 
 pub fn search_url(text: &str, search: &str) -> String {
@@ -353,6 +358,7 @@ impl Browser {
         self.overlay = Overlay::default();
         for t in &mut self.tabs {
             t.view = None;
+            t.open = Default::default();
             t.error = Value::Null;
             (t.loading, t.audible, t.napping) = (false, false, false);
         }
@@ -423,7 +429,7 @@ impl Browser {
         });
         self.tabs.insert(at, Tab {
             id, url: url.into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
-            pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
+            pinned: false, audible: false, muted: false, back: false, forward: false, open: Default::default(), blocked: 0,
             opener, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, error: Value::Null,
             // Ein Link bleibt in der Gruppe, aus der er kommt.
             group: opener.and_then(|o| self.tab(o)).map_or(0, |t| t.group),
@@ -588,12 +594,14 @@ impl Browser {
         self.save_soon();
         let Some(tab) = self.tab_mut(id) else { return };
         tab.url = url.into();
+        tab.open.leaving();
         tab.moves += 1;
         let failed = !std::mem::take(&mut tab.error).is_null();
         if url.starts_with("pellucid:") {
             mini::forget(self, id);
             let Some(tab) = self.tab_mut(id) else { return };
             let view = tab.view.take();
+            tab.open = Default::default();
             (tab.title, tab.favicon, tab.color) = Default::default();
             (tab.loading, tab.back, tab.forward, tab.audible) = (false, false, false, false);
             page::closing(self, id, view);
@@ -648,7 +656,7 @@ impl Browser {
         self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
         full::attach(id, &view);
-        extensions::attach(self, &view.web);
+        extensions::attach(self, id, &view.web);
         ai_bridge::attach(self, id, &view);
         preload::attach(self, id, &view);
         reader::attach(self, id, &view);
@@ -675,25 +683,35 @@ impl Browser {
                 }
                 Ok(())
             })), &mut token)?;
-            web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.link_told = false }));
+            web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                let mut load = 0;
+                if let Some(a) = args { a.NavigationId(&mut load)? }
+                ui_thread::later(move |b| b.page_says(id, |t| { t.loading = true; t.blocked = 0; t.open.started(load) }));
                 Ok(())
             })), &mut token)?;
             web.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |web, args| {
-                let mut ok = BOOL(0);
-                if let Some(a) = args { a.IsSuccess(&mut ok)? }
+                let (mut ok, mut load) = (BOOL(0), 0);
+                if let Some(a) = args { a.IsSuccess(&mut ok)?; a.NavigationId(&mut load)? }
                 let title = web.map(|w| text(|p| w.DocumentTitle(p))).unwrap_or_default();
                 ui_thread::later(move |b| {
+                    let latest = safety::ended(b, id, load);
                     b.page_says(id, |t| t.loading = false);
                     // Fertig geladen ist nicht gezeichnet. Eine leere Seite zeichnet aber nie etwas.
                     ui_thread::after(300, move |b| b.unveil(id));
                     // Fehlerseiten, Downloads und Quelltext gehören nicht in den Verlauf.
-                    if ok.as_bool() { b.visited(id, title) }
+                    if ok.as_bool() && latest { b.visited(id, title) }
                 });
                 Ok(())
             })), &mut token)?;
-            web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, _| {
-                ui_thread::later(move |b| b.look(id));
+            web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |web, args| {
+                let mut load = 0;
+                if let Some(a) = args { a.NavigationId(&mut load)? }
+                let url = web.map(|w| text(|p| w.Source(p))).unwrap_or_default();
+                ui_thread::later(move |b| {
+                    // Bleibt die Adresse gleich, kommt kein `SourceChanged`: beim Neuladen, nach „Trotzdem weiter“, bei einer Umleitung hierher zurück.
+                    if safety::unannounced(b, id, load) { b.navigated(id, url, true) }
+                    b.look(id)
+                });
                 Ok(())
             })), &mut token)?;
             if let Ok(web) = web.cast::<ICoreWebView2_2>() {
@@ -826,7 +844,6 @@ impl Browser {
     /// `fresh`: neues Dokument. Sonst hat die Seite nur ihre Adresse gewechselt, wie YouTube beim nächsten Video.
     fn navigated(&mut self, id: u32, url: String, fresh: bool) {
         let url = pdf::navigated(self, id, url);
-        if fresh { safety::arrived(self, id) }
         let page = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
         let Some(tab) = self.tab_mut(id) else { return };
         if page(&tab.url) != page(&url) {
@@ -842,11 +859,7 @@ impl Browser {
                 });
             }
         }
-        self.page_says(id, |t| {
-            // WebView2 meldet die Adresse einer Quelltextansicht ohne den Vorsatz.
-            if t.url.strip_prefix("view-source:") == Some(&url) { return }
-            t.url = url;
-        });
+        safety::arrived(self, id, url, fresh);
         mini::navigated(self, id);
     }
 
@@ -1035,7 +1048,7 @@ impl Browser {
 
     /// Hält die Sitzung auf der Platte aktuell, für Absturz und Stromausfall. Höchstens alle zwei Sekunden und nur,
     /// wenn sich etwas geändert hat. Ohne Tabs ist der Browser gerade am Beenden und hat schon gespeichert.
-    fn save_soon(&self) {
+    pub fn save_soon(&self) {
         if self.saving.replace(true) { return }
         ui_thread::after(2000, |b| {
             b.saving.set(false);
@@ -1374,7 +1387,7 @@ mod tests {
     fn a_tab_that_loads_is_not_asleep() {
         let mut t = Tab {
             id: 1, url: "https://example.org/".into(), title: String::new(), favicon: String::new(), icon_from: String::new(), color: String::new(), loading: false,
-            pinned: false, audible: false, muted: false, back: false, forward: false, link: Default::default(), link_told: false, blocked: 0,
+            pinned: false, audible: false, muted: false, back: false, forward: false, open: Default::default(), blocked: 0,
             opener: None, view: None, guard: Rc::default(), last_used: Instant::now(), napping: false, veiled: false, moves: 0, group: 0, error: Value::Null,
         };
         // (lädt, schläft)

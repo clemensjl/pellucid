@@ -239,9 +239,9 @@ fn wait(listener: &TcpListener, state: &str, cancel: &Cancel) -> Result<Vec<(Str
         let Ok((mut stream, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(50)); continue };
         let back = callback(&stream).filter(|back| back.iter().any(|(name, value)| name == "state" && value == state));
         let (status, [german, english]) = match &back {
-            Some(back) if back.iter().any(|(name, _)| name == "error") => ("200 OK", ["Die Anmeldung wurde abgebrochen. Du kannst diese Seite schließen.", "Sign-in was cancelled. You can close this page."]),
-            Some(_) => ("200 OK", ["Fertig. Pellucid macht gleich von selbst weiter.", "Done. Pellucid continues by itself in a moment."]),
-            None => ("404 Not Found", ["Hier gibt es nichts.", "There is nothing here."]),
+            Some(back) if back.iter().any(|(name, _)| name == "error") => ("200 OK", ["Die Anmeldung wurde abgebrochen. Du kannst diese Seite schließen.", "Sign-in canceled. You can close this page."]),
+            Some(_) => ("200 OK", ["Fertig. Pellucid macht gleich von selbst weiter.", "Done. Pellucid will continue in a moment."]),
+            None => ("404 Not Found", ["Hier gibt es nichts.", "There’s nothing here."]),
         };
         let page = format!("<!doctype html><html lang=de><meta charset=utf-8><title>Pellucid</title><p>{german}</p><p lang=en>{english}</p></html>");
         let _ = write!(stream, "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\ncache-control: no-store\r\nreferrer-policy: no-referrer\r\nconnection: close\r\n\r\n{page}", page.len());

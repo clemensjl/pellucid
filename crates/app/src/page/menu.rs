@@ -213,6 +213,7 @@ pub fn pick(b: &mut Browser, args: &Value) -> bool {
 
 /// Die Tastatur kehrt zurück. `false`: auf dem üblichen Weg.
 pub fn back(b: &Browser, nr: &Value) -> bool {
+    if nr.as_str().is_some_and(|nr| nr.starts_with("dialog-")) { return extensions::focus_popup(b) }
     b.page.menu.open.as_ref().is_some_and(|o| *nr == o.nr.as_str() && o.from == From::Popup) && extensions::focus_popup(b)
 }
 /// Solange das Menü einer Erweiterung offen ist, bleibt ihr Popup stehen.

@@ -17,17 +17,17 @@ add({
   'failed.other': 'Diese Seite lässt sich nicht öffnen', 'failed.other_text': 'Was genau schiefging, hat {host} nicht gesagt.',
   'failed.busy': 'Wird versucht …', 'failed.still': 'Es klappt noch nicht.', 'failed.search': 'Mit {engine} suchen',
 }, {
-  'failed.dns': '{host} was not found', 'failed.dns_text': 'There may be a typo in the address. If it is right, the website is not online at the moment.',
-  'failed.offline': 'You are offline', 'failed.offline_text': 'Check your Wi-Fi or cable. The page loads by itself once the internet is back.',
-  'failed.timeout': '{host} is not responding', 'failed.timeout_text': 'The website is taking too long. It often works a few minutes later.',
-  'failed.refused': '{host} cannot be reached', 'failed.refused_text': 'Nothing is accepting the connection right now. It often works a few minutes later.',
-  'failed.reset': 'The connection to {host} was lost', 'failed.reset_text': 'This happens on a shaky network or when the website has problems.',
-  'failed.http': '{host} is having problems', 'failed.http_text': 'The website only sent error {code}. Your internet is fine.',
-  'failed.gone': 'This page does not exist', 'failed.gone_text': '{host} is online but does not know this address (error {code}).',
-  'failed.loop': '{host} keeps redirecting', 'failed.loop_text': 'The website sends you back to the start again and again. Only the website can fix that.',
-  'failed.file': 'This file does not exist', 'failed.file_text': 'It was moved, renamed, or deleted.',
-  'failed.other': 'This page cannot be opened', 'failed.other_text': '{host} did not say what went wrong.',
-  'failed.busy': 'Trying …', 'failed.still': 'Still not working.', 'failed.search': 'Search with {engine}',
+  'failed.dns': 'Can’t find {host}', 'failed.dns_text': 'Check the address for typos. If it’s correct, the site may be offline.',
+  'failed.offline': 'You’re offline', 'failed.offline_text': 'Check your Wi-Fi or network cable. The page will load on its own once you’re back online.',
+  'failed.timeout': '{host} isn’t responding', 'failed.timeout_text': 'The site took too long to respond. Try again in a few minutes.',
+  'failed.refused': 'Can’t connect to {host}', 'failed.refused_text': 'The site didn’t accept the connection. Try again in a few minutes.',
+  'failed.reset': 'The connection to {host} was lost', 'failed.reset_text': 'This can happen on an unstable network or when the site is having problems.',
+  'failed.http': '{host} is having problems', 'failed.http_text': 'The site returned error {code}. Your internet connection is fine.',
+  'failed.gone': 'Page not found', 'failed.gone_text': '{host} is online, but there’s no page at this address (error {code}).',
+  'failed.loop': '{host} redirected you too many times', 'failed.loop_text': 'The site keeps sending you in a circle. Only the site’s owner can fix this.',
+  'failed.file': 'File not found', 'failed.file_text': 'It may have been moved, renamed, or deleted.',
+  'failed.other': 'Can’t open this page', 'failed.other_text': 'Something went wrong while loading {host}.',
+  'failed.busy': 'Trying…', 'failed.still': 'Still not working.', 'failed.search': 'Search with {engine}',
 });
 
 export function render(root, { t, tab, state, call, on, go, end }) {

@@ -136,7 +136,6 @@
     'suggest.query': (a) => a.text ? [{ kind: 'site', title: 'YouTube', url: 'https://www.youtube.com/', fill: 'youtube.com' }, { kind: 'history', title: 'Glas – Wikipedia', url: 'https://de.wikipedia.org/wiki/Glas', fill: 'de.wikipedia.org/wiki/Glas' }].filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(a.text.toLowerCase())) : [],
     'suggest.search': (a) => (s.settings.search_suggest && a.text ? ['', ' wetter', ' österreich', ' bedeutung', ' kaufen', ' in der nähe'].map((x) => ({ kind: 'search', title: a.text + x, url: '', fill: '' })) : []),
     'permission.list': () => (q.has('kept') ? [{ what: 'camera', kind: 2, allow: true }, { what: 'notifications', kind: 4, allow: false }] : []), 'permission.forget': () => null,
-    'page.distrust': () => { for (const x of s.tabs) if (x.safety === 'accepted') { x.safety = 'warning'; emit('tab', x); } return null; },
     'shield.info': () => ({ on: true, host: 'de.wikipedia.org', blocked: 12, total: 18423, ready: true, updated: Date.now() - 36e5 }),
     'history.list': () => [{ id: 1, url: 'https://de.wikipedia.org/wiki/Glas', title: 'Glas – Wikipedia', time: Date.now() - 6e5 }, { id: 2, url: 'https://orf.at/', title: 'news.ORF.at', time: Date.now() - 9e7 }],
     'history.delete': () => ({ url: 'https://orf.at/', title: 'news.ORF.at', visits: 1, time: Date.now() }), 'history.restore': () => ({ id: 9 }),

@@ -1,49 +1,35 @@
 # Changelog
 
-Notes in German are shown inside Pellucid when an update is available.
+German release notes are shown in Pellucid when an update is available.
 
-## 0.3.0 (2026-12-26)
+## 0.1.0 (2026-12-27)
 
-**New**
-- Tab groups with a name and a color that can be collapsed. Put away a group you do not need right now and bring it back later. While it is put away, it uses no memory.
-- Two pages side by side: drag a tab to the edge of the page. You can move the divider between them.
-- Quick search with Ctrl+K: tabs, history, bookmarks, downloads, settings and commands in one field. It tolerates typos.
-- Pellucid opens PDFs itself: read, search, highlight, draw, add notes, fill in forms, sign and reorder pages.
-- Reading mode for articles, with optional read-aloud. Off by default, in Settings under Extras.
-- Turbo while gaming: when a game runs full screen, tabs sleep and Pellucid frees memory. Off by default.
+First public release.
 
-**Improved**
-- Links start to load while you point at them. Can be turned off.
-- Pages appear sooner after a click. Pellucid keeps a process ready and no longer waits for the cross-fades some websites use between pages.
-- Suggestions in the address bar also match typos and words in a different order.
+**Browsing**
+- Tab groups with names and colors. Collapse a group, or set it aside and restore it later. Groups you set aside use no memory.
+- Split view: drag a tab to the edge of the page to see two pages side by side.
+- Quick search with Ctrl+K: tabs, history, bookmarks, downloads, settings, and commands in one place, even with typos.
+- Private window. Its history and cookies are deleted when you close it.
+- Mini player: videos keep playing in a small window when you switch to another tab or app. You can turn this off.
+- Pages start loading when you hover over a link. You can turn this off.
+- Import from Chrome- or Firefox-based browsers: bookmarks, history, and search engine.
 
-## 0.2.1 (2026-12-26)
+**Ad blocking and safety**
+- Ads and trackers are blocked with Brave's filter engine, EasyList, EasyPrivacy, and the uBlock Origin lists.
+- The lock in the address bar shows the real state of the connection, not just the start of the address.
+- Review and take back what a website may do. Clear browsing data by time range.
 
-**Improved**
-- A video grows into full screen and back in one movement. Before, the rearranged page was briefly visible in between.
-- If the window was maximized, full screen now fills the whole screen. Eight pixels were missing at the bottom.
+**PDF and reading**
+- Built-in PDF viewer: read, search, highlight, draw, add notes, fill in forms, sign, and reorder pages. PDFs are handled in a sandboxed process.
+- Reading mode for articles, which can also read them aloud. Off by default.
 
-## 0.2.0 (2026-12-25)
+**Extensions**
+- Extensions from the Chrome Web Store or from a folder. Before you add one, Pellucid shows you its permissions. For limitations, see [docs/erweiterungen.md](docs/erweiterungen.md).
 
-**New**
-- Extensions from the Chrome Web Store or from a folder of your own. Before you add one, Pellucid shows what it is allowed to do. What is missing: [docs/erweiterungen.md](docs/erweiterungen.md).
-- Mini player: a playing video continues in a small window when you switch to another tab or program. Can be turned off.
-- Updates: Pellucid looks for them and downloads them, and installs them when you click. If the new version does not start, the old one comes back.
-- Setup without an installer: the downloaded file offers it on first start.
-- Import from all detected browsers of the Chrome and Firefox families, with a choice of profile and content, and bookmarks from an HTML file.
-- Sign in with ChatGPT during setup. If Claude Code is signed in on the PC, Pellucid detects and offers it.
-- New logo.
+**AI, only if you choose it**
+- An assistant that answers questions about open pages and does tasks in the browser. It holds requests that could change something until you approve them.
+- Works with an API key, a ChatGPT plan, Claude Code on your PC, or a local model.
 
-**Improved**
-- The assistant holds back requests that could change something and that you have not confirmed, and shows you where they go and what they contain. In mail, banking, checkout and account settings it only reads, unless your task names them.
-- Google's consent page can be submitted again. The shield had blocked it.
-- Window buttons of our own. When you switch tabs, the old one stays visible until the new one is drawn.
-
-**Changed**
-- The ChatGPT plan now works only by signing in with ChatGPT, no longer through an installed Codex.
-
-**If you have 0.1.0,** download 0.2.0 once by hand. 0.1.0 has no updater.
-
-## 0.1.0 (2026-12-25)
-
-First version.
+**Updates**
+- Pellucid checks for and downloads updates, then installs them when you click. If the new version doesn't start, Pellucid goes back to the old one.

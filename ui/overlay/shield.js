@@ -35,12 +35,7 @@ export function render(root, data, ctx) {
     show();
     try { await ctx.call('shield.site', { host: data.host, on }); } catch { on = !on; show(); note.hidden = false; note.textContent = t('shield.failed'); ctx.place({}); }
   };
-  const safe = data.safety === 'secure', local = !data.safety && !data.url.startsWith('https:');
-  const distrust = data.safety === 'accepted' && el('div', { class: 'h-more' }, el('button', { class: 'o-link', text: t('shield.distrust') }), el('p', { class: 'o-note', text: t('shield.distrust_all') }));
-  if (distrust) distrust.firstChild.onclick = async (e) => {
-    e.target.disabled = true;
-    try { await ctx.call('page.distrust', { id: data.id }); ctx.pick({}); } catch { e.target.disabled = false; distrust.lastChild.textContent = t('shield.failed'); ctx.place({}); }
-  };
+  const safe = data.safety === 'secure', local = !data.safety && (!/^https?:/.test(data.url) || /^http:\/\/(localhost|127\.[\d.]+|\[::1\])(?=[:/?#]|$)/i.test(data.url));
   // Was sich die Website gemerkt hat, jede Antwort einzeln zurückzunehmen.
   const kept = el('div', { class: 'h-kept', hidden: true });
   const recall = async (e, p, row) => {
@@ -68,7 +63,7 @@ export function render(root, data, ctx) {
     el('div', { class: 'h-top' }, el('div', { style: 'flex:1;min-width:0' }, el('h2', { class: 'o-title', text: data.host }), el('p', { class: 'o-note', text: t('shield.on') })), toggle),
     body, note,
     !data.all && el('button', { class: 'o-link', style: 'margin-top:10px', text: t('shield.settings'), onclick: () => ctx.pick({ settings: true }) }),
-    line(safe ? 'lock' : local ? 'file' : data.safety ? 'lockoff' : 'globe', t(local ? 'shield.local' : `shield.${data.safety || 'unknown'}`, { host: data.host }), !safe && data.safety), distrust, kept));
+    line(safe ? 'lock' : local ? 'file' : data.safety ? 'lockoff' : 'globe', t(local ? 'shield.local' : `shield.${data.safety || 'unknown'}`, { host: data.host, brand: data.brand }), !safe && data.safety), kept));
   toggle.ariaChecked = on;
   toggle.disabled = !data.all;
   note.hidden = true;

@@ -8,8 +8,8 @@ add({
   'up.menu_ready': 'Auf {version} aktualisieren', 'up.menu_ready_hint': 'startet neu', 'up.menu_running': 'Wird aktualisiert …',
   'up.menu_manual': 'Version {version} herunterladen', 'up.menu_back': 'Update hat nicht geklappt', 'up.dot': '{menu}, Update verfügbar', 'up.dot_back': '{menu}, Update hat nicht geklappt',
 }, {
-  'up.menu_ready': 'Update to {version}', 'up.menu_ready_hint': 'restarts', 'up.menu_running': 'Updating …',
-  'up.menu_manual': 'Download version {version}', 'up.menu_back': 'Update did not work', 'up.dot': '{menu}, update available', 'up.dot_back': '{menu}, update did not work',
+  'up.menu_ready': 'Update to {version}', 'up.menu_ready_hint': 'restarts', 'up.menu_running': 'Updating…',
+  'up.menu_manual': 'Download version {version}', 'up.menu_back': 'Update failed', 'up.dot': '{menu}, update available', 'up.dot_back': '{menu}, update failed',
 });
 
 let now = {};

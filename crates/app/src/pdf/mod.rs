@@ -162,10 +162,12 @@ fn unescape(s: &str) -> String {
 }
 /// Vor der Kennung darf Fremdes stehen, so halten es auch andere Programme. `head` sind die ersten 1024 Bytes.
 fn is_head(head: &[u8]) -> bool { head.windows(5).any(|w| w == b"%PDF-") }
+/// Name für ein PDF, das keinen mitbringt.
+fn untitled() -> String { if crate::browser::language().starts_with("de") { "Dokument.pdf" } else { "Document.pdf" }.into() }
 fn name_of(url: &str) -> String {
     let part = url.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
     let name = unescape(part);
-    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { "Dokument.pdf".into() } else { name }
+    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { untitled() } else { name }
 }
 
 fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -> u64 {
@@ -225,7 +227,7 @@ pub fn open(b: &mut Browser, tab: u32, url: &str) {
         return show(b, tab);
     }
     if doc(b, tab).is_some_and(|d| !d.shown) { drop_doc(b, tab) }
-    if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) }
+    if b.tab(tab).and_then(|t| t.view.as_ref()).is_some_and(|v| !v.starts(url)) { crate::page::safety::stays(b, tab) }
 }
 /// Zeigt die Anzeige, sobald Datei und View da sind.
 fn show(b: &mut Browser, tab: u32) {
@@ -390,6 +392,8 @@ fn ask(b: &mut Browser, tab: u32, mut order: Value, done: impl FnOnce(&mut Brows
 
 /// Name der Datei, solange der Tab sie zeigt.
 pub fn name(b: &Browser, tab: u32) -> Option<String> { b.pdf.docs.get(&tab).filter(|d| d.shown).map(|d| d.name.clone()) }
+/// Eine Datei ist unterwegs in die Anzeige, die Seite davor geht gleich.
+pub fn coming(b: &Browser, tab: u32) -> bool { b.pdf.docs.get(&tab).is_some_and(|d| !d.shown) }
 /// Übersetzt die Adresse der Anzeige zurück in die der Datei.
 pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
     let Some(id) = viewer_id(&url) else {
@@ -481,7 +485,7 @@ pub fn hold_shutdown(b: &mut Browser) {
     UNSAVED.store(open, Ordering::Relaxed);
     unsafe {
         if !open { _ = ShutdownBlockReasonDestroy(b.hwnd); return }
-        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has changes that are not saved yet." });
+        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has unsaved changes." });
         _ = ShutdownBlockReasonCreate(b.hwnd, PCWSTR(why.as_ptr()));
     }
 }
@@ -536,7 +540,7 @@ fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf, seal: Seal) {
     let Some(d) = same(b, tab, id) else { return };
     (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some((path, seal)));
     b.pdf.past.insert(id, (tab, url.clone(), false));
-    b.patch(tab, |t| { t.link = Default::default(); t.url = url; t.title = name.clone(); });
+    b.patch(tab, |t| { t.open.is(&url); t.url = url; t.title = name.clone(); });
     b.visited(tab, name);
 }
 /// Das Speichern ist durch. Hat jemand inzwischen schließen oder beenden wollen, geht das jetzt weiter, aber nur nach einem Erfolg.
@@ -816,7 +820,7 @@ mod tests {
         assert_eq!(file_of("file://nas/docs/a b.pdf"), Some(PathBuf::from(r"\\nas\docs\a b.pdf")));
         assert!(file_of("file:///C:/a.html").is_none() && file_of("https://a.at/x.pdf").is_none());
         assert_eq!((viewer_id("pellucid-pdf://view/view?d=17"), viewer_id("https://view/view?d=17"), viewer_id("https://0.0.0.1/view?d=1")), (Some(17), None, None));
-        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), "Dokument.pdf".into()));
+        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), untitled()));
         assert!(safe_link("MAILTO:a@b.at") && !safe_link("javascript:1") && !safe_link("file:///c:/x"));
     }
 }

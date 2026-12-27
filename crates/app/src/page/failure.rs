@@ -30,8 +30,9 @@ pub fn watch(tab: u32, web: &ICoreWebView2) -> Result<()> {
     let mut token = 0;
     // Nur wenn WebView2 dafür ein eigenes Dokument zeigt, ist die Seite gescheitert. Wer abbricht oder herunterlädt, behält die alte.
     let broken = Rc::new(Cell::new(false));
-    let seen = broken.clone();
+    let (seen, left) = (broken.clone(), broken.clone());
     unsafe {
+        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| { left.set(false); Ok(()) })), &mut token)?;
         web.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, args| {
             let mut on = BOOL(0);
             if let Some(a) = args { a.IsErrorPage(&mut on)? }
@@ -88,7 +89,10 @@ fn named(name: &str) -> &'static str {
 }
 
 fn set(b: &mut Browser, tab: u32, error: Value) {
-    if b.tab(tab).is_none_or(|t| t.view.is_none() || t.error == error) { return }
+    let Some(t) = b.tab_mut(tab).filter(|t| t.view.is_some()) else { return };
+    t.open.error.clone_from(&error);
+    // Ist schon die nächste Adresse unterwegs, betrifft es nur noch die Seite davor.
+    if t.error == error || !error.is_null() && !t.open.at(&t.url) { return }
     let failed = !error.is_null();
     b.patch(tab, |t| t.error = error);
     if !b.visible(tab) { return }
