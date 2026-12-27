@@ -82,7 +82,32 @@ fn top_sites(rows: Vec<(String, String, i64)>, limit: usize) -> Value {
         .collect()
 }
 fn err(e: rusqlite::Error) -> String {
-    format!("Datenbankfehler: {e}")
+    format!("err.db\n{e}")
+}
+
+/// Setzt oder löscht ein Lesezeichen, siehe `bookmark.set`.
+fn set_bookmark(db: &Connection, args: &Value) -> Result<bool> {
+    let text = |k: &str| args[k].as_str().unwrap_or_default();
+    let url = suggest::clean_url(text("url"));
+    let on = args["on"].as_bool().ok_or("on fehlt")?;
+    if on {
+        let url = url.ok_or("err.address")?;
+        // Ohne Ordner im Aufruf bleibt der bisherige.
+        db.execute(
+            "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)
+             ON CONFLICT(url) DO UPDATE SET title=?2, folder=COALESCE(?3,folder)",
+            params![url, text("title"), args["folder"].as_str(), args["added"].as_i64().unwrap_or_else(now_ms)],
+        )
+        .map_err(err)?;
+    } else {
+        db.execute("DELETE FROM bookmarks WHERE url=?1", [url.unwrap_or_default()]).map_err(err)?;
+    }
+    Ok(on)
+}
+/// Trägt ein Lesezeichen aus einem privaten Fenster in den Datenordner `home` ein. Sonst ändert sich dort nichts.
+pub fn share_bookmark(home: &Path, args: &Value) -> Result<()> {
+    let db = db::join(&home.join("data.db")).map_err(err)?;
+    set_bookmark(&db, args).map(|_| ())
 }
 
 /// Der Teil, den auch der Schreib-Thread für den Blockzähler braucht.
@@ -118,6 +143,8 @@ impl State {
 struct Data {
     db: OnceLock<Mutex<Connection>>,
     index: RwLock<Index>,
+    /// Warum sich die Datei nicht öffnen ließ. Steht vor `db` fest.
+    broken: OnceLock<String>,
 }
 
 pub struct Store {
@@ -130,8 +157,20 @@ pub struct Store {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Datenordner: {e}"))?;
-        let conn = db::open_state(&dir.join("state.db"));
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let path = dir.join("data.db");
+        Self::with(db::open_state(&dir.join("state.db")).map_err(|e| e.to_string())?, move || db::open_data(&path))
+    }
+    /// Speicher für ein privates Fenster: liest Einstellungen und Lesezeichen aus `home` und hält alles nur im Arbeitsspeicher.
+    pub fn open_private(home: &Path) -> Result<Self> {
+        let state = db::memory_state();
+        let kept = db::join(&home.join("state.db")).and_then(|db| db.query_row("SELECT value FROM kv WHERE key='settings'", [], |r| r.get::<_, String>(0)));
+        let settings = settings::private(kept.ok().and_then(|s| serde_json::from_str(&s).ok()));
+        State::put(&state, "settings", &settings.to_string()).map_err(err)?;
+        let path = home.join("data.db");
+        Self::with(state, move || Ok(db::memory_data(&path)))
+    }
+    fn with(conn: Connection, open_data: impl FnOnce() -> rusqlite::Result<Connection> + Send + 'static) -> Result<Self> {
         let read = |key: &str| -> Option<String> {
             conn.query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0))
                 .ok()
@@ -159,11 +198,11 @@ impl Store {
             .map_err(|e| e.to_string())?;
 
         let data = Arc::new(Data::default());
-        let (loader, path) = (data.clone(), dir.join("data.db"));
+        let loader = data.clone();
         std::thread::Builder::new()
             .name("store-verlauf".into())
             .spawn(move || {
-                let conn = db::open_data(&path);
+                let conn = open_data().unwrap_or_else(|e| { _ = loader.broken.set(e.to_string()); db::no_data() });
                 if let Ok(index) = Index::load(&conn) {
                     *loader.index.write().unwrap_or_else(PoisonError::into_inner) = index;
                 }
@@ -195,6 +234,11 @@ impl Store {
         Ok(next)
     }
 
+    /// Wartet, bis Verlauf und Lesezeichen offen sind, und nennt den Grund, falls das nicht geht. Nicht auf dem Fenster-Thread.
+    pub fn data_error(&self) -> Option<String> {
+        self.data.db.wait();
+        self.data.broken.get().cloned()
+    }
     /// Verbindung zum Verlauf. Wartet kurz, falls sie noch geöffnet wird.
     fn db(&self) -> MutexGuard<'_, Connection> {
         lock(self.data.db.wait())
@@ -371,11 +415,14 @@ impl Store {
                 Ok(top_sites(rows, limit))
             }
             "history.delete" => {
-                let id = args["id"].as_i64().ok_or("id fehlt")?;
+                let (id, url) = (args["id"].as_i64(), args["url"].as_str());
+                if id.is_none() && url.is_none() {
+                    return Err("id oder url fehlt".into());
+                }
                 let db = self.db();
                 let gone = db.query_row(
-                    "DELETE FROM history WHERE id=?1 RETURNING url,title,visits,last",
-                    [id],
+                    "DELETE FROM history WHERE id=?1 OR (?1 IS NULL AND url=?2) RETURNING url,title,visits,last",
+                    params![id, url],
                     |r| {
                         Ok(json!({
                             "url": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?,
@@ -415,7 +462,7 @@ impl Store {
                     .as_array()
                     .is_some_and(|w| w.iter().any(|v| v == "history"))
                 {
-                    self.clear_history(0)?;
+                    self.clear_history(args["since"].as_i64().unwrap_or(0))?;
                 }
                 Ok(Value::Null)
             }
@@ -449,30 +496,8 @@ impl Store {
                 Ok(Value::Bool(has))
             }
             "bookmark.set" => {
-                let url = suggest::clean_url(text("url"));
-                let on = args["on"].as_bool().ok_or("on fehlt")?;
                 let db = self.db();
-                if on {
-                    let url = url.ok_or("Diese Adresse lässt sich nicht merken")?;
-                    // Ohne Ordner im Aufruf bleibt der bisherige.
-                    db.execute(
-                        "INSERT INTO bookmarks(url,title,folder,added) VALUES(?1,?2,COALESCE(?3,''),?4)
-                         ON CONFLICT(url) DO UPDATE SET title=?2, folder=COALESCE(?3,folder)",
-                        params![
-                            url,
-                            text("title"),
-                            args["folder"].as_str(),
-                            args["added"].as_i64().unwrap_or_else(now_ms)
-                        ],
-                    )
-                    .map_err(err)?;
-                } else {
-                    db.execute(
-                        "DELETE FROM bookmarks WHERE url=?1",
-                        [url.unwrap_or_default()],
-                    )
-                    .map_err(err)?;
-                }
+                let on = set_bookmark(&db, args)?;
                 self.reload(&db)?;
                 Ok(json!({ "on": on }))
             }
@@ -480,11 +505,22 @@ impl Store {
         }
     }
 
+    /// Ein anderer Prozess hat in die Datenbank geschrieben.
+    pub fn refresh(&self) { _ = self.reload(&self.db()) }
+
     fn clear_history(&self, since: i64) -> Result<()> {
         let db = self.db();
         db.execute("DELETE FROM history WHERE last>=?1", [since])
             .map_err(err)?;
-        self.after_delete(&db)
+        self.after_delete(&db)?;
+        drop(db);
+        self.scrub_session();
+        Ok(())
+    }
+    /// Ältere Fassungen der Sitzung nennen Seiten, die gerade gelöscht wurden. Danach steht in der Datei nur noch die jetzige.
+    fn scrub_session(&self) {
+        self.write_session();
+        _ = lock(&self.state.db).execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     }
     /// Gelöschtes soll auch nicht im Protokoll der Datenbank liegen bleiben.
     fn after_delete(&self, db: &Connection) -> Result<()> {

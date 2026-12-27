@@ -11,9 +11,11 @@ use windows::{
     core::{PCWSTR, Result, w},
 };
 
-use crate::{brand, caption, split, ui_thread, wide};
+use crate::{brand, caption, private, split, ui_thread, wide};
 
 const MAIN: PCWSTR = w!("PellucidMain");
+/// Eigene Klasse: `find_running` sucht das normale Fenster, Links aus anderen Programmen landen so nie in einem privaten.
+const PRIVATE: PCWSTR = w!("PellucidPrivate");
 const POPUP: PCWSTR = w!("PellucidPopup");
 const HOST: PCWSTR = w!("PellucidHost");
 pub const OPEN_URL: usize = 0x50454c;
@@ -46,7 +48,7 @@ pub fn register() -> Result<()> {
             LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
         };
         let (large, small) = (icon(SM_CXICON), icon(SM_CXSMICON));
-        for (name, proc) in [(MAIN, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc), (split::HANDLE, split::handle_proc as WndProc)] {
+        for (name, proc) in [(MAIN, main_proc as WndProc), (PRIVATE, main_proc as WndProc), (POPUP, popup_proc as WndProc), (HOST, host_proc as WndProc), (caption::MAX_BUTTON, caption::max_button_proc as WndProc), (split::HANDLE, split::handle_proc as WndProc)] {
             let class = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc),
@@ -65,19 +67,28 @@ pub fn register() -> Result<()> {
 }
 type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-pub fn find_running() -> Option<HWND> {
-    unsafe { FindWindowW(MAIN, None).ok() }
-}
+/// Kennzeichen am Hauptfenster: Dieses Pellucid sperrt seinen Datenordner, siehe `single.rs`.
+const LOCKS: PCWSTR = w!("PellucidLocks");
+pub fn mark(hwnd: HWND) { unsafe { _ = SetPropW(hwnd, LOCKS, Some(HANDLE(1 as _))) } }
+pub fn marked(hwnd: HWND) -> bool { unsafe { !GetPropW(hwnd, LOCKS).is_invalid() } }
 
-/// Alle Hauptfenster, auch die anderer Profile.
+/// Alle Hauptfenster, auch private und die anderer Profile.
 pub fn all() -> Vec<HWND> {
     let mut found = vec![];
-    let mut last = None;
-    while let Ok(hwnd) = unsafe { FindWindowExW(None, last, MAIN, None) } {
-        found.push(hwnd);
-        last = Some(hwnd);
+    for class in [MAIN, PRIVATE] {
+        let mut last = None;
+        while let Ok(hwnd) = unsafe { FindWindowExW(None, last, class, None) } {
+            found.push(hwnd);
+            last = Some(hwnd);
+        }
     }
     found
+}
+/// Gehört diese Nummer noch zu einem normalen Hauptfenster?
+pub fn is_main(hwnd: HWND) -> bool {
+    let mut name = [0u16; 32];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    unsafe { name[..n] == *MAIN.as_wide() }
 }
 
 /// Glas hinter der ganzen Fläche. Die WebViews darüber sind durchsichtig.
@@ -107,7 +118,7 @@ pub fn create_main(rect: Option<RECT>) -> Result<HWND> {
         let (w, h) = if rect.is_some() { (r.right - r.left, r.bottom - r.top) } else { (1360, 860) };
         let title = wide(brand::NAME);
         let hwnd = CreateWindowExW(
-            WS_EX_APPWINDOW, MAIN, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            WS_EX_APPWINDOW, if private::on() { PRIVATE } else { MAIN }, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             r.left, r.top, w, h, None, None, Some(GetModuleHandleW(None)?.into()), None,
         )?;
         caption::drop_native_buttons(hwnd);
@@ -189,6 +200,15 @@ pub fn scale(hwnd: HWND) -> f64 {
     unsafe { GetDpiForWindow(hwnd) as f64 / 96.0 }
 }
 
+pub fn to_screen(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ClientToScreen(hwnd, &mut at) };
+    at
+}
+pub fn to_client(hwnd: HWND, mut at: POINT) -> POINT {
+    unsafe { _ = ScreenToClient(hwnd, &mut at) };
+    at
+}
+
 pub fn client(hwnd: HWND) -> RECT {
     let mut r = RECT::default();
     unsafe { _ = GetClientRect(hwnd, &mut r) };
@@ -211,6 +231,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         match msg {
             ui_thread::WM_RUN => {
                 ui_thread::drain();
+                LRESULT(0)
+            }
+            ui_thread::WM_BOOKMARKS => {
+                ui_thread::later(|b| b.bookmarks_changed());
                 LRESULT(0)
             }
             WM_NCCALCSIZE if wp.0 != 0 => {
@@ -243,7 +267,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_NCRBUTTONUP if wp.0 == HTCAPTION as usize => {
-                caption::system_menu(hwnd, Some(caption::point(lp)));
+                let at = caption::point(lp);
+                ui_thread::later(move |b| crate::page::menu::caption(b, at));
                 LRESULT(0)
             }
             // Alt+Leertaste. Windows öffnet das Menü nur bei Fenstern mit eigenen Knöpfen.
@@ -253,6 +278,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             // Ein neuer Titel lässt Windows die alte Titelleiste malen, bei uns mitten in die Tabs.
             WM_SETTEXT | WM_SETICON => unpainted(hwnd, msg, wp, lp),
+            WM_ENABLE => {
+                if wp.0 != 0 { crate::page::dialog_gone() }
+                LRESULT(0)
+            }
             WM_SIZE => {
                 ui_thread::later(|b| b.window_changed());
                 LRESULT(0)
@@ -266,6 +295,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 // Auch ein Klick in die Vorschläge macht das Popup kurz aktiv; das Programm ist dann weiter im Vordergrund.
                 let own = GetWindow(HWND(lp.0 as _), GW_OWNER).is_ok_and(|o| o == hwnd);
                 if active || !own { ui_thread::later(move |b| b.window_active(active)) }
+                // Nur aus einem anderen Programm zurück: Wer die Frage mit einem Klick in die Leiste weglegt, bekäme sie sonst gleich wieder.
+                if active && !own { ui_thread::later(|b| crate::page::dialogs::show(b, b.active)) }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
@@ -284,9 +315,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LRESULT(0)
             }
             WM_COPYDATA => {
-                let data = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+                // Die Nachricht kann von jedem Programm kommen. Ohne Adresse heißt: nur ein Fenster zeigen.
+                let Some(data) = (lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT).as_ref() else { return LRESULT(0) };
                 if data.dwData == OPEN_URL && data.cbData < 65536 {
-                    let bytes = std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize);
+                    let bytes = if data.lpData.is_null() { &[] } else { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
                     let url = String::from_utf8_lossy(bytes).into_owned();
                     ui_thread::later(move |b| b.open_from_outside(&url));
                 }
@@ -304,7 +336,7 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             // Nach der Rückkehr kann der Prozess sofort enden, darum nicht erst in die Schlange.
             WM_ENDSESSION if wp.0 != 0 => {
-                ui_thread::later(|b| b.windows_ends());
+                ui_thread::later(|b| b.save_now());
                 ui_thread::drain();
                 LRESULT(0)
             }
@@ -326,11 +358,14 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 // Klick daneben: Menü zu. Ging es an ein fremdes Programm, ist auch das Hauptfenster inaktiv.
                 POPUP_ACTIVE.store(false, Ordering::Relaxed);
                 let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
-                let outside = HWND(lp.0 as _) != owner;
+                let to = HWND(lp.0 as _);
+                // Vom Popup einer Erweiterung zu ihrem Rechtsklickmenü und zurück bleibt man im Programm.
+                let sibling = to != owner && GetWindow(to, GW_OWNER).is_ok_and(|o| o == owner);
+                let outside = to != owner && !sibling;
                 if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
                 ui_thread::later(move |b| {
-                    if outside { b.window_active(false) } else { b.overlay.hide() }
-                    crate::extensions::popup_left(b, hwnd);
+                    if outside { b.window_active(false) } else if crate::page::dialogs::insists(b) {} else if !sibling || b.overlay.is(hwnd) { b.overlay.hide() }
+                    if !sibling || !(crate::page::menu::from_popup(b) || crate::page::dialogs::from_popup(b)) { crate::extensions::popup_left(b, hwnd) }
                 });
                 LRESULT(0)
             }

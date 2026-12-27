@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-use crate::{background, browser::{Browser, encode}, ipc::Reply, page};
+use crate::{background, browser::{Browser, encode}, groups, ipc::Reply, page, private};
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd {
@@ -28,16 +28,22 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "data.clear" => {
             let what: Vec<&str> = args["what"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            let (store, history) = (b.store.clone(), what.contains(&"history"));
-            page::clear_data(b, &what, move |result| match result {
+            let (store, history, since) = (b.store.clone(), what.contains(&"history"), args["since"].as_u64().unwrap_or(0));
+            if since > 0 && what.contains(&"permissions") { return reply.send(Err("err.no_date".into())) }
+            page::clear_data(b, &what, since, move |result| match result {
                 // Den Verlauf selbst führt der Speicher.
-                Ok(()) if history => background(move || reply.send(store.command("data.clear", &json!({"what": ["history"]})))),
+                Ok(()) if history => background(move || reply.send(store.command("data.clear", &json!({"what": ["history"], "since": since})))),
                 result => reply.send(result.map(|_| Value::Null)),
             });
         }
         _ => {
+            if cmd == "history.clear" && let Some(since) = args["since"].as_u64() { groups::forget_closed(b, since) }
             let (store, cmd, args) = (b.store.clone(), cmd.to_owned(), args.clone());
-            background(move || reply.send(store.command(&cmd, &args)));
+            background(move || {
+                // Zuerst dorthin, wo es bleibt. Klappt das nicht, soll auch hier nichts Gespeichertes stehen.
+                let kept = if cmd == "bookmark.set" { private::share_bookmark(&args) } else { Ok(()) };
+                reply.send(kept.and_then(|_| store.command(&cmd, &args)));
+            });
         }
     }
 }

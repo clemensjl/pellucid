@@ -5,10 +5,10 @@ import { icon } from '/pdf/icons.js';
 
 add({
   'pdf.dark': 'Dunkle Seiten', 'pdf.copied': 'Kopiert', 'pdf.link.page': 'Zu Seite {n}', 'pdf.save.done': 'Gespeichert als „{name}“', 'pdf.save.denied': 'Dorthin darf Pellucid nicht schreiben. Wähle einen anderen Ordner oder schließe die Datei in anderen Programmen.',
-  'pdf.save.full': 'Auf dem Datenträger ist zu wenig Platz.', 'pdf.save.loading': 'Das PDF wird noch geladen. Versuche es gleich noch einmal.', 'pdf.save.other': 'Das Speichern hat nicht geklappt. Die ursprüngliche Datei ist unverändert.', 'pdf.print.fail': 'Das PDF lässt sich gerade nicht drucken.', 'pdf.copy.long': 'Der ganze Text wird kopiert',
+  'pdf.save.full': 'Auf dem Datenträger ist zu wenig Platz.', 'pdf.save.loading': 'Das PDF wird noch geladen. Versuche es gleich noch einmal.', 'pdf.save.other': 'Das Speichern hat nicht geklappt. Die ursprüngliche Datei ist unverändert.', 'pdf.save.changed': 'Ein anderes Programm hat dieses PDF geändert. Deine Änderungen passen nicht mehr dazu und lassen sich nicht speichern. Lade das PDF neu.', 'pdf.save.raced': 'Ein anderes Programm hat die Datei gerade geändert, darum hat Pellucid sie nicht ersetzt. Speichere noch einmal.', 'pdf.print.fail': 'Das PDF lässt sich gerade nicht drucken.', 'pdf.print.wait': 'Druck wird vorbereitet …', 'pdf.save.hint': 'PDF auf diesem PC speichern (Strg+S)', 'pdf.copy.long': 'Der ganze Text wird kopiert',
 }, {
-  'pdf.dark': 'Dark pages', 'pdf.copied': 'Copied', 'pdf.link.page': 'Go to page {n}', 'pdf.save.done': 'Saved as “{name}”', 'pdf.save.denied': 'Pellucid can’t write there. Choose another folder, or close the file in other programs.',
-  'pdf.save.full': 'There is not enough space on the drive.', 'pdf.save.loading': 'The PDF is still loading. Try again in a moment.', 'pdf.save.other': 'Saving did not work. The original file is unchanged.', 'pdf.print.fail': 'This PDF can’t be printed right now.', 'pdf.copy.long': 'Copying the whole text',
+  'pdf.dark': 'Dark pages', 'pdf.copied': 'Copied', 'pdf.link.page': 'Go to page {n}', 'pdf.save.done': 'Saved as “{name}”', 'pdf.save.denied': 'Pellucid can’t save to that location. Choose another folder, or close the file in other apps.',
+  'pdf.save.full': 'There isn’t enough space on the drive.', 'pdf.save.loading': 'The PDF is still loading. Try again in a moment.', 'pdf.save.other': 'Couldn’t save the PDF. The original file hasn’t changed.', 'pdf.save.changed': 'Another app changed this PDF. Your changes no longer fit and can’t be saved. Reload the PDF.', 'pdf.save.raced': 'Another app just changed the file, so Pellucid didn’t replace it. Save again.', 'pdf.print.fail': 'Can’t print this PDF right now.', 'pdf.print.wait': 'Preparing to print…', 'pdf.save.hint': 'Save PDF to this PC (Ctrl+S)', 'pdf.copy.long': 'Copying all text',
 });
 const div = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; return e; };
 
@@ -141,7 +141,7 @@ document.addEventListener('keydown', async (e) => {
 
 // ---- Suche. Die Leiste des Browsers fragt, hier stehen die Treffer.
 
-const F = { text: '', nr: 0, pages: new Map(), total: 0, page: -1, i: 0, done: true, start: 0, jump: true };
+const F = { text: '', nr: 0, pages: new Map(), total: 0, page: -1, i: 0, done: true, start: 0, jump: true, early: false };
 const report = () => {
   let n = 0;
   if (F.page >= 0) { for (const [p, c] of F.pages) if (p < F.page) n += c; n += F.i + 1; }
@@ -149,7 +149,7 @@ const report = () => {
 };
 export function find({ text, next }) {
   if (text !== undefined && text !== F.text) {
-    Object.assign(F, { text, nr: F.nr + 1, pages: new Map(), total: 0, page: -1, i: 0, done: !text, start: S.current, jump: true });
+    Object.assign(F, { text, nr: F.nr + 1, pages: new Map(), total: 0, page: -1, i: 0, done: !text, start: S.current, jump: true, early: S.early });
     for (const p of mounted) { p.lit = 0; p.hits?.replaceChildren(); }
     post({ cmd: 'find', text, nr: F.nr });
     if (!text) report();
@@ -158,6 +158,13 @@ export function find({ text, next }) {
   if (!F.total) return report();
   move(next ?? 1);
 }
+// Solange das PDF lud, fehlten der Suche Seiten. Jetzt noch einmal ganz, die Stelle bleibt.
+on('opened', () => {
+  if (!F.text || !F.early || S.early) return;
+  Object.assign(F, { nr: F.nr + 1, done: false, early: false });
+  for (const p of mounted) p.lit = 0;
+  post({ cmd: 'find', text: F.text, nr: F.nr });
+});
 function move(by) {
   const pages = [...F.pages.keys()].sort((a, b) => a - b);
   let at = pages.indexOf(F.page), i = F.i + by;
@@ -225,13 +232,19 @@ let rawDone = () => {};
 on('raw', (m) => rawDone(m.url));
 const hold = (job) => (S.hold ? S.hold(job) : job());
 const raw = () => hold(() => new Promise((yes) => { rawDone = yes; post({ cmd: 'raw', edited: !!S.edited?.() }); }));
+let printing = false;
 export async function print() {
+  if (printing) return;
+  printing = true;
+  printButton.ariaBusy = 'true'; printButton.ariaDisabled = 'true';
+  say(t('pdf.print.wait'), true);
+  const done = (text = '') => { printing = false; printButton.ariaBusy = null; printButton.ariaDisabled = null; say(text); };
   const url = await raw();
-  if (!url) return say(t('pdf.print.fail'));
+  if (!url) return done(t('pdf.print.fail'));
   document.getElementById('print')?.remove();
   const f = document.createElement('iframe');
   f.id = 'print'; f.ariaHidden = 'true'; f.tabIndex = -1;
-  f.addEventListener('load', () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { say(t('pdf.print.fail')); } }, 300), { once: true });
+  f.addEventListener('load', () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); done(); } catch { done(t('pdf.print.fail')); } }, 300), { once: true });
   f.src = url;
   document.body.append(f);
 }
@@ -243,7 +256,7 @@ export async function save() {
   await hold(() => new Promise((yes) => { savedDone = yes; post({ cmd: 'save', edited: !!S.edited?.() }); }));
   savedDone = null;
 }
-on('saved', () => savedDone?.());
+on('saved', (m) => { savedDone?.(); if (m.moved) { kept = ''; soonRemember(); } });
 on('saved', (m) => { if (!m.cancelled) say(m.error ? t(`pdf.save.${m.error}`) : t('pdf.save.done', { name: m.name })); });
 
 // ---- Leiste
@@ -252,8 +265,10 @@ const right = document.getElementById('right');
 button('search', 'pdf.search', () => post({ cmd: 'search' }), right);
 const tools = div('group'); tools.id = 'tools'; right.append(tools);
 right.append(div('split'));
-button('print', 'pdf.print', () => print(), right);
-button('save', 'pdf.save', () => save(), right);
+const printButton = button('print', 'pdf.print', () => print(), right);
+const saveButton = button('save', 'pdf.save', () => save(), right);
+// Mit Wort daneben, sonst sieht es aus wie „Downloads“ eine Zeile höher.
+saveButton.classList.add('worded'); saveButton.title = t('pdf.save.hint'); saveButton.append(Object.assign(document.createElement('span'), { textContent: t('pdf.save') }));
 const more = button('more', 'pdf.more', () => {}, right);
 const menu = div('menu');
 menu.id = 'more'; menu.popover = 'auto'; menu.role = 'menu';

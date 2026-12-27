@@ -1,14 +1,16 @@
 <!doctype html><html lang="de"><meta charset="utf-8"><title>UI</title>
 <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="bar/groups.css"><link rel="stylesheet" href="bar/split.css">
 <link rel="modulepreload" href="ipc.js"><link rel="modulepreload" href="i18n.js"><link rel="modulepreload" href="bar/words.js"><link rel="modulepreload" href="bar/icons.js">
-<link rel="modulepreload" href="bar/float.js"><link rel="modulepreload" href="bar/tabs.js"><link rel="modulepreload" href="bar/strip.js"><link rel="modulepreload" href="bar/groups.js"><link rel="modulepreload" href="bar/groups-words.js"><link rel="modulepreload" href="bar/drag.js"><link rel="modulepreload" href="bar/split.js"><link rel="modulepreload" href="bar/address.js">
+<link rel="modulepreload" href="bar/float.js"><link rel="modulepreload" href="bar/tabs.js"><link rel="modulepreload" href="bar/strip.js"><link rel="modulepreload" href="bar/groups.js"><link rel="modulepreload" href="bar/groups-words.js"><link rel="modulepreload" href="bar/drag.js"><link rel="modulepreload" href="bar/split.js"><link rel="modulepreload" href="bar/address.js"><link rel="modulepreload" href="bar/match.js">
 <script type="module" src="app.js"></script>
 <body class="still">
 <header id="bars">
   <div id="tint" aria-hidden="true"></div>
   <div id="tabs">
+    <button id="prev" class="end-btn" tabindex="-1"></button>
     <div id="strip"><div id="run" role="tablist"><div id="lit" aria-hidden="true"></div></div></div>
-    <div id="newbox"><button id="new" class="btn"></button></div>
+    <button id="later" class="end-btn" tabindex="-1"></button>
+    <div id="newbox"><button id="new" class="btn"></button><button id="all" class="btn" aria-haspopup="dialog" hidden></button></div>
   </div>
   <nav id="bar">
     <div class="side">
@@ -21,6 +23,7 @@
       <button id="star" class="mini"></button>
     </div>
     <div class="side end">
+      <span id="private" hidden></span>
       <span id="exts"></span>
       <button id="shield" class="btn"><span id="count" class="badge" hidden></span></button>
       <button id="downloads" class="btn"></button>

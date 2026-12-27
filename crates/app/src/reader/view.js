@@ -4,7 +4,7 @@
 globalThis.pellucidReader ??= (() => {
   const TEXT = {
     de: { read: 'Vorlesen', stop: 'Anhalten', smaller: 'Kleinere Schrift', larger: 'Größere Schrift', narrower: 'Schmaler', wider: 'Breiter', light: 'Hell', sepia: 'Sepia', dark: 'Dunkel', close: 'Zurück zur Seite', bar: 'Lesemodus', minutes: (n) => n === 1 ? '1 Minute Lesezeit' : `${n} Minuten Lesezeit`, mute: 'Für diese Sprache ist in Windows keine Stimme installiert.', image: 'Bild' },
-    en: { read: 'Read aloud', stop: 'Stop', smaller: 'Smaller text', larger: 'Larger text', narrower: 'Narrower', wider: 'Wider', light: 'Light', sepia: 'Sepia', dark: 'Dark', close: 'Back to page', bar: 'Reading mode', minutes: (n) => n === 1 ? '1 minute read' : `${n} minute read`, mute: 'Windows has no voice installed for this language.', image: 'Image' },
+    en: { read: 'Read aloud', stop: 'Stop', smaller: 'Smaller text', larger: 'Larger text', narrower: 'Narrower text', wider: 'Wider text', light: 'Light', sepia: 'Sepia', dark: 'Dark', close: 'Back to page', bar: 'Reading mode', minutes: (n) => `${n} min read`, mute: 'Windows doesn’t have a voice installed for this language.', image: 'Image' },
   };
   const KEEP = new Set('P H1 H2 H3 H4 H5 H6 UL OL LI DL DT DD BLOCKQUOTE Q CITE PRE CODE KBD SAMP VAR EM STRONG B I U S DEL INS SUB SUP SMALL MARK BR HR FIGURE FIGCAPTION TABLE THEAD TBODY TFOOT TR TH TD CAPTION TIME ABBR DIV SECTION A IMG'.split(' '));
   const DROP = new Set('SCRIPT STYLE NOSCRIPT TEMPLATE IFRAME FRAME OBJECT EMBED APPLET FORM INPUT BUTTON SELECT TEXTAREA SVG MATH CANVAS VIDEO AUDIO SOURCE TRACK LINK META BASE DIALOG PORTAL SLOT MAP AREA'.split(' '));
@@ -55,6 +55,19 @@ globalThis.pellucidReader ??= (() => {
     return svg;
   }
 
+  /** Die Seite als Kopie, an der Readability schneiden darf. Manche Seiten packen jede Überschrift mit einem Verweis wie „Bearbeiten“
+   *  in einen eigenen Kasten. Readability hält den für eine Linkliste und wirft ihn samt Überschrift weg, darum steht sie hier für sich. */
+  function pageCopy() {
+    const page = document.cloneNode(true);
+    for (const h of page.querySelectorAll('h2, h3, h4, h5, h6')) {
+      const box = h.parentElement;
+      if (box?.nodeName !== 'DIV' || !h.textContent.trim() || box.querySelectorAll('h1, h2, h3, h4, h5, h6').length > 1 || box.querySelector('p, img, ul, ol, table')) continue;
+      if (box.textContent.trim().length - h.textContent.trim().length > 60) continue;
+      box.replaceWith(h);
+    }
+    return page;
+  }
+
   let view = null, draft = null;
   // Die App wartet mit `next()` auf die nächste Meldung. So braucht es keinen Rückkanal, den die Seite sehen könnte.
   const news = [];
@@ -67,7 +80,7 @@ globalThis.pellucidReader ??= (() => {
     if (view || draft && performance.now() - draft.at < 15000) return;
     const t0 = performance.now(), t = TEXT[german ? 'de' : 'en'];
     let article = null;
-    try { article = new Readability(document.cloneNode(true), { serializer: (el) => el, disableJSONLD: false }).parse(); } catch (e) { draft = { at: t0, why: String(e) }; return; }
+    try { article = new Readability(pageCopy(), { serializer: (el) => el, disableJSONLD: false }).parse(); } catch (e) { draft = { at: t0, why: String(e) }; return; }
     if (!article?.content || (article.length ?? 0) < 250) { draft = { at: t0, why: 'leer' }; return; }
     const parsed = performance.now();
 

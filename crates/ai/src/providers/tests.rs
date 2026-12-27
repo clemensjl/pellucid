@@ -268,10 +268,17 @@ fn addresses() {
     assert!(!http::is_local("http://localhost@evil.com/"));
 }
 
+/// Räumt den Tresor auch auf, wenn der Test scheitert.
+struct Clean(String);
+impl Drop for Clean {
+    fn drop(&mut self) { _ = keys::write_long(&self.0, ""); _ = keys::write(&self.0, ""); }
+}
+
 /// Rundlauf in den echten Windows-Anmeldeinformationen, unter eigenem Namen.
 #[test]
 fn keys_live_in_the_windows_vault() {
     let id = format!("test-{}", nonce());
+    let _clean = Clean(id.clone());
     assert!(keys::read(&id).unwrap().is_none());
     keys::write(&id, "abc").unwrap();
     let read = keys::read(&id).unwrap().map(|key| key.expose().to_owned());
@@ -305,6 +312,7 @@ fn chatgpt_sign_in_refresh_and_sign_out() {
     let call = r#"{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c1","namespace":"pellucid","name":"get_weather","arguments":"{\"location\":\"Bozen\"}"}}"#;
     let (api, seen) = server(200, &format!("data: {{\"type\":\"response.output_text.delta\",\"delta\":\"Moment.\"}}\n\ndata: {call}\n\ndata: {{\"type\":\"response.completed\"}}\n\n"), false);
     let store: &'static str = format!("test-{}", nonce()).leak();
+    let _clean = Clean(store.into());
     let chatgpt = chatgpt::ChatGpt::test(&auth, &api, store);
     assert!(!chatgpt.signed_in());
     let (send, opened) = channel();
@@ -344,6 +352,7 @@ fn chatgpt_sign_in_refresh_and_sign_out() {
 #[test]
 fn compatible_key_stays_with_its_address() {
     let id = format!("test-{}", nonce());
+    let _clean = Clean(id.clone());
     let key = |base: &str| for_address(keys::read(&id).unwrap(), base).unwrap().map(|key| key.expose().to_owned());
     assert_eq!(bind("geheim-a", "a.example", false).unwrap(), bind("geheim-a", "https://a.example/v1/", false).unwrap());
     keys::write(&id, &bind("geheim-a", "https://a.example", false).unwrap()).unwrap();
@@ -395,6 +404,7 @@ fn chatgpt_sign_out_beats_a_running_refresh() {
         write!(stream, "HTTP/1.1 200 X\r\nconnection: close\r\n\r\n{answer}").unwrap();
     });
     let store: &'static str = format!("test-{}", nonce()).leak();
+    let _clean = Clean(store.into());
     keys::write_long(store, r#"{"host":"h","client_id":"c","refresh_token":"r-1","access_token":"alt","expires":0}"#).unwrap();
     let chatgpt = chatgpt::ChatGpt::test(&auth, "http://127.0.0.1:1", store);
     let revoked = std::thread::scope(|scope| {

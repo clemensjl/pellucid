@@ -1,5 +1,7 @@
 # PDF-Anzeige
 
+*English: How the built-in PDF viewer works: a sandboxed process running PDFium, the part that fetches and saves files, and the interface. Written in German, including the list of cases to test by hand.*
+
 Eigene Anzeige statt des eingebauten Viewers von WebView2. Drei Teile:
 
 | Teil | Wo | Aufgabe |
@@ -24,11 +26,21 @@ Die Oberfläche bestellt Kacheln (`want`), der Prozess zeichnet sie in gemeinsam
 
 Ändert sich die Größe oft, etwa beim Ziehen eines Teilers, werden vorhandene Bilder nur skaliert. Scharf gezeichnet wird 90 ms nach der letzten Änderung.
 
+Eine fertige Kachel zeichnet der Prozess nie ein zweites Mal in denselben Speicher, auch wenn sie noch auf der nächsten Wunschliste steht. Die Anzeige kopiert dort vielleicht gerade heraus und bekäme eine halb leere Seite.
+
 ## Bearbeiten
 
 Jede Änderung ist ein Auftrag an den Prozess (`apply`, Liste in `engine::Op`) und steht in der Oberfläche im Verlauf. Rückgängig spielt alles bis auf den letzten Auftrag neu ein (`rebuild`), ebenso nach einem Absturz oder wenn der Tab geschlafen hat. Pellucid hält jeden Schritt mit (`steps`), damit er auch den Absturz der Anzeige selbst übersteht. Die Datei bleibt unberührt.
 
 Gespeichert wird in eine Zwischendatei daneben. Der Prozess bekommt nur ein Schreibrecht darauf, das ihm Pellucid danach wieder nimmt. Dann muss sie sich allein öffnen lassen, wird geprüft und umbenannt. Bis dahin wartet jede weitere Änderung, und Beenden oder Herunterfahren wartet auch. Unterschriften liegen in `<Daten>/pdf.json`.
+
+Danach gehört der Tab der gespeicherten Datei (`belongs`): Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem Original und den Schritten weiter, darum geht Rückgängig auch noch nach dem Speichern. Eine unveränderte Kopie aus dem Netz ändert am Tab nichts. Fehlt die Datei später, sagt die Anzeige das und nennt den Ort (`lost`).
+
+**Entwürfe** (`drafts.rs`): Spätestens zwei Sekunden nach einer Änderung stehen die Schritte, die der gespeicherten Fassung fehlen, in `<data>/pdf/draft-<Prüfsumme des Pfads>.json`, egal wie er geschrieben ist (`file://`, `%20`, Groß und Klein). Endet Pellucid hart, fragt die Anzeige beim nächsten Öffnen einmal, ob sie sie wiederherstellen soll. Der Entwurf gilt nur für genau dieselbe Datei: Prüfsumme über den ganzen Inhalt, wie er beim Öffnen oder nach dem eigenen Speichern war (`crates/pdf/src/base.rs`), nie über das, was beim Schreiben des Entwurfs auf der Platte liegt. Gerechnet wird sie erst, wenn ein Entwurf sie braucht, die erste Seite wartet nie darauf. Fehlt ein angehängtes PDF oder sieht es anders aus, nennt die Anzeige es und behält den Entwurf. Angeboten wird dann nur, was vor dem Anhängen kam. Mit „Später“ wartet er als `draft-….wait.json` und kommt beim nächsten Öffnen wieder dran, neue Änderungen bekommen ihren eigenen. Er verschwindet nach Speichern, Verwerfen, Zurücknehmen, mit dem Verlauf und nach 30 Tagen. Er enthält, was jemand eingetippt hat, unverschlüsselt, aber weder Adresse noch Passwort. Keinen gibt es für PDFs aus einem Formular oder aus `blob:` und für einen Stand, der hinter die gespeicherte Fassung zurückgenommen wurde. Private Fenster schalten ihn an einer Stelle ab: `drafts::allowed`.
+
+**Fremde Änderungen:** Andere Programme dürfen eine offene Datei ändern und ersetzen. Schreibt eines hinein, passen die Schritte nicht mehr dazu: Die Anzeige sagt es, Speichern und Neustart des Prozesses gehen dann nicht mehr. Ersetzt es sie am selben Ort, arbeitet der Tab mit der alten Fassung weiter. Wer beim Speichern dieses Ziel wählt, wird vorher gefragt. Ändert sich ein Ziel, während Pellucid schreibt, bleibt es, wie es ist.
+
+**Anfassen** (`pick.js`): Eine gewählte Anmerkung trägt einen Rahmen, der auf der Seite liegt und mit ihr scrollt. Ziehen, Pfeiltasten und Plus/Minus ergeben den Auftrag `shift {page, index, at, by, k}`. Der Index bleibt dabei gleich. Eine Unterschrift ist eine Zeichnung mit dem Betreff `Signature`. Getippte Namen und Bilder werden zu waagrechten Linien, darum gilt für alle derselbe Weg.
 
 ## Schutz
 

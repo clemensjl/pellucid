@@ -11,4 +11,6 @@ export function t(key, values = {}) {
   return (words[lang][key] ?? words.de[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? '');
 }
 export const language = () => lang;
+/** Prozentzahl, im Deutschen mit Abstand. */
+export const percent = (n) => (lang === 'de' ? `${n} %` : `${n}%`);
 export const keys = () => Object.keys(words.de);

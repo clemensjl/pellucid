@@ -56,7 +56,7 @@ try {
   save('scriptlets.json', JSON.stringify(resources));
   writeFileSync(join(out, 'LICENSE-GPL-3.0.txt'), readFileSync(join(tmp, 'LICENSE.txt')));
   const notice = join(out, 'NOTICE');
-  writeFileSync(notice, readFileSync(notice, 'utf8').replace(/Fassung [\d.]+(?=:)/, `Fassung ${tag}`).replace(/(gorhill\/uBlock\/tree\/)[^/\s]+/g, `$1${tag}`));
+  writeFileSync(notice, readFileSync(notice, 'utf8').replace(/version [\d.]+(?=:)/, `version ${tag}`).replace(/(gorhill\/uBlock\/tree\/)[^/\s]+/g, `$1${tag}`));
   console.log('uBlock Origin', tag, resources.length);
 } finally {
   rmSync(tmp, { recursive: true, force: true });

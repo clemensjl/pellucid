@@ -111,7 +111,7 @@ fn show_it(b: &mut Browser, tab: u32, web: &ICoreWebView2, v: &Value, stream: Ar
     stop_page(web, v);
     let id = create(b, tab, &url, name(v, &url), only_here);
     if let Some(d) = doc(b, tab) { d.asked = true }
-    launch(b, tab, id, move || Some(Source::Net { stream, stop }));
+    launch(b, tab, id, move || Some(Source::Net { stream, stop, mark: Arc::default() }));
     show(b, tab);
 }
 
@@ -182,19 +182,21 @@ pub fn blob(b: &mut Browser, tab: u32, url: String, leaving: bool) {
     let Some((web, here)) = b.tab(tab).and_then(|t| Some((t.view.as_ref()?.web.clone(), t.url.clone()))) else { return };
     let here = if leaving { here } else { url.clone() };
     let w = web.clone();
-    let pass = move |web: ICoreWebView2, url: &str| if leaving {
-        PASS.with_borrow_mut(|p| p.insert(tab));
-        evaluate(&web, &format!("void(location.href={})", json!(url)), |_| {});
-    };
-    if b.pdf.plain.contains(&tab) || super::plain_test() { return pass(w, &url) }
+    if b.pdf.plain.contains(&tab) || super::plain_test() { return pass(&w, tab, &here, &url) }
     let first = format!("fetch({}).then(r=>r.blob()).then(b=>b.type==='application/pdf'?(globalThis.pellucidPdf=b).size:0)", json!(url));
     evaluate(&web, &first, move |size| {
         let size = size.as_u64().filter(|n| (1..=pellucid_pdf::stream::MOST as u64).contains(n));
         match (size, Stream::new()) {
             (Some(size), Ok(stream)) => slice(w, tab, [here, url], stream, 0, size),
-            _ => pass(w, &url),
+            _ => pass(&w, tab, &here, &url),
         }
     });
+}
+/// Überlässt das `blob:` dem eingebauten Viewer. Ist der Tab schon dort, zeigt der es bereits.
+fn pass(web: &ICoreWebView2, tab: u32, here: &str, url: &str) {
+    if here == url { return }
+    PASS.with_borrow_mut(|p| p.insert(tab));
+    evaluate(web, &format!("void(location.href={})", json!(url)), |_| {});
 }
 thread_local! {
     /// Tabs, deren nächstes `blob:` durchgeht: Es war kein PDF.
@@ -222,7 +224,9 @@ fn slice(web: ICoreWebView2, tab: u32, [here, url]: [String; 2], mut stream: Str
     let get = format!("new Promise(y=>{{const f=new FileReader();f.onloadend=()=>y(String(f.result).split(',')[1]);f.readAsDataURL(pellucidPdf.slice({from},{}))}})", from + BLOB_PIECE);
     evaluate(&web, &get, move |data| background(move || {
         let bytes = data.as_str().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok()).filter(|b| !b.is_empty());
-        let Some(bytes) = bytes.filter(|b| stream.push(b)) else { return };
+        let Some(bytes) = bytes.filter(|b| stream.push(b)) else {
+            return ui_thread::remote(move |b| if let Some(v) = b.tab(tab).filter(|t| t.url == here).and_then(|t| t.view.as_ref()) { pass(&v.web, tab, &here, &url) });
+        };
         let next = from + bytes.len() as u64;
         let done = next >= size;
         if done { stream.finish(true) }
@@ -232,7 +236,7 @@ fn slice(web: ICoreWebView2, tab: u32, [here, url]: [String; 2], mut stream: Str
             if !done { return slice(web, tab, [here, url], stream, next, size) }
             let id = create(b, tab, &url, super::name_of(&url), true);
             if let Some(d) = doc(b, tab) { d.asked = true }
-            launch(b, tab, id, move || Some(Source::Net { stream: Arc::new(Mutex::new(stream)), stop: Arc::default() }));
+            launch(b, tab, id, move || Some(Source::Net { stream: Arc::new(Mutex::new(stream)), stop: Arc::default(), mark: Arc::default() }));
             show(b, tab);
         });
     }));

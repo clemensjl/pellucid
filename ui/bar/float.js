@@ -18,7 +18,7 @@ export function open(kind, { at, align = 'start', w, h, data = {}, focus = true,
   if (focus && el) el.setAttribute('aria-expanded', 'true');
   call('overlay.show', { kind, nr, x, y, w: Math.round(w), h, focus, back, data, origin: Math.round((r.left + r.right) / 2 - x), ui: look() });
 }
-const look = () => ({ language: state.settings.language, system: state.language, theme: document.documentElement.dataset.theme });
+const look = () => ({ language: state.settings.language, system: state.language, theme: document.documentElement.dataset.theme, private: state.private });
 /** Zeichnet eine Fläche einmal unsichtbar, damit das erste Öffnen so schnell ist wie jedes weitere. */
 export const warm = (kind, { w, h, data = {} }) => call('overlay.warm', { kind, w, h, data, ui: look() }).catch(() => {});
 /** Knopf, der seine Fläche beim zweiten Klick wieder schließt. */

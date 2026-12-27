@@ -76,21 +76,21 @@ fn understand(name: &str, args: &Value) -> std::result::Result<Call, String> {
 
 /// Schrittname für Menschen.
 fn label(call: &Call, gate: &Gate, lang: Lang) -> String {
-    let name = |r: &u32| gate.name(*r).filter(|n| !n.is_empty()).map_or(format!("#{r}"), |n| format!("„{n}“"));
+    let name = |r: &u32| gate.name(*r).filter(|n| !n.is_empty()).map_or(format!("#{r}"), |n| format!("{}{n}{}", lang.pick("„", "“"), lang.pick("“", "”")));
     let host = |url: &str| guard::Site::parse(url).map_or(guard::tidy(url, 60), |s| s.to_string());
     let (de, en) = match call {
-        Call::Look => ("Sieht sich die Seite an".into(), "Looks at the page".into()),
-        Call::Read(_) => ("Liest die Seite".into(), "Reads the page".into()),
-        Call::Do(Action::Click { r }) => (format!("Klickt auf {}", name(r)), format!("Clicks {}", name(r))),
-        Call::Do(Action::Type { r, .. }) => (format!("Schreibt in {}", name(r)), format!("Types into {}", name(r))),
+        Call::Look => ("Sieht sich die Seite an".into(), "View page".into()),
+        Call::Read(_) => ("Liest die Seite".into(), "Read page".into()),
+        Call::Do(Action::Click { r }) => (format!("Klickt auf {}", name(r)), format!("Click {}", name(r))),
+        Call::Do(Action::Type { r, .. }) => (format!("Schreibt in {}", name(r)), format!("Type in {}", name(r))),
         Call::Do(Action::Select { r, option }) => {
             let option = guard::tidy(option, 40);
-            (format!("Wählt „{option}“ in {}", name(r)), format!("Selects “{option}” in {}", name(r)))
+            (format!("Wählt „{option}“ in {}", name(r)), format!("Select “{option}” in {}", name(r)))
         }
-        Call::Do(Action::Scroll { .. }) => ("Scrollt".into(), "Scrolls".into()),
-        Call::Do(Action::Navigate { url }) => (format!("Öffnet {}", host(url)), format!("Opens {}", host(url))),
-        Call::Do(Action::Back) => ("Geht zurück".into(), "Goes back".into()),
-        Call::Open(url) => (format!("Öffnet {} in neuem Tab", host(url)), format!("Opens {} in a new tab", host(url))),
+        Call::Do(Action::Scroll { .. }) => ("Scrollt".into(), "Scroll".into()),
+        Call::Do(Action::Navigate { url }) => (format!("Öffnet {}", host(url)), format!("Open {}", host(url))),
+        Call::Do(Action::Back) => ("Geht zurück".into(), "Go back".into()),
+        Call::Open(url) => (format!("Öffnet {} in neuem Tab", host(url)), format!("Open {} in a new tab", host(url))),
         Call::Finish(_) => ("Fertig".into(), "Done".into()),
     };
     lang.pick(&de, &en).to_owned()
@@ -131,6 +131,15 @@ fn forget(messages: &mut [Message]) {
     }
 }
 
+/// Endet `before` schon mit genau diesen Sätzen, von Zeichensetzung abgesehen? Ein Satz doppelt stört weniger als eine Antwort, die fehlt.
+fn told(before: &str, answer: &str) -> bool {
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let new = words(answer);
+    if new.is_empty() { return before.trim_end().ends_with(answer.trim()) }
+    // Nur ab einem Satzanfang: „ob der Rucksack da ist“ sagt nicht, dass er da ist.
+    let starts = before.char_indices().filter(|(_, c)| ".!?:\n".contains(*c)).map(|(i, c)| i + c.len_utf8());
+    std::iter::once(0).chain(starts).any(|i| before.get(i..).is_some_and(|rest| words(rest) == new))
+}
 /// Manche Modelle schreiben den Aufruf als Text. Der wird nie ausgeführt, es könnte abgeschriebener Seitentext sein.
 fn looks_like_call(text: &str) -> bool {
     ["<tool_call>", "<tool_use>", "<function_calls>", "<invoke "].iter().any(|t| text.contains(t)) || (text.contains('{') && (text.contains("\"name\"") || text.contains("\"element\"") || text.contains("\"tool\"")))
@@ -204,7 +213,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
             // Steht die Antwort schon da und nur das Beenden kam als Text, reicht das.
             if !fresh.trim().is_empty() && (!looks_like_call(&text) || text.contains("finish")) { return Ok(said) }
             nudges += 1;
-            if nudges > 2 { return Err(Error::new("other", lang.pick("Dieses Modell kommt mit den Werkzeugen nicht zurecht. Ein größeres Modell hilft.", "This model cannot use the tools. Try a larger one."))) }
+            if nudges > 2 { return Err(Error::new("other", lang.pick("Dieses Modell kommt mit den Werkzeugen nicht zurecht. Ein größeres Modell hilft.", "This model has trouble using the tools. A larger one may work better."))) }
             if !text.is_empty() { messages.push(Message { role: Role::Assistant, parts }) }
             messages.push(user("Use one of the tools through a real tool call. When you are done, call finish with the answer.".into()));
             continue;
@@ -230,8 +239,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
                 let mut out = Quotes::new(&chat.pages);
                 let text = out.push(text) + &out.finish();
                 // Hat das Modell die Antwort schon geschrieben, kommt sie nicht doppelt.
-                let told = fresh.trim().chars().count() * 2 >= text.trim().chars().count();
-                if !text.trim().is_empty() && !told {
+                if !text.trim().is_empty() && !told(&fresh, &text) {
                     let text = if said.trim().is_empty() { text } else { format!("\n\n{text}") };
                     events.text(&text);
                     said += &text;
@@ -259,7 +267,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
             let error = result.is_err();
             let mut text = match result { Ok(t) => t, Err(e) if matches!(e.kind, "stopped" | "gone") => return Err(e), Err(e) => e.message };
             if gate.exhausted() {
-                let bye = lang.pick("Du hast mehrere Schritte abgelehnt, ich höre hier auf.", "You declined several steps, so I stop here.");
+                let bye = lang.pick("Du hast mehrere Schritte abgelehnt, ich höre hier auf.", "You declined several steps, so I’ve stopped here.");
                 events.text(bye);
                 return Ok(said + bye);
             }
@@ -276,7 +284,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
         }
         messages.push(Message { role: Role::User, parts: results });
     }
-    let bye = lang.pick("Ich bin nach 30 Schritten noch nicht fertig und höre hier auf. Sag mir, ob ich weitermachen soll.", "I am not done after 30 steps and stop here. Tell me if I should continue.");
+    let bye = lang.pick("Ich bin nach 30 Schritten noch nicht fertig und höre hier auf. Sag mir, ob ich weitermachen soll.", "I’m not done after 30 steps, so I’ve stopped here. Let me know if you want me to continue.");
     events.text(bye);
     Ok(said + bye)
 }

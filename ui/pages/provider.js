@@ -3,6 +3,7 @@ import sheet from './provider.css' with { type: 'css' };
 import { h, icon, style, busy, select } from './kit.js';
 import { save, state as line } from './rows.js';
 import { add } from '../i18n.js';
+import { inWords } from '../error-words.js';
 import { on } from '../ipc.js';
 style(sheet);
 add({
@@ -22,21 +23,21 @@ add({
   'ai.gpt_told': 'Du nutzt jetzt dein ChatGPT-Abo', 'ai.gpt_told_text': 'Was du die KI in {brand} fragst, zählt zum Kontingent deines ChatGPT-Abos. Wie viel davon verbraucht ist und welche Grenze gilt, siehst und änderst du in den Einstellungen von ChatGPT.', 'ai.gpt_told_ok': 'Verstanden',
   'ai.privacy': 'Seiteninhalt geht nur an den gewählten Anbieter, und nur wenn du fragst.',
 }, {
-  'ai.key': 'Your own API key', 'ai.key_text': 'You pay the provider only for what you use. The most direct way.',
-  'ai.sub': 'Claude or ChatGPT subscription', 'ai.sub_text': 'Uses a subscription you already have and counts towards its limits.',
-  'ai.local': 'Local model', 'ai.local_text': 'Runs on your PC, free and offline. Needs a strong graphics card or some patience.',
-  'ai.service': 'Service', 'ai.key_label': 'API key', 'ai.key_where': 'It is then kept in Windows Credential Manager.', 'ai.key_make': 'Create a key at {name}', 'ai.key_stored': 'A key is saved. It is never shown again.',
-  'ai.key_new': 'New key', 'ai.key_missing': 'Paste your key first.', 'ai.key_remove': 'Delete key', 'ai.key_removed': 'Key deleted.', 'ai.base': 'Server address', 'ai.base_hint': 'Any service that speaks the OpenAI interface, for example https://server.example/v1', 'ai.base_missing': 'Enter an address that starts with http:// or https://.',
-  'ai.plain': 'This address is not encrypted. Your key and everything you ask can be read along the way, for example on the same Wi-Fi. An address with https:// is safe.', 'ai.plain_go': 'Send unencrypted anyway',
-  'ai.key_optional': 'API key, if needed', 'ai.connect': 'Save and test', 'ai.use': 'Connect and test', 'ai.testing': 'Testing …', 'ai.ok': '{name} is answering. You are ready to go.', 'ai.fail': '{name} is not answering: {why}', 'ai.no_models': 'No model was found.', 'ai.no_answer': 'The test request got no answer.',
-  'ai.recheck': 'Check again', 'ai.loading': 'Checking providers …', 'ai.model': 'Model', 'ai.connected': 'Connected',
-  'ai.login_ready': 'Installed and signed in', 'ai.login_missing': 'Not found on this PC. Install it first.', 'ai.login_out': 'Installed, but not signed in. Open a terminal, type “{cmd}” and sign in.', 'ai.offline': 'Not running. Start the program, then check again.', 'ai.running': 'Running on this PC', 'ai.local_missing': 'Not found on this PC. Install it first.',
-  'ai.claude_note': '{brand} only starts the Claude Code you installed and signed in to yourself. Anthropic’s terms apply. The safest way is the API key.',
-  'ai.found_wait': 'Checking what is already set up on this PC …', 'ai.found_one': '{name} is already signed in on this PC', 'ai.found_two': 'Claude Code and Codex are already signed in on this PC', 'ai.found_claude': 'Use it as your AI provider? {brand} sends a short test question, which counts towards your subscription.', 'ai.found_gpt': 'So you have a ChatGPT plan. To use it here, sign in to OpenAI once.', 'ai.found_gpt_in': 'Use it as your AI provider? You are already signed in with ChatGPT here.', 'ai.found_both': 'Which subscription should {brand} use? For ChatGPT you sign in to OpenAI once.', 'ai.found_take': 'Use it', 'ai.found_take_name': 'Use {name}', 'ai.found_other': 'Choose another',
-  'ai.gpt_in': 'Continue with ChatGPT', 'ai.gpt_wait': 'The sign-in is open in a tab. It continues here by itself afterwards.', 'ai.gpt_opening': 'Opening the sign-in …', 'ai.gpt_show': 'Show sign-in', 'ai.gpt_cancel': 'Cancel', 'ai.gpt_out': 'Sign out', 'ai.gpt_ready': 'Signed in with ChatGPT. Requests use your ChatGPT plan.', 'ai.gpt_usage': 'Manage usage', 'ai.gpt_none': 'For Codex and ChatGPT: sign in with your OpenAI account, nothing else is needed.',
-  'ai.gpt_stopped': 'Sign-in cancelled. You can start it again any time.', 'ai.gpt_closed': 'The sign-in tab was closed, so the sign-in was cancelled. You can start it again any time.',
-  'ai.gpt_told': 'You’re using your ChatGPT plan', 'ai.gpt_told_text': 'What you ask the AI in {brand} counts towards your ChatGPT plan. You can see and manage your usage in ChatGPT settings.', 'ai.gpt_told_ok': 'Got it',
-  'ai.privacy': 'Page content goes only to the provider you choose, and only when you ask.',
+  'ai.key': 'Your own API key', 'ai.key_text': 'Pay the provider only for what you use. The most direct option.',
+  'ai.sub': 'Claude or ChatGPT subscription', 'ai.sub_text': 'Uses a subscription you already have and counts toward its limits.',
+  'ai.local': 'Local model', 'ai.local_text': 'Runs on your PC, free and offline. You’ll need a powerful graphics card or some patience.',
+  'ai.service': 'Service', 'ai.key_label': 'API key', 'ai.key_where': 'Your key will be stored in Windows Credential Manager.', 'ai.key_make': 'Create a key with {name}', 'ai.key_stored': 'A key is saved. It won’t be shown again.',
+  'ai.key_new': 'New key', 'ai.key_missing': 'Paste your key first.', 'ai.key_remove': 'Delete key', 'ai.key_removed': 'Key deleted.', 'ai.base': 'Server address', 'ai.base_hint': 'Any OpenAI-compatible service, for example https://server.example/v1', 'ai.base_missing': 'Enter an address that starts with http:// or https://.',
+  'ai.plain': 'This address isn’t encrypted. Others could read your key and everything you ask, for example on the same Wi-Fi. Use an https:// address to stay safe.', 'ai.plain_go': 'Send unencrypted anyway',
+  'ai.key_optional': 'API key, if needed', 'ai.connect': 'Save and test', 'ai.use': 'Connect and test', 'ai.testing': 'Testing…', 'ai.ok': '{name} is responding. You’re all set.', 'ai.fail': '{name} isn’t responding: {why}', 'ai.no_models': 'No models found.', 'ai.no_answer': 'The test request got no response.',
+  'ai.recheck': 'Check again', 'ai.loading': 'Checking providers…', 'ai.model': 'Model', 'ai.connected': 'Connected',
+  'ai.login_ready': 'Installed and signed in', 'ai.login_missing': 'Not found on this PC. Install it first.', 'ai.login_out': 'Installed, but not signed in. Open a terminal, type “{cmd}”, and sign in.', 'ai.offline': 'Not running. Start the app, then check again.', 'ai.running': 'Running on this PC', 'ai.local_missing': 'Not found on this PC. Install it first.',
+  'ai.claude_note': '{brand} only starts the copy of Claude Code that you installed and signed in to. Anthropic’s terms apply. An API key is the safest option.',
+  'ai.found_wait': 'Checking what’s already set up on this PC…', 'ai.found_one': '{name} is already signed in on this PC', 'ai.found_two': 'Claude Code and Codex are already signed in on this PC', 'ai.found_claude': 'Use it as your AI provider? {brand} will send a short test question, which counts toward your subscription.', 'ai.found_gpt': 'Looks like you have a ChatGPT plan. To use it here, sign in to OpenAI once.', 'ai.found_gpt_in': 'Use it as your AI provider? You’re already signed in to ChatGPT here.', 'ai.found_both': 'Which subscription should {brand} use? For ChatGPT, you’ll sign in to OpenAI once.', 'ai.found_take': 'Use it', 'ai.found_take_name': 'Use {name}', 'ai.found_other': 'Choose another',
+  'ai.gpt_in': 'Continue with ChatGPT', 'ai.gpt_wait': 'Finish signing in using the tab that just opened. You’ll continue here automatically.', 'ai.gpt_opening': 'Opening sign-in…', 'ai.gpt_show': 'Show sign-in', 'ai.gpt_cancel': 'Cancel', 'ai.gpt_out': 'Sign out', 'ai.gpt_ready': 'Signed in to ChatGPT. Requests use your ChatGPT plan.', 'ai.gpt_usage': 'Manage usage', 'ai.gpt_none': 'For Codex and ChatGPT: just sign in with your OpenAI account.',
+  'ai.gpt_stopped': 'Sign-in canceled. You can start again any time.', 'ai.gpt_closed': 'Sign-in was canceled because its tab was closed. You can start again any time.',
+  'ai.gpt_told': 'You’re using your ChatGPT plan', 'ai.gpt_told_text': 'What you ask the AI in {brand} counts toward your ChatGPT plan. You can see and manage your usage in ChatGPT settings.', 'ai.gpt_told_ok': 'Got it',
+  'ai.privacy': 'Page content is sent only to the provider you choose, and only when you ask.',
 });
 
 const WHERE = { anthropic: 'platform.claude.com/settings/keys', openai: 'platform.openai.com/api-keys', openrouter: 'openrouter.ai/settings/keys' };
@@ -79,7 +80,7 @@ export function provider(ctx, { onready = () => {} } = {}) {
     await Promise.race([search, new Promise((done) => { setTimeout(done, 3000); })]);
   }
   async function look() {
-    try { infos = await call('ai.providers') ?? []; } catch (e) {
+    try { infos = inWords(await call('ai.providers')); } catch (e) {
       el.replaceChildren(line('bad', t('pg.error', { why: e.message })), h('button.pg-btn', { onclick: look }, t('pg.retry')));
       return;
     }
@@ -124,7 +125,7 @@ export function provider(ctx, { onready = () => {} } = {}) {
       result = { id, el: line('bad', t('ai.fail', { name, why: e.message })) };
     }
     running = '';
-    infos = await call('ai.providers').catch(() => infos) ?? infos;
+    infos = await call('ai.providers').then(inWords).catch(() => infos);
     draw();
   }
 

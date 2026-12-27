@@ -1,6 +1,6 @@
 // Zustand, Start und Zusammenbau. Alles, was nicht für das erste Bild nötig ist, lädt danach.
 import { call, on } from './ipc.js';
-import { t, setLanguage } from './i18n.js';
+import { t, percent as share, setLanguage } from './i18n.js';
 import './bar/words.js';
 import './bar/groups-words.js';
 import { state, activeTab, internal, extensionOf } from './bar/state.js';
@@ -23,14 +23,14 @@ const quiet = () => {};
 // ---- Aussehen
 
 function theme() {
-  const s = state.settings.theme;
+  const s = state.private ? 'dark' : state.settings.theme;
   root.dataset.theme = s === 'light' || s === 'dark' ? s : state.win.dark ? 'dark' : 'light';
   tint();
 }
 let tinted = '';
 /** Farbe der Seite, auf lesbare Helligkeit begrenzt. Zwei Ebenen blenden sich ab, damit nichts neu berechnet wird. */
 function tint() {
-  const color = state.settings.tint !== false && /^#[0-9a-f]{6}$/i.test(activeTab()?.color ?? '') ? activeTab().color : '';
+  const color = !state.private && state.settings.tint !== false && /^#[0-9a-f]{6}$/i.test(activeTab()?.color ?? '') ? activeTab().color : '';
   const key = `${color}${root.dataset.theme}`;
   if (key === tinted) return;
   tinted = key;
@@ -65,14 +65,16 @@ export function layout() {
   $('marks').hidden = !state.settings.bookmark_bar;
   // Das Setup braucht das ganze Fenster, auch wenn schon eine Website offen ist (erster Start über einen Link).
   const top = guiding === true ? innerHeight : guiding ? guiding : full && !peek ? 0 : state.settings.bookmark_bar ? 122 : 90;
-  const right = full && !peek ? 0 : aside.hidden ? 0 : aside.offsetWidth;
+  // In einem schmalen Fenster liegt die KI-Spalte über der Seite, statt sie zusammenzudrücken.
+  const wide = full && !peek || aside.hidden ? 0 : aside.offsetWidth, above = aside.classList.contains('as-over');
+  const right = above ? 0 : wide, over = above ? wide : 0;
   // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
   const grip = maximized ? 0 : 4;
   const max = full ? null : { right: 44, top: grip, w: 44, h: 40 - grip };
-  const key = `${top}|${right}|${full}|${maximized}`;
+  const key = `${top}|${right}|${over}|${full}|${maximized}`;
   if (key === sent) return;
   sent = key;
-  call('layout.set', { top, right, max });
+  call('layout.set', { top, right, over, max });
   split.layout();
 }
 
@@ -84,6 +86,7 @@ function names() {
   const ctrl = t('key.ctrl');
   tip($('back'), t('nav.back'), 'Alt+←');
   tip($('forward'), t('nav.forward'), 'Alt+→');
+  if (state.private) $('private').title = t('bar.private_note');
   tip($('downloads'), t('bar.downloads'), `${ctrl}+J`);
   tip($('menu'), update?.label() ?? t('bar.menu'));
   tip($('ai'), t('bar.assistant'), `${ctrl}+E`);
@@ -124,8 +127,8 @@ function shieldPanel(at, align) {
   const tab = activeTab(), ext = extensionOf(tab.url);
   if (address.editing() && at !== $('shield')) return;
   float.toggle('shield', {
-    at, align, w: 304, h: 420,
-    data: { id: tab.id, url: tab.url, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
+    at, align, w: 304, h: 560,
+    data: { id: tab.id, url: tab.url, safety: tab.safety, inner: internal(tab) || !!ext, host: hostOf(tab.url), blocked: tab.blocked, total: state.blocked_total, all: state.settings.shield !== false, brand: ext?.name ?? state.brand },
     onPick: (d) => d.settings && ctx.newTab('pellucid:settings'),
   });
 }
@@ -134,35 +137,50 @@ function openDownloads() {
   float.toggle('downloads', { at: $('downloads'), align: 'end', w: 348, h: 440, onPick: (d) => d.all && ctx.newTab('pellucid:downloads') });
 }
 function menu(focusFirst) {
-  const inner = internal(activeTab());
+  // Bleibt sichtbar und sagt, warum es hier nicht geht.
+  const off = internal(activeTab()) && t('menu.off');
   const ctrl = t('key.ctrl');
   const page = (name) => () => ctx.newTab(`pellucid:${name}`);
   const acts = {
-    new: () => call('tab.new'), reopen: () => call('tab.reopen'),
-    history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
+    new: () => call('tab.new'), private: () => call('app.private').catch(quiet), open: () => call('app.open_file'), reopen: () => call('tab.reopen'),
+    // Erst muss das Menü ganz zu sein.
+    group: () => setTimeout(() => groups.create([state.active]), 30), split: () => setTimeout(split.shortcut, 30),
+    quick: () => setTimeout(() => call('palette.open'), 30), history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
-    full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet), update: () => update.pick(ctx), quit: () => call('app.quit'),
+    full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet),
+    save: () => call('page.save_as').catch(quiet), devtools: () => call('page.devtools'), tasks: () => call('page.tasks'), update: () => update.pick(ctx), quit: () => call('app.quit'),
   };
   return {
-    at: $('menu'), align: 'end', w: 304, h: 560, onPick: ({ id, percent }) => (percent ? zoomed(percent) : acts[id]?.()),
+    at: $('menu'), align: 'end', w: 332, h: 700, onPick: ({ id, percent }) => (percent ? zoomed(percent) : id.startsWith('closed:') ? call('tab.reopen', { closed: Number(id.slice(7)) }) : acts[id]?.()),
     data: { focusFirst, items: [
       ...(update?.items() ?? []),
       { id: 'new', label: t('menu.new'), icon: 'plus', hint: `${ctrl}+T` },
-      { id: 'reopen', label: t('menu.reopen'), icon: 'undo', hint: `${ctrl}+${t('key.shift')}+T` },
+      { id: 'private', label: t('menu.private'), icon: 'private', hint: `${ctrl}+${t('key.shift')}+N` },
+      { id: 'open', label: t('menu.open'), icon: 'open', hint: `${ctrl}+O` },
+      { id: 'reopen', label: t('menu.reopen'), icon: 'undo', off: !state.closed, hint: `${ctrl}+${t('key.shift')}+T` },
+      { id: 'closed', label: t('menu.closed'), icon: 'clock', sub: 'closed', off: !state.closed },
+      { id: 'group', label: t('menu.group'), icon: 'group', off: activeTab()?.pinned },
+      { id: 'split', label: t('menu.split'), icon: 'split', hint: `${ctrl}+${t('key.shift')}+D` },
       ...(state.aside.length ? [{ id: 'aside', label: t('group.shelf'), icon: 'shelf' }] : []),
       { sep: true },
+      { id: 'quick', label: t('menu.quick'), icon: 'search', hint: `${ctrl}+K` },
       { id: 'history', label: t('menu.history'), icon: 'history', hint: `${ctrl}+H` },
       { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmarks' },
-      { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
       { id: 'downloads', label: t('menu.downloads'), icon: 'download', hint: `${ctrl}+J` },
-      { id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' },
+      ...(state.private ? [] : [{ id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' }]),
       { sep: true },
-      { row: 'zoom', off: inner, percent: zooms.get(state.active) ?? 100 },
-      { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off: inner },
-      { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off: inner },
+      { row: 'zoom', off,  percent: zooms.get(state.active) ?? 100 },
+      { id: 'find', label: t('menu.find'), icon: 'search', hint: `${ctrl}+F`, off },
+      { id: 'print', label: t('menu.print'), icon: 'print', hint: `${ctrl}+P`, off },
+      { id: 'tools', label: t('menu.tools'), icon: 'tools', sub: [
+        { id: 'marks', label: t('menu.marks'), icon: 'marks', check: !!state.settings.bookmark_bar },
+        { id: 'save', label: t('menu.save'), icon: 'download', off },
+        { id: 'devtools', label: t('menu.devtools'), icon: 'code', hint: 'F12', off },
+        { id: 'tasks', label: t('menu.tasks'), icon: 'tasks' },
+      ] },
       { sep: true },
       { id: 'settings', label: t('menu.settings'), icon: 'settings' },
-      { id: 'quit', label: t('menu.quit', { brand: state.brand }), icon: 'quit' },
+      { id: 'quit', label: state.private ? t('menu.quit_private') : t('menu.quit', { brand: state.brand }), icon: 'quit' },
     ] },
   };
 }
@@ -190,12 +208,17 @@ function wire() {
   $('win-close').append(icon('winclose'));
   for (const what of ['min', 'max', 'close']) $(`win-${what}`).onclick = () => call(`win.${what}`);
   $('corner').onpointerdown = (e) => { if (e.button === 0) call('win.resize_top', { corner: true }); };
+  $('private').hidden = !state.private;
+  if (state.private) $('private').append(icon('private'), Object.assign(document.createElement('span'), { textContent: t('bar.private') }));
   names();
 }
+// Eine Datei auf die Leiste oder in den leeren Tab ziehen. Den Pfad liest nur Pellucid, diese Seite erfährt ihn nie.
+addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); window.chrome.webview.postMessageWithAdditionalObjects({ cmd: 'app.dropped' }, e.dataTransfer.files); } });
 addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea')) return;
   e.preventDefault();
-  // Die freie Leiste ist die Titelleiste. Meist öffnet WebView2 dort das Fenstermenü schon selbst, dann kommt hier nichts an.
+  // Die freie Leiste ist die Titelleiste. Meist meldet WebView2 den Klick dort schon selbst, dann kommt hier nichts an.
   if (e.target.id === 'tabs' || e.target.id === 'caps' || e.target.closest('.cap')) call('win.menu');
 });
 addEventListener('keydown', (e) => {
@@ -208,11 +231,12 @@ addEventListener('keydown', (e) => {
 // ---- Zoom, Pop-ups, Berechtigungen, Downloads
 
 const zooms = new Map();
-const zoomed = (percent) => zooms.set(state.active, percent) && address.chip('zoom', { text: `${percent} %`, ttl: 1800, action: () => doZoom(0) });
+const zoomed = (percent) => zooms.set(state.active, percent) && address.chip('zoom', { text: share(percent), ttl: 1800, action: () => doZoom(0) });
 const doZoom = (delta) => call('page.zoom', { delta }).then((r) => r && zoomed(r.percent), quiet);
 on('zoom', (d) => { zooms.set(d.tab, d.percent); if (d.tab === state.active) zoomed(d.percent); });
 
 const popups = new Map();  // Tab → blockierte Adressen
+const dialogs = new Map(); // Tab → Website, deren Frage noch offen ist
 const asks = [];           // offene Berechtigungsfragen
 function notices() {
   const tab = activeTab();
@@ -224,6 +248,9 @@ function notices() {
     action: (el) => float.toggle('popup', { at: el, align: 'end', w: 340, h: 320, data: { host: hostOf(tab.url), urls }, onPick: (d) => ctx.newTab(d.url) }),
   });
   address.chip('failed', tab.failed && { icon: 'warn', text: t('addr.failed'), action: () => { delete tab.failed; notices(); call('nav.reload'); } });
+  // Stehen zwei Seiten da, wartet vielleicht die andere. Dann steht dabei, wer fragt.
+  const asking = [tab.id, ...split.visible()].find((id) => dialogs.has(id)), other = asking !== tab.id && hostOf(byId(asking)?.url ?? '');
+  address.chip('dialog', asking && { icon: 'bell', text: other ? t('addr.dialog_other', { host: other }) : t('addr.dialog'), action: () => call('page.dialog_show', { id: asking }) });
   const ask = asks.find((a) => (a.tab ?? tab.id) === tab.id);
   address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
 }
@@ -242,6 +269,8 @@ function nextAsk() {
   const ask = asks.find((a) => (a.tab ?? state.active) === state.active);
   if (ask && !address.editing() && !state.win.page_fullscreen) showAsk(ask, $('lead'), false);
 }
+// Eine Seite wartet auf eine Antwort. Ihre Frage liegt über ihr, bis man woanders hinklickt.
+on('dialog', (d) => { if (d.who == null) dialogs.delete(d.tab); else dialogs.set(d.tab, d.who); notices(); });
 on('permission', (d) => { asks.push({ tab: state.active, ...d }); notices(); nextAsk(); });
 // Die Frage hat sich erledigt: Seite verlassen oder zu lange keine Antwort.
 on('permission.done', (d) => {
@@ -283,12 +312,19 @@ on('download', (d) => {
 
 const pages = new Map(); // Tab → {url, clean}
 let ready = false;
+const faceOf = (tab) => (tab.error ? `${tab.error.kind} ${tab.error.code} ${tab.error.post} ${tab.url}` : tab.url);
+/** Ist das Netz wieder da, laden gescheiterte Seiten von selbst, aber nie ein Formular. Ein WLAN steht oft kurz vor seinem Internet, darum mit etwas Geduld und einmal. */
+let back = 0;
+addEventListener('online', () => {
+  clearTimeout(back);
+  back = setTimeout(() => state.tabs.filter((x) => !x.loading && !x.error?.post && ['offline', 'dns', 'timeout', 'refused', 'reset'].includes(x.error?.kind)).forEach((x) => call('nav.reload', { id: x.id, auto: true }).catch(quiet)), 2500);
+});
 /** Interne Seiten zeichnet die Oberfläche selbst, jede auf dem Platz ihres Tabs. */
 function drawPage() {
   if (!ready) return;
-  const seen = split.visible().map(byId).filter((x) => x && internal(x));
+  const seen = split.visible().map(byId).filter((x) => x && (internal(x) || x.error));
   for (const [id, p] of pages) {
-    if (seen.some((x) => x.id === id && x.url === p.url)) continue;
+    if (seen.some((x) => x.id === id && faceOf(x) === p.url)) continue;
     pages.delete(id);
     if (p.url.startsWith('pellucid:bookmarks')) { marks(); address.refreshStar(); }
     p.clean?.();
@@ -297,12 +333,12 @@ function drawPage() {
   for (const tab of seen) if (!pages.has(tab.id)) fill(tab);
 }
 async function fill(tab) {
-  const page = { url: tab.url, clean: null };
+  const page = { url: faceOf(tab), clean: null };
   pages.set(tab.id, page);
   const mod = await load('./pages/index.js');
   if (pages.get(tab.id) !== page) return;
   const seat = split.seat(tab.id);
-  if (mod) page.clean = mod.show(seat, tab.url, ctx);
+  if (mod) page.clean = mod.show(seat, tab.error ? 'pellucid:failed' : tab.url, tab.error ? { ...ctx, tab } : ctx);
   else {
     const box = document.createElement('div');
     box.className = 'plain';
@@ -326,10 +362,11 @@ new ResizeObserver(() => { layout(); $('ai').ariaPressed = !aside.hidden && asid
 let extensionModule = null;
 /** Ohne Erweiterung und abseits der Stores wird davon nichts geladen. */
 async function extensions() {
-  if (!ready || (!extensionModule && !state.extensions.list.length && !state.extensions.news && !/^https:\/\/(chromewebstore\.google|microsoftedge\.microsoft)\.com\//.test(activeTab()?.url))) return;
+  if (!ready || state.private || (!extensionModule && !state.extensions.list.length && !state.extensions.news && !/^https:\/\/(chromewebstore\.google|microsoftedge\.microsoft)\.com\//.test(activeTab()?.url))) return;
   extensionModule ??= await load('./bar/extensions.js');
   extensionModule?.draw(ctx);
 }
+on('ext.add', async (d) => { extensionModule ??= await load('./bar/extensions.js'); extensionModule?.ask(ctx, d.url); });
 on('ext', (d) => { state.extensions = d; extensions(); });
 let marksModule = null;
 async function marks() {
@@ -338,6 +375,8 @@ async function marks() {
   marksModule.refresh();
 }
 addEventListener('bookmarks-change', marks);
+// Ein privates Fenster hat eines gesetzt oder gelöscht.
+on('bookmarks', () => { marks(); address.refreshStar(); });
 
 // ---- Ereignisse der App
 
@@ -353,10 +392,13 @@ function draw() {
   drawPage();
 }
 const byId = (id) => state.tabs.find((x) => x.id === id);
+/** Wo keine Website ist, gibt es auch keine sichere Verbindung zu ihr. */
+const honest = (tab) => { if (tab.error) { tab.secure = false; tab.safety = ''; } return tab; };
 on('tabs', (d) => {
+  d.tabs.forEach(honest);
   const old = new Map(state.tabs.map((x) => [x.id, x]));
   state.tabs = d.tabs.map((x) => (old.get(x.id)?.failed && x.loading === false ? { ...x, failed: true } : x));
-  Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split });
+  Object.assign(state, { active: d.active, groups: d.groups, aside: d.aside, split: d.split, closed: d.closed });
   for (const id of popups.keys()) if (!byId(id)) popups.delete(id);
   draw();
 });
@@ -370,6 +412,7 @@ on('tab', (d) => {
     for (let n = asks.length; n--;) if (asks[n].tab === d.id) asks.splice(n, 1);
   }
   if (old.failed && !d.loading) d.failed = true;
+  honest(d);
   state.tabs[i] = d;
   tabs.drawOne(d);
   if (d.id === state.active) { address.draw(); nav(); tint(); notices(); }
@@ -419,7 +462,7 @@ on('shortcut', (name) => ({
   find, beside: split.shortcut, group: () => groups.create([state.active]), bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
-addEventListener('address-wanted', () => { findModule?.close(); if (state.win.fullscreen) { peek = true; layout(); } });
+addEventListener('address-wanted', () => { findModule?.yieldAddress(); if (state.win.fullscreen) { peek = true; layout(); } });
 addEventListener('ask-wanted', () => { if (state.win.fullscreen && !peek) { peek = true; layout(); } });
 addEventListener('address-left', () => { if (peek) { peek = false; layout(); } nextAsk(); });
 
@@ -446,12 +489,13 @@ const boot = await call('app.boot');
 Object.assign(state, boot);
 setLanguage(state.settings.language, state.language);
 document.title = state.brand;
+root.toggleAttribute('data-private', state.private);
 theme();
 wire();
 tabs.start();
 address.start();
 // Platz freihalten, damit nichts springt, wenn die Symbole kommen.
-if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => e.pinned && e.on && e.action).length) - 2}px`;
+if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => !state.extensions.later && e.pinned && e.on && e.action).length) - 2}px`;
 guiding = !state.settings.setup_done;
 layout();
 draw();
@@ -477,6 +521,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
     layout();
   }
   setTimeout(variant, 200);
+  if (state.private) return;
   update = await load('./bar/update.js');
   update?.start((news) => { $('menu').classList.toggle('news', news); names(); });
 }));

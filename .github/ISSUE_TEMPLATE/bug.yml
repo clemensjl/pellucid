@@ -1,0 +1,48 @@
+name: Bug report / Fehler melden
+description: Something isn't working. / Etwas funktioniert nicht.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or German. Please remove private addresses, names, and keys from text and screenshots.
+        Deutsch oder Englisch, wie du magst. Bitte entferne private Adressen, Namen und Schlüssel aus Text und Bildern.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Was passiert, und was hast du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Schritte
+      description: Include the website's address if it only happens there. / Mit Adresse der Website, wenn es nur dort passiert.
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pellucid version / Version von Pellucid
+      description: Settings → About / Einstellungen → Über
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version / Version von Windows
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: What have you tried? / Schon versucht
+      options:
+        - label: It also happens with the shield turned off for this website. / Es passiert auch mit ausgeschaltetem Schild für diese Website.
+        - label: It also happens without extensions. / Es passiert auch ohne Erweiterungen.
+        - label: It doesn't happen in Microsoft Edge. / In Microsoft Edge passiert es nicht.

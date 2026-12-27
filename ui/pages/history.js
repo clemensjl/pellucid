@@ -1,5 +1,6 @@
-import { h, empty, toast, ask, choice, debounce } from './kit.js';
-import { frame, group, dayName, pageRow, lift } from './list.js';
+import { h, empty, toast, ask, debounce } from './kit.js';
+import { range } from './clear.js';
+import { frame, group, dayName, pageRow, closedRow, lift } from './list.js';
 import { state as line } from './rows.js';
 
 const PAGE = 100;
@@ -9,9 +10,23 @@ export function render(root, ctx) {
   let query = '', turn = 0, offset = 0, last = null, live = 0, deleting;
   const end = h('div', { style: 'height:1px' });
   const body = frame(root, ctx, {
-    title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); }, 120),
-    act: h('button.pg-btn', { onclick: clear }, t('history.clear')),
+    title: t('history.title'), find: t('history.search'), oninput: debounce((q) => { query = q; load(true); closed(); }, 120),
+    act: !ctx.state.private && h('button.pg-btn', { onclick: clear }, t('history.clear')),
   });
+  // Was in diesem Fenster zuging, steht über dem Verlauf. Beim Suchen stört es.
+  const recent = h('div');
+  body.before(recent);
+  let few = 5, drawn = 0;
+  async function closed() {
+    const mine = ++drawn, list = query ? [] : await call('tab.closed').catch(() => []);
+    if (mine !== drawn) return;
+    if (!list.length) return recent.replaceChildren();
+    const day = group(t('history.closed'));
+    day.rows.append(...list.slice(0, few).map((c) => closedRow(ctx, c)), ...(list.length > few ? [h('button.pg-btn', { onclick: () => { const at = few; few = Infinity; closed().then(() => recent.querySelectorAll('.pg-item-main')[at]?.focus()); } }, t('history.closed_all'))] : []));
+    recent.replaceChildren(day.el);
+  }
+  ctx.on('tabs', debounce(closed, 80));
+  closed();
   const watch = new IntersectionObserver(([e]) => e.isIntersecting && load(), { root, rootMargin: '600px' });
   ctx.end(() => watch.disconnect());
 
@@ -51,14 +66,14 @@ export function render(root, ctx) {
     if (!live) none();
     if (list.length === PAGE) { body.append(end); watch.observe(end); } else end.remove();
   }
-  const none = () => body.append(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : empty('clock', t('history.empty'), t('history.empty_text')));
+  const none = () => body.append(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : ctx.state.private ? empty('clock', t('private.no_history'), t('private.no_history_text')) : empty('clock', t('history.empty'), t('history.empty_text')));
 
   async function clear() {
-    let hours = 1;
-    const ok = await ask({ title: t('history.clear_q'), yes: t('history.clear_yes'), no: t('history.clear_no'),
-      body: h('div', {}, h('p.pg-note', {}, t('history.clear_body')), h('div.pg-range', {}, choice(t('history.range'), [[1, t('history.hour')], [24, t('history.day')], [0, t('history.all')]], 1, (v) => { hours = v; }))) });
+    const time = range(t);
+    const ok = await ask({ title: t('history.clear_q'), yes: t('history.clear_yes'), no: t('pg.cancel'),
+      body: h('div', {}, h('p.pg-note', {}, t('history.clear_body')), h('div.pg-range', {}, time.el)) });
     if (!ok) return;
-    call('history.clear', { since: hours ? Date.now() - hours * 36e5 : 0 }).then(async () => { await load(true); toast(ctx, t('history.cleared')); }, (e) => toast(ctx, t('pg.error', { why: e.message })));
+    call('history.clear', { since: time.since() }).then(async () => { await load(true); toast(ctx, t('history.cleared')); }, (e) => toast(ctx, t('pg.error', { why: e.message })));
   }
   load(true);
 }

@@ -13,7 +13,7 @@ use std::{
 };
 use windows::{Win32::{Foundation::HWND, UI::WindowsAndMessaging::*}, core::PCWSTR};
 
-use crate::{ai_bridge, background, brand, browser::Browser, import_bridge, ipc::Reply, ui_thread, wide};
+use crate::{ai_bridge, background, brand, browser::Browser, import_bridge, ipc::Reply, single, ui_thread, wide};
 use manifest::Manifest;
 
 /// Nach dem ersten Bild, damit der Start nichts davon merkt.
@@ -55,7 +55,7 @@ impl Place {
 }
 fn place() -> &'static Place { PLACE.get_or_init(|| Place::new(Path::new(""))) }
 
-fn same(a: &Path, b: &Path) -> bool {
+pub fn same(a: &Path, b: &Path) -> bool {
     let plain = |p: &Path| p.to_string_lossy().to_lowercase();
     plain(a) == plain(b) || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
@@ -69,11 +69,17 @@ fn inside(place: &Place) -> bool {
 /// `pellucid.exe --uninstall`
 pub fn uninstall(data: &Path) { setup::uninstall(PLACE.get_or_init(|| Place::new(data)), data) }
 
-/// `true`: Ein anderes Pellucid hat übernommen, dieser Prozess ist fertig. Kostet im Normalfall einen Dateizugriff.
-pub fn before_start(data: &Path, own_data: bool, urls: &[String]) -> bool {
+/// `true`: Ein anderes Pellucid hat übernommen, dieser Prozess ist fertig.
+pub fn offer(data: &Path, own_data: bool, urls: &[String]) -> bool {
     let place = PLACE.get_or_init(|| Place::new(data));
-    if !inside(place) { return (!own_data || place.test) && setup::offer(place, data, urls) }
-    program::attempt(&place.dir) && std::process::Command::new(place.dir.join(program::EXE)).args(std::env::args_os().skip(1)).spawn().is_ok()
+    !inside(place) && (!own_data || place.test) && setup::offer(place, data, urls)
+}
+
+/// `true`: Diese Version ist hier zu oft nicht gestartet, die alte übernimmt. Erst fragen, wenn der Datenordner uns gehört,
+/// sonst zählte jeder weitere Klick aufs Symbol als Fehlstart. Kostet im Normalfall einen Dateizugriff.
+pub fn attempt() -> bool {
+    let place = place();
+    inside(place) && program::attempt(&place.dir) && std::process::Command::new(place.dir.join(program::EXE)).args(std::env::args_os().skip(1)).spawn().is_ok()
 }
 
 /// Nach einem Update kommen die Tabs wieder, auch wenn sie es sonst nicht sollen.
@@ -87,6 +93,7 @@ pub fn after_quit() {
     let Some(exe) = NEXT.lock().ok().and_then(|mut n| n.take()) else { return };
     // Sonst wartet die neue Version beim Start auf die Datenbank.
     import_bridge::wait_end(Duration::from_secs(10));
+    single::release();
     let mut args = vec![RESTARTED.to_owned()];
     let mut own = std::env::args().skip_while(|a| a != "--data-dir").take(2).collect::<Vec<_>>();
     args.append(&mut own);
@@ -113,7 +120,7 @@ pub struct State {
     phase: Phase,
     offer: Option<Manifest>,
     progress: f64,
-    /// "offline", "invalid" (Unterschrift), "damaged" (Prüfsumme), "folder" (Programmordner), "setup"
+    /// "offline", "missing" (nichts veröffentlicht), "invalid" (Unterschrift), "damaged" (Prüfsumme), "folder" (Programmordner), "setup"
     error: &'static str,
     checked: u64,
     due: u64,
@@ -183,9 +190,9 @@ fn look(b: &mut Browser, by_hand: bool) {
             // Mitten im Einsetzen zählt nur dessen Ausgang. Der nächste Prüflauf findet die Antwort im Zwischenspeicher.
             if u.phase == Phase::Installing { return }
             u.checked = found.checked;
-            u.due = if found.error.is_empty() { found.checked + EVERY } else { now() + RETRY };
+            u.due = if found.error.is_empty() { found.checked + EVERY } else if found.error == "missing" { now() + EVERY } else { now() + RETRY };
             // Ohne Netz bleibt gültig, was schon bereitliegt.
-            if found.error != "offline" || matches!(u.phase, Phase::Checking | Phase::Loading) { (u.phase, u.offer) = (found.phase, found.offer) }
+            if !matches!(found.error, "offline" | "missing") || matches!(u.phase, Phase::Checking | Phase::Loading) { (u.phase, u.offer) = (found.phase, found.offer) }
             u.error = found.error;
             tell(b);
         });
@@ -199,10 +206,14 @@ fn search(place: &Place, file: &Path, by_hand: bool) -> Found {
     let last: Value = std::fs::read(file).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
     let (before, now) = (last["checked"].as_u64().unwrap_or(0), now());
     let fresh = !by_hand && before <= now && now - before < EVERY;
-    let fetched = if fresh { None } else { manifest::fetch_text(&format!("{}/latest/download/update.json", place.base)) };
+    let (fetched, offline) = if fresh { (None, "") } else {
+        match manifest::fetch_text(&format!("{}/latest/download/update.json", place.base)) {
+            Ok(text) => (Some(text), ""),
+            Err(why) => (None, why),
+        }
+    };
     let checked = if fetched.is_some() { now } else { before };
     let answer = fetched.as_deref().or(last["answer"].as_str());
-    let offline = if fresh || fetched.is_some() { "" } else { "offline" };
     let nothing = |error| Found { phase: Phase::None, offer: None, error, checked };
 
     let Some(answer) = answer else { return nothing(offline) };
@@ -266,9 +277,9 @@ fn restart(b: &mut Browser, go: fn(&mut Browser)) {
     b.update.asking = true;
     let text = match (b.german(), import) {
         (true, false) => "Die KI arbeitet noch an einem Auftrag, der dann abbricht. Trotzdem neu starten?",
-        (false, false) => "The AI is still working on a task, which will then stop. Restart anyway?",
+        (false, false) => "The AI is still working on a task. Restarting will stop it. Restart anyway?",
         (true, true) => "Die Übernahme aus dem anderen Browser läuft noch und bricht dann ab. Trotzdem neu starten?",
-        (false, true) => "Pellucid is still copying from the other browser, which will then stop. Restart anyway?",
+        (false, true) => "Pellucid is still importing from another browser. Restarting will cancel the import. Restart anyway?",
     };
     let (hwnd, text, title) = (b.hwnd.0 as isize, wide(text), wide(brand::NAME));
     background(move || {

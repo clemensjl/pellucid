@@ -9,7 +9,7 @@ import { el } from './dom.js';
 document.adoptedStyleSheets.push(sheet);
 
 add({
-  'pal.label': 'Schnellsuche', 'pal.hint': 'Tabs, Verlauf, Lesezeichen, Einstellungen und Befehle', 'pal.results': 'Treffer',
+  'pal.label': 'Schnellsuche', 'pal.hint': 'Tabs, Verlauf, Lesezeichen, Einstellungen und Befehle', 'pal.results': 'Treffer', 'pal.tabs_hint': 'Offene Tabs durchsuchen', 'pal.tabs_none': 'Kein offener Tab passt dazu',
   'pal.k_tab': 'Offener Tab', 'pal.k_here': 'Dieser Tab', 'pal.k_closed': 'Geschlossen', 'pal.k_aside': 'Weggelegt', 'pal.k_bookmark': 'Lesezeichen', 'pal.k_history': 'Verlauf', 'pal.k_download': 'Download', 'pal.k_setting': 'Einstellung', 'pal.k_command': 'Befehl', 'pal.k_web': 'Websuche', 'pal.k_go': 'Adresse',
   'pal.a_tab': 'Zum Tab wechseln', 'pal.a_here': 'Zurück zur Seite', 'pal.a_closed': 'Tab wieder öffnen', 'pal.a_whole': 'Gruppe wieder öffnen', 'pal.a_aside': 'Gruppe zurückholen', 'pal.a_open': 'Öffnen', 'pal.a_download': 'Datei öffnen', 'pal.a_downloads': 'In den Downloads zeigen', 'pal.a_setting': 'Zur Einstellung', 'pal.a_command': 'Ausführen', 'pal.a_web': 'Mit {engine} suchen', 'pal.a_new': 'In neuem Tab',
   'pal.no_file': 'Die Datei lässt sich nicht öffnen. Vielleicht wurde sie verschoben oder gelöscht.',
@@ -21,17 +21,17 @@ add({
   'pal.group': 'Neue Gruppe mit diesem Tab', 'pal.aside': 'Gruppe „{name}“ weglegen', 'pal.back': 'Gruppe „{name}“ zurückholen', 'pal.beside': 'Anderen Tab daneben öffnen',
   'pal.updates': 'Updates', 'pal.ai_provider': 'Anbieter und Modell', 'pal.ai_selection': 'Hilfe an markiertem Text', 'pal.ai_commands': 'Eigene Kurzbefehle',
 }, {
-  'pal.label': 'Quick search', 'pal.hint': 'Tabs, history, bookmarks, settings and commands', 'pal.results': 'Results',
-  'pal.k_tab': 'Open tab', 'pal.k_here': 'This tab', 'pal.k_closed': 'Closed', 'pal.k_aside': 'Put away', 'pal.k_bookmark': 'Bookmark', 'pal.k_history': 'History', 'pal.k_download': 'Download', 'pal.k_setting': 'Setting', 'pal.k_command': 'Command', 'pal.k_web': 'Web search', 'pal.k_go': 'Address',
-  'pal.a_tab': 'Switch to tab', 'pal.a_here': 'Back to the page', 'pal.a_closed': 'Reopen tab', 'pal.a_whole': 'Reopen group', 'pal.a_aside': 'Bring back the group', 'pal.a_open': 'Open', 'pal.a_download': 'Open file', 'pal.a_downloads': 'Show in downloads', 'pal.a_setting': 'Go to setting', 'pal.a_command': 'Run', 'pal.a_web': 'Search with {engine}', 'pal.a_new': 'In new tab',
-  'pal.no_file': 'The file cannot be opened. It may have been moved or deleted.',
-  'pal.dark': 'Switch to dark', 'pal.light': 'Switch to light', 'pal.shield_off': 'Turn off the shield for {host}', 'pal.shield_on': 'Turn on the shield for {host}', 'pal.marks_on': 'Show bookmarks bar', 'pal.marks_off': 'Hide bookmarks bar',
-  'pal.pin': 'Pin tab', 'pal.unpin': 'Unpin tab', 'pal.duplicate': 'Duplicate tab', 'pal.mute': 'Mute this tab', 'pal.unmute': 'Unmute this tab', 'pal.reload': 'Reload page', 'pal.bookmark': 'Bookmark this page', 'pal.full': 'Turn full screen on or off',
-  'pal.mini': 'Open video in mini player', 'pal.update': 'Check for updates', 'pal.assistant': 'Show or hide the assistant', 'pal.zoom_in': 'Zoom in', 'pal.zoom_out': 'Zoom out', 'pal.zoom_reset': 'Reset zoom', 'pal.source': 'View source', 'pal.devtools': 'Developer tools', 'pal.licenses': 'Licenses',
+  'pal.label': 'Quick search', 'pal.hint': 'Search tabs, history, bookmarks, settings, and commands', 'pal.results': 'Results', 'pal.tabs_hint': 'Search open tabs', 'pal.tabs_none': 'No matching tabs',
+  'pal.k_tab': 'Open tab', 'pal.k_here': 'This tab', 'pal.k_closed': 'Recently closed', 'pal.k_aside': 'Set aside', 'pal.k_bookmark': 'Bookmark', 'pal.k_history': 'History', 'pal.k_download': 'Download', 'pal.k_setting': 'Setting', 'pal.k_command': 'Command', 'pal.k_web': 'Web search', 'pal.k_go': 'Address',
+  'pal.a_tab': 'Switch to tab', 'pal.a_here': 'Back to page', 'pal.a_closed': 'Reopen tab', 'pal.a_whole': 'Reopen group', 'pal.a_aside': 'Restore group', 'pal.a_open': 'Open', 'pal.a_download': 'Open file', 'pal.a_downloads': 'Show in Downloads', 'pal.a_setting': 'Go to setting', 'pal.a_command': 'Run', 'pal.a_web': 'Search with {engine}', 'pal.a_new': 'In new tab',
+  'pal.no_file': 'Can’t open this file. It may have been moved or deleted.',
+  'pal.dark': 'Switch to dark mode', 'pal.light': 'Switch to light mode', 'pal.shield_off': 'Turn off shield for {host}', 'pal.shield_on': 'Turn on shield for {host}', 'pal.marks_on': 'Show bookmarks bar', 'pal.marks_off': 'Hide bookmarks bar',
+  'pal.pin': 'Pin tab', 'pal.unpin': 'Unpin tab', 'pal.duplicate': 'Duplicate tab', 'pal.mute': 'Mute this tab', 'pal.unmute': 'Unmute this tab', 'pal.reload': 'Reload page', 'pal.bookmark': 'Bookmark this page', 'pal.full': 'Enter or exit full screen',
+  'pal.mini': 'Play video in mini player', 'pal.update': 'Check for updates', 'pal.assistant': 'Show or hide assistant', 'pal.zoom_in': 'Zoom in', 'pal.zoom_out': 'Zoom out', 'pal.zoom_reset': 'Reset zoom', 'pal.source': 'View page source', 'pal.devtools': 'Developer tools', 'pal.licenses': 'Licenses',
   'pal.pdf_save': 'Save PDF', 'pal.pdf_highlight': 'Highlight in PDF', 'pal.pdf_note': 'Add note to PDF', 'pal.pdf_draw': 'Draw on PDF', 'pal.pdf_sign': 'Sign PDF', 'pal.pdf_side': 'Show PDF pages',
-  'pal.reader': 'Open in reading mode', 'pal.reader_off': 'Leave reading mode',
-  'pal.group': 'New group with this tab', 'pal.aside': 'Put away group “{name}”', 'pal.back': 'Bring back group “{name}”', 'pal.beside': 'Open another tab side by side',
-  'pal.updates': 'Updates', 'pal.ai_provider': 'Provider and model', 'pal.ai_selection': 'Help with selected text', 'pal.ai_commands': 'Your own shortcuts',
+  'pal.reader': 'Open in reading mode', 'pal.reader_off': 'Exit reading mode',
+  'pal.group': 'New group with this tab', 'pal.aside': 'Set aside group “{name}”', 'pal.back': 'Restore group “{name}”', 'pal.beside': 'Open another tab in split view',
+  'pal.updates': 'Updates', 'pal.ai_provider': 'Provider and model', 'pal.ai_selection': 'Help with selected text', 'pal.ai_commands': 'Custom commands',
 });
 const ENGINES = { google: 'Google', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', ecosia: 'Ecosia', startpage: 'Startpage' };
 const PAGES = ['start', 'settings', 'history', 'bookmarks', 'downloads', 'extensions', 'licenses'];
@@ -42,6 +42,8 @@ function commands(d, t) {
   const page = (name) => ({ cmd: 'tab.new', args: { url: `pellucid:${name}` } }), set = (key, value) => ({ cmd: 'settings.set', args: { key, value } });
   return [
     ['new', t('menu.new'), 'plus', `${ctrl}+T`, 'new tab öffnen', { cmd: 'tab.new' }],
+    ['private', t('menu.private'), 'private', `${ctrl}+${shift}+N`, 'privat inkognito incognito inprivate geheim', { name: 'private' }],
+    ['open', t('menu.open'), 'open', `${ctrl}+O`, 'open file datei pdf laden', { cmd: 'app.open_file' }],
     ['close', t('tab.close'), 'close', `${ctrl}+W`, 'close', { name: 'close' }],
     d.closed && ['reopen', t('tab.reopen'), 'undo', `${ctrl}+${shift}+T`, 'reopen geschlossen wiederherstellen', { name: 'reopen' }],
     web && ['duplicate', t('pal.duplicate'), 'copy', '', 'duplicate kopieren', { cmd: 'tab.duplicate', args: { id: tab.id } }],
@@ -60,9 +62,9 @@ function commands(d, t) {
     ['history', t('menu.history'), 'history', `${ctrl}+H`, 'history chronik', page('history')],
     ['bookmarks', t('menu.bookmarks'), 'bookmarks', '', 'bookmarks favoriten', page('bookmarks')],
     ['downloads', t('menu.downloads'), 'download', `${ctrl}+J`, 'heruntergeladen dateien files', page('downloads')],
-    ['extensions', t('menu.extensions'), 'puzzle', '', 'extensions add-ons plugins', page('extensions')],
+    !d.private && ['extensions', t('menu.extensions'), 'puzzle', '', 'extensions add-ons plugins', page('extensions')],
     ['settings', t('menu.settings'), 'settings', `${ctrl}+,`, 'settings optionen options', page('settings')],
-    ['theme', t(d.dark ? 'pal.light' : 'pal.dark'), d.dark ? 'sun' : 'moon', '', 'dark mode light hell dunkel nacht theme design', set('theme', d.dark ? 'light' : 'dark')],
+    !d.private && ['theme', t(d.dark ? 'pal.light' : 'pal.dark'), d.dark ? 'sun' : 'moon', '', 'dark mode light hell dunkel nacht theme design', set('theme', d.dark ? 'light' : 'dark')],
     typeof tab.shield === 'boolean' && host && ['shield', t(tab.shield ? 'pal.shield_off' : 'pal.shield_on', { host }), 'shield', '', 'werbung werbeblocker adblock ads schutz shield seite website', { cmd: 'shield.site', args: { host, on: !tab.shield } }],
     ['marks', t(d.marks ? 'pal.marks_off' : 'pal.marks_on'), 'marks', '', 'bookmark bar', set('bookmark_bar', !d.marks)],
     ['full', t('pal.full'), 'fullscreen', 'F11', 'fullscreen', { name: 'fullscreen' }],
@@ -78,16 +80,18 @@ function commands(d, t) {
     web && !tab.pdf && ['source', t('pal.source'), 'code', `${ctrl}+U`, 'source html', { name: 'page.source' }],
     web && !tab.pdf && ['devtools', t('pal.devtools'), 'code', 'F12', 'devtools konsole console', { name: 'page.devtools' }],
     d.ai && ['assistant', t('pal.assistant'), 'assistant', `${ctrl}+E`, 'ki ai chat fragen', { name: 'assistant' }],
-    ['update', t('pal.update'), 'reload', '', 'update version aktualisieren neu', { cmd: 'update.check', row: t('pal.updates') }],
+    !d.private && ['update', t('pal.update'), 'reload', '', 'update version aktualisieren neu', { cmd: 'update.check', row: t('pal.updates') }],
     ['licenses', t('pal.licenses'), 'file', '', 'licenses open source', page('licenses')],
-    ['quit', t('menu.quit', { brand: d.brand }), 'quit', '', 'quit exit', { cmd: 'app.quit' }],
+    ['quit', d.private ? t('menu.quit_private') : t('menu.quit', { brand: d.brand }), 'quit', '', 'quit exit', { cmd: 'app.quit' }],
   ].filter(Boolean).map(([id, title, pic, hint, words, run]) => ({ id: `c:${id}`, title, pic, hint, words, run, command: true }));
 }
+/** Fehlt in den Einstellungen des privaten Fensters. */
+const NOT_PRIVATE = ['restore', 'default', 'import', 'theme', 'tint', 'clear', 'variant'];
 const ALSO = { theme: 'dark mode light nacht', clear: 'cookies cache verlauf history löschen', sleep: 'ram speicher memory', variant: 'ki ai assistent', language: 'sprache language deutsch english', import: 'chrome edge firefox brave opera importieren', default: 'standard windows default', shield: 'adblock werbeblocker', search: 'google duckduckgo bing', preload: 'schneller tempo prefetch faster links', turbo: 'spiel game gaming ram speicher memory leistung', reader: 'lesen artikel vorlesen read aloud article' };
 /** Jede Zeile der Einstellungen hat `set.x` und `set.x_text`. So kommen neue von selbst dazu. */
 function settings(d, t) {
-  const ids = keys().map((k) => /^set\.([a-z]+)$/.exec(k)?.[1]).filter((id) => id && !['title', 'about'].includes(id) && keys().includes(`set.${id}_text`));
-  const own = [[t('pal.updates'), 'version automatisch'], ...(d.ai ? [[t('pal.ai_provider'), 'ki ai schlüssel key claude openai ollama'], [t('pal.ai_selection'), 'ki ai'], [t('pal.ai_commands'), 'ki ai prompt']] : [])];
+  const ids = keys().map((k) => /^set\.([a-z]+)$/.exec(k)?.[1]).filter((id) => id && !['title', 'about'].includes(id) && !(d.private && NOT_PRIVATE.includes(id)) && keys().includes(`set.${id}_text`));
+  const own = [...(d.private ? [] : [[t('pal.updates'), 'version automatisch']]), ...(d.ai ? [[t('pal.ai_provider'), 'ki ai schlüssel key claude openai ollama'], [t('pal.ai_selection'), 'ki ai'], [t('pal.ai_commands'), 'ki ai prompt']] : [])];
   return [...ids.map((id) => [t(`set.${id}`), `${t(`set.${id}_text`)} ${ALSO[id] ?? ''}`]), ...own]
     .map(([title, words]) => ({ id: `s:${title}`, title, words, pic: 'settings', run: { row: title } }));
 }
@@ -104,14 +108,17 @@ addEventListener('keydown', (e) => {
 
 export function render(root, data, ctx) {
   const { t, call } = ctx, nr = data.nr;
-  const items = [...commands(data, t), ...settings(data, t)];
+  const only = data.only === 'tabs'; // Liste aller Tabs statt der ganzen Suche
+  const items = only ? [] : [...commands(data, t), ...settings(data, t)];
   const byId = new Map(items.map((x) => [x.id, x]));
-  const input = el('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'k-list', 'aria-autocomplete': 'list', 'aria-label': t('pal.label'), placeholder: t('pal.hint'), autocomplete: 'off', spellcheck: 'false', maxlength: '200' });
+  const input = el('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'k-list', 'aria-autocomplete': 'list', 'aria-label': t(only ? 'pal.tabs_hint' : 'pal.label'), placeholder: t(only ? 'pal.tabs_hint' : 'pal.hint'), autocomplete: 'off', spellcheck: 'false', maxlength: '200' });
   const list = el('div', { class: 'k-list', id: 'k-list', role: 'listbox', 'aria-label': t('pal.results') });
   const act = el('span'), more = el('span'), foot = el('div', { class: 'k-foot', role: 'status' }, act, more);
   const first = [...(data.rows ?? [])];
   // Ohne Tabs zum Wechseln füllen die üblichen Wege die Liste.
   for (const id of ['new', 'history', 'bookmarks', 'downloads', 'extensions', 'settings', 'theme', 'full']) if (first.length < 8 && byId.has(`c:${id}`)) first.push({ kind: 'item', id: `c:${id}` });
+  // In der Liste aller Tabs beginnt die Auswahl beim offenen.
+  const start = only ? Math.max(0, first.findIndex((r) => r.id === data.tab.id)) : 0;
   const self = c = { rows: [], at: 0, seq: 0, got: 0, moved: false, enter: null };
 
   const name = (r) => r.title || (/^pellucid:/.test(r.url) ? t(`tab.${PAGES.find((p) => r.url === `pellucid:${p}`) ?? 'start'}`) : r.note);
@@ -131,7 +138,7 @@ export function render(root, data, ctx) {
   function pick(i) {
     self.at = i;
     [...list.children].forEach((x, n) => { x.classList.toggle('at', n === i); x.ariaSelected = n === i; });
-    list.children[i]?.scrollIntoView({ block: 'nearest' });
+    self.show();
     const r = self.rows[i];
     if (r) input.setAttribute('aria-activedescendant', `k-${i}`); else input.removeAttribute('aria-activedescendant');
     act.className = '';
@@ -145,7 +152,7 @@ export function render(root, data, ctx) {
       const row = el('div', { class: 'k-row', role: 'option', id: `k-${i}` }, el('span', { class: 'k-pic' }, picture(r)),
         el('span', { class: 'k-text' }, el('span', { class: 'k-title' }, ...marked(title, r.title || r.item ? r.marks : r.note_marks)), note && el('span', { class: 'k-note' }, ...marked(note, r.note_marks))),
         r.group && el('span', { class: 'k-group' }, el('i', { style: `--group: var(--group-${/^[a-z]+$/.test(r.group.color) ? r.group.color : 'gray'})` }), r.group.name && !r.whole && el('span', {}, ...marked(r.group.name, r.group_marks))),
-        el('span', { class: 'k-kind', text: r.item?.hint || t(`pal.k_${kind(r)}`) }));
+        (!only || kind(r) === 'here') && el('span', { class: 'k-kind', text: r.item?.hint || t(`pal.k_${kind(r)}`) }));
       row.onclick = (e) => run(i, e.ctrlKey);
       row.onauxclick = (e) => { if (e.button === 1) run(i, true); };
       return row;
@@ -173,20 +180,22 @@ export function render(root, data, ctx) {
     self.enter = null;
     self.moved = false;
     self.seq += 1;
-    if (!text) { self.got = self.seq; return draw(first); }
-    call('palette.query', { nr, seq: self.seq, text });
+    if (!text) { self.got = self.seq; return draw(first, start); }
+    call('palette.query', { nr, seq: self.seq, text, only: data.only });
   }
+  self.show = () => list.children[self.at]?.scrollIntoView({ block: 'nearest' });
   self.answer = (d) => {
     if (d.nr !== nr || d.seq !== self.seq) return;
     const text = input.value.trim(), last = { kind: d.address ? 'go' : 'web', title: text, url: text, note: '' };
     const plain = (s) => s.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').toLowerCase();
     // Eine ganze Adresse ist selbst der beste Treffer, außer sie steht schon oben.
     const known = d.address && d.rows[0]?.note && plain(d.rows[0].note) === plain(text);
-    const rows = !d.address ? [...d.rows, last] : known ? d.rows : [last, ...d.rows];
+    const rows = only ? d.rows : !d.address ? [...d.rows, last] : known ? d.rows : [last, ...d.rows];
     // Kommt der Verlauf nach, bleibt die Auswahl auf ihrer Zeile.
     const was = self.moved && self.rows[self.at], same = was ? rows.findIndex((r) => r.kind === was.kind && r.id === was.id && r.at === was.at && r.url === was.url) : 0;
     self.got = d.seq;
     draw(rows, Math.max(0, same));
+    if (only && !rows.length) act.textContent = t('pal.tabs_none');
     if (self.enter !== null && (d.done || rows.length > 1)) run(self.at, self.enter);
   };
   input.oninput = (e) => { if (!e.isComposing) typed(); };
@@ -209,7 +218,7 @@ export function render(root, data, ctx) {
   const box = el('div', { class: 'k' }, el('div', { class: 'k-field' }, icon('search'), input), list, foot);
   box.onmousedown = (e) => { if (e.target !== input) e.preventDefault(); };
   root.replaceChildren(box);
-  draw(first);
+  draw(first, start);
   input.focus();
   call('palette.items', { items: items.map(({ id, title, words, command }) => ({ id, title, words, command: !!command })), names: Object.fromEntries(PAGES.map((p) => [`pellucid:${p}`, t(`tab.${p}`)])) });
   if (data.timing) requestAnimationFrame(() => requestAnimationFrame(() => call('palette.seen')));
@@ -223,3 +232,5 @@ export function render(root, data, ctx) {
   return { h: Infinity };
 }
 export function leave() { c = null; }
+// Das Fenster bekommt seine Größe erst nach dem Zeichnen. Die gewählte Zeile bleibt dabei im Bild.
+addEventListener('resize', () => c?.show());

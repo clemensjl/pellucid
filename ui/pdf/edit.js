@@ -1,31 +1,30 @@
 // Bearbeiten: markieren, Notiz, zeichnen, unterschreiben, Formulare, Seiten, Rückgängig.
 // Jede Änderung ist ein Auftrag an den PDF-Prozess. Die Datei bleibt unberührt, bis jemand speichert.
 import { t, add } from '/i18n.js';
-import { S, on, emit, ask, post, say, button, redraw, resize, relayout, forgetTiles, mounted, unmount, goTo, soon, sheet, side } from '/pdf/pdf.js';
+import { S, on, emit, part, ask, post, say, button, redraw, resize, relayout, forgetTiles, mounted, unmount, goTo, soon, sheet, scroller, topOf } from '/pdf/pdf.js';
 import { selected, undress, entry, last, save } from '/pdf/read.js';
+import { pick as frame, flush, grab, wasDrag, nudge } from '/pdf/pick.js';
 import { icon } from '/pdf/icons.js';
 
 add({
-  'pdf.mark': 'Text markieren', 'pdf.note': 'Notiz hinzufügen', 'pdf.draw': 'Zeichnen', 'pdf.sign': 'Unterschreiben', 'pdf.undo': 'Rückgängig', 'pdf.append': 'Weiteres PDF anhängen …',
+  'pdf.mark': 'Text markieren', 'pdf.note': 'Notiz hinzufügen', 'pdf.draw': 'Zeichnen', 'pdf.undo': 'Rückgängig', 'pdf.append': 'Weiteres PDF anhängen …',
   'pdf.yellow': 'Gelb', 'pdf.green': 'Grün', 'pdf.blue': 'Blau', 'pdf.pink': 'Rosa', 'pdf.red': 'Rot', 'pdf.black': 'Schwarz', 'pdf.thin': 'Dünn', 'pdf.medium': 'Mittel', 'pdf.thick': 'Dick',
-  'pdf.note.text': 'Notiz', 'pdf.delete': 'Löschen', 'pdf.cancel': 'Abbrechen', 'pdf.done': 'Fertig', 'pdf.mark.kind.highlight': 'Markierung', 'pdf.mark.kind.ink': 'Zeichnung', 'pdf.mark.kind.note': 'Notiz: {text}',
+  'pdf.note.text': 'Notiz', 'pdf.cancel': 'Abbrechen', 'pdf.done': 'Fertig',
   'pdf.signed': 'Dieses PDF ist digital signiert', 'pdf.signed.t': 'Wenn du es änderst, wird die Signatur in der neuen Datei ungültig.', 'pdf.signed.go': 'Trotzdem bearbeiten',
-  'pdf.wait': 'Bearbeiten geht, sobald das PDF ganz geladen ist.', 'pdf.fail': 'Diese Änderung hat nicht geklappt.', 'pdf.mark.none': 'Wähle Text aus, um ihn zu markieren.', 'pdf.place': 'Klicke dorthin, wo die Unterschrift stehen soll.',
-  'pdf.sign.new': 'Neue Unterschrift', 'pdf.sign.draw': 'Unterschrift zeichnen', 'pdf.sign.t': 'Sie bleibt auf diesem PC und wird nirgends hingeschickt.', 'pdf.sign.clear': 'Leeren', 'pdf.sign.use': 'Verwenden', 'pdf.sign.saved': 'Unterschrift {n}', 'pdf.sign.drop': 'Unterschrift {n} löschen',
+  'pdf.wait': 'Bearbeiten geht, sobald das PDF ganz geladen ist.', 'pdf.fail': 'Diese Änderung hat nicht geklappt.', 'pdf.mark.none': 'Wähle Text aus, um ihn zu markieren.', 'pdf.note.place': 'Klicke dorthin, wo die Notiz stehen soll, oder drücke Enter.',
   'pdf.turn.pages': 'Gewählte Seiten drehen', 'pdf.delete.pages': 'Gewählte Seiten löschen', 'pdf.moved': 'Seite {a} ist jetzt Seite {b}', 'pdf.deleted.one': '1 Seite gelöscht. Rückgängig mit Strg+Z.', 'pdf.deleted': '{n} Seiten gelöscht. Rückgängig mit Strg+Z.', 'pdf.append.fail': 'Dieses PDF lässt sich nicht anhängen. Vielleicht ist es beschädigt oder mit einem Passwort geschützt.',
-  'pdf.leave': 'Änderungen an „{name}“ speichern?', 'pdf.leave.t': 'Sonst gehen sie verloren.', 'pdf.leave.no': 'Nicht speichern', 'pdf.last': 'Mindestens eine Seite muss bleiben.', 'pdf.field': 'Feld',
+  'pdf.leave': 'Änderungen an „{name}“ speichern?', 'pdf.leave.t': 'Sonst gehen sie verloren.', 'pdf.leave.no': 'Nicht speichern', 'pdf.draft': 'Nicht gespeicherte Änderungen gefunden', 'pdf.draft.t': 'Pellucid wurde beendet, bevor du „{name}“ gespeichert hast. Letzter Stand: {time}.', 'pdf.draft.gone': 'Ein angehängtes PDF fehlt', 'pdf.draft.gone.t': 'Zu deinen nicht gespeicherten Änderungen an „{name}“ gehört eine angehängte Datei, die nicht mehr da ist: {path}', 'pdf.draft.other': 'Ein angehängtes PDF hat sich verändert', 'pdf.draft.other.t': 'Zu deinen nicht gespeicherten Änderungen an „{name}“ gehört eine angehängte Datei, die inzwischen anders aussieht: {path}', 'pdf.draft.wait': 'Sobald sie wieder da ist wie zuvor, lässt sich alles wiederherstellen. Bis dahin bleiben die Änderungen 30 Tage aufgehoben.', 'pdf.draft.still': 'Noch nicht gefunden.', 'pdf.draft.before': 'Nur bis vor dem Anhängen', 'pdf.draft.later': 'Später', 'pdf.draft.yes': 'Wiederherstellen', 'pdf.draft.no': 'Verwerfen', 'pdf.draft.changed': 'Dieses PDF hat sich seit deinen letzten Änderungen verändert. Sie passen nicht mehr dazu und sind verworfen.', 'pdf.last': 'Mindestens eine Seite muss bleiben.', 'pdf.field': 'Feld',
 }, {
-  'pdf.mark': 'Highlight text', 'pdf.note': 'Add note', 'pdf.draw': 'Draw', 'pdf.sign': 'Sign', 'pdf.undo': 'Undo', 'pdf.append': 'Append another PDF…',
+  'pdf.mark': 'Highlight text', 'pdf.note': 'Add note', 'pdf.draw': 'Draw', 'pdf.undo': 'Undo', 'pdf.append': 'Add pages from another PDF…',
   'pdf.yellow': 'Yellow', 'pdf.green': 'Green', 'pdf.blue': 'Blue', 'pdf.pink': 'Pink', 'pdf.red': 'Red', 'pdf.black': 'Black', 'pdf.thin': 'Thin', 'pdf.medium': 'Medium', 'pdf.thick': 'Thick',
-  'pdf.note.text': 'Note', 'pdf.delete': 'Delete', 'pdf.cancel': 'Cancel', 'pdf.done': 'Done', 'pdf.mark.kind.highlight': 'Highlight', 'pdf.mark.kind.ink': 'Drawing', 'pdf.mark.kind.note': 'Note: {text}',
-  'pdf.signed': 'This PDF is digitally signed', 'pdf.signed.t': 'If you change it, the signature in the new file will no longer be valid.', 'pdf.signed.go': 'Edit anyway',
-  'pdf.wait': 'You can edit once the PDF has loaded completely.', 'pdf.fail': 'That change did not work.', 'pdf.mark.none': 'Select text to highlight it.', 'pdf.place': 'Click where the signature should go.',
-  'pdf.sign.new': 'New signature', 'pdf.sign.draw': 'Draw signature', 'pdf.sign.t': 'It stays on this PC and is not sent anywhere.', 'pdf.sign.clear': 'Clear', 'pdf.sign.use': 'Use', 'pdf.sign.saved': 'Signature {n}', 'pdf.sign.drop': 'Delete signature {n}',
-  'pdf.turn.pages': 'Rotate selected pages', 'pdf.delete.pages': 'Delete selected pages', 'pdf.moved': 'Page {a} is now page {b}', 'pdf.deleted.one': '1 page deleted. Undo with Ctrl+Z.', 'pdf.deleted': '{n} pages deleted. Undo with Ctrl+Z.', 'pdf.append.fail': 'This PDF can’t be appended. It may be damaged or protected with a password.',
-  'pdf.leave': 'Save changes to “{name}”?', 'pdf.leave.t': 'Otherwise they will be lost.', 'pdf.leave.no': 'Don’t save', 'pdf.last': 'At least one page has to stay.', 'pdf.field': 'Field',
+  'pdf.note.text': 'Note', 'pdf.cancel': 'Cancel', 'pdf.done': 'Done',
+  'pdf.signed': 'This PDF is digitally signed', 'pdf.signed.t': 'If you edit it, the signature won’t be valid in the new file.', 'pdf.signed.go': 'Edit anyway',
+  'pdf.wait': 'You can edit this PDF once it has finished loading.', 'pdf.fail': 'Couldn’t make that change.', 'pdf.mark.none': 'Select the text you want to highlight.', 'pdf.note.place': 'Click where you want the note, or press Enter.',
+  'pdf.turn.pages': 'Rotate selected pages', 'pdf.delete.pages': 'Delete selected pages', 'pdf.moved': 'Page {a} is now page {b}', 'pdf.deleted.one': '1 page deleted. Press Ctrl+Z to undo.', 'pdf.deleted': '{n} pages deleted. Press Ctrl+Z to undo.', 'pdf.append.fail': 'Couldn’t add this PDF. It may be damaged or password-protected.',
+  'pdf.leave': 'Save changes to “{name}”?', 'pdf.leave.t': 'If you don’t save, your changes will be lost.', 'pdf.leave.no': 'Don’t save', 'pdf.draft': 'Unsaved changes found', 'pdf.draft.t': 'Pellucid closed before you saved “{name}”. Last change: {time}.', 'pdf.draft.gone': 'A PDF you added is missing', 'pdf.draft.gone.t': 'Your unsaved changes to “{name}” include pages from a file that’s no longer there: {path}', 'pdf.draft.other': 'A PDF you added has changed', 'pdf.draft.other.t': 'Your unsaved changes to “{name}” include pages from a file that’s different now: {path}', 'pdf.draft.wait': 'Once the file is back as it was, you can restore everything. Until then, Pellucid keeps your changes for 30 days.', 'pdf.draft.still': 'Still can’t find it.', 'pdf.draft.before': 'Only changes before that', 'pdf.draft.later': 'Later', 'pdf.draft.yes': 'Restore', 'pdf.draft.no': 'Discard', 'pdf.draft.changed': 'This PDF has changed since your last edits, so they no longer fit and were discarded.', 'pdf.last': 'A PDF needs at least one page.', 'pdf.field': 'Field',
 });
-const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-const press = (text, cls, act) => { const b = make('button', cls, text); b.type = 'button'; b.addEventListener('click', act); return b; };
+export const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+export const press = (text, cls, act) => { const b = make('button', cls, text); b.type = 'button'; b.addEventListener('click', act); return b; };
 
 // ---- Verlauf
 
@@ -43,21 +42,22 @@ function told() {
   window.onbeforeunload = dirty() ? (e) => e.preventDefault() : null;
 }
 /** Getipptes zählt schon als Änderung, bevor das Feld verlassen ist. */
-const typed = (now) => { if (typing !== now) { typing = now; told(); } };
+export const typed = (now) => { if (typing !== now) { typing = now; told(); } };
 const pending = new Set();
-const track = (p) => { pending.add(p); p.finally(() => { pending.delete(p); typed(false); }); return p; };
+export const track = (p) => { pending.add(p); p.finally(() => { pending.delete(p); typed(false); }); return p; };
 /** Schließt Angefangenes ab, wartet auf alle Aufträge und führt dann `job` aus. Solange kommt keine Änderung dazwischen. */
 S.hold = async (job) => {
   const at = document.activeElement;
   if (at?.matches('.field')) at.blur();
   document.querySelector('.bubble')?.hidePopover();
+  flush();
   while (pending.size) await Promise.allSettled([...pending]);
   const r = await queue(job);
   if (at?.isConnected && document.activeElement === document.body) at.focus();
   return r;
 };
 /** Darf jetzt geändert werden? Bei signierten Dateien fragt das einmal. */
-async function may() {
+export async function may() {
   if (!S.ready || S.early) { say(t('pdf.wait')); return false; }
   if (!S.signed || allowed) return true;
   allowed = await question(t('pdf.signed'), t('pdf.signed.t'), [[t('pdf.cancel'), false, 'quiet'], [t('pdf.signed.go'), true, 'main']]);
@@ -66,7 +66,7 @@ async function may() {
 /** Eine Änderung nach der anderen, sonst verrutschen Seitenzahlen. */
 const queue = (job) => (line = line.then(job, job));
 /** `pages`: Auftrag ändert Zahl, Folge oder Maß der Seiten. `order` rechnet die neue Folge aus. */
-function apply(ops, { pages = false, order = null, page = null } = {}) {
+export function apply(ops, { pages = false, order = null, page = null } = {}) {
   return queue(async () => {
     const before = pages ? S.pages.map((p) => [p, p.w, p.h]) : null, done = [];
     if (pages) forgetTiles();
@@ -97,6 +97,7 @@ function reorder(list, { count, sizes }) {
   emit('pages');
 }
 function back() {
+  flush();
   return queue(async () => {
     const step = steps.pop();
     if (!step) return;
@@ -111,10 +112,10 @@ function back() {
 
 // ---- Dialoge
 
-function question(title, text, answers) {
+function question(title, text, answers, otherwise = answers[0][1]) {
   return new Promise((yes) => {
     const d = make('dialog', 'sheet-dialog'), row = make('div', 'row'), h = make('h2', '', title);
-    let result = answers[0][1];
+    let result = otherwise;
     h.id = 'ask-title'; d.setAttribute('aria-labelledby', 'ask-title');
     for (const [label, value, cls] of answers) row.append(press(label, cls, () => { result = value; d.close(); }));
     d.append(h, make('p', '', text), row);
@@ -146,16 +147,17 @@ on('saved', (m) => {
 
 // ---- Werkzeuge
 
-const tools = document.getElementById('tools');
-let mode = null;
+export const tools = document.getElementById('tools');
+export let mode = null;
 const modes = { highlight: 'mark', note: 'note', draw: 'draw' };
-function setMode(to) {
-  if (mode === 'place') ghost?.remove();
+export function setMode(to) {
+  const was = mode;
   mode = to;
+  emit('mode', to, was);
   for (const m of ['highlight', 'note', 'draw', 'place']) document.body.classList.toggle(`mode-${m}`, m === to);
   for (const b of tools.children) if (modes[b.dataset.name]) b.ariaPressed = String(b.dataset.name === to);
 }
-const RGB = { yellow: [255, 226, 86], green: [150, 230, 150], blue: [140, 200, 255], pink: [255, 170, 205], red: [214, 48, 49], black: [24, 28, 34], navy: [26, 54, 140] };
+export const RGB = { yellow: [255, 226, 86], green: [150, 230, 150], blue: [140, 200, 255], pink: [255, 170, 205], red: [214, 48, 49], black: [24, 28, 34], navy: [26, 54, 140] };
 const look = { highlight: 'yellow', draw: 'red', width: 2 };
 function palette(name, colors, widths) {
   const m = make('div', 'menu palette');
@@ -175,7 +177,7 @@ function palette(name, colors, widths) {
   return m;
 }
 const colors = { highlight: palette('highlight', ['yellow', 'green', 'blue', 'pink'], []), draw: palette('draw', ['red', 'black', 'blue', 'green'], [[1, 'thin'], [2, 'medium'], [5, 'thick']]) };
-function under(m, b) { const r = b.getBoundingClientRect(); m.style.right = 'auto'; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 270))}px`; m.showPopover(); }
+export function under(m, b) { const r = b.getBoundingClientRect(); m.style.right = 'auto'; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 270))}px`; m.showPopover(); }
 
 const pick = async (name, b) => {
   if (mode === name) return setMode(null);
@@ -183,12 +185,13 @@ const pick = async (name, b) => {
   if (name === 'highlight' && selected().length) return highlight();
   setMode(name);
   if (name === 'highlight') say(t('pdf.mark.none'));
+  if (name === 'note') { say(t('pdf.note.place')); scroller.focus({ preventScroll: true }); }
   if (colors[name]) under(colors[name], b);
 };
 for (const name of ['highlight', 'note', 'draw']) { const b = button(name, `pdf.${modes[name]}`, () => pick(name, b), tools); b.ariaPressed = 'false'; }
-const signButton = button('sign', 'pdf.sign', () => signs(), tools);
 const undo = button('undo', 'pdf.undo', () => back(), tools);
 undo.disabled = true;
+part('sign').then((m) => undo.before(m.signButton));
 
 async function highlight() {
   const by = new Map();
@@ -202,11 +205,11 @@ async function highlight() {
 document.addEventListener('pointerup', (e) => { if (mode === 'highlight' && !e.target.closest('#bar, .menu')) setTimeout(() => { if (selected().length) highlight(); }, 0); });
 
 /** Punkt der Seite in Punkten. */
-function spot(e, p) { const r = p.el.getBoundingClientRect(); return [(e.clientX - r.left) / S.scale, (e.clientY - r.top) / S.scale]; }
-const pageOf = (e) => { const el = e.target.closest?.('.page'); return el ? [...mounted].find((p) => p.el === el) : null; };
+export function spot(e, p) { const r = p.el.getBoundingClientRect(); return [(e.clientX - r.left) / S.scale, (e.clientY - r.top) / S.scale]; }
+export const pageOf = (e) => { const el = e.target.closest?.('.page'); return el ? [...mounted].find((p) => p.el === el) : null; };
 const NS = 'http://www.w3.org/2000/svg';
-const round = (v) => Math.round(v * 100) / 100;
-function trace(strokes, width, color, scale = 1, x = 0, y = 0) {
+export const round = (v) => Math.round(v * 100) / 100;
+export function trace(strokes, width, color, scale = 1, x = 0, y = 0) {
   const g = document.createElementNS(NS, 'svg');
   g.setAttribute('class', 'ink');
   for (const s of strokes) {
@@ -259,10 +262,9 @@ sheet.addEventListener('click', (e) => {
   const p = pageOf(e);
   if (!p) return;
   if (mode === 'note') { const [x, y] = spot(e, p); setMode(null); return note(p, null, x, y, e.clientX, e.clientY); }
-  if (mode === 'place') return put(p, e);
-  if (mode || !getSelection().isCollapsed || !p.marks || e.target.closest('.link, .field, .mark-at')) return;
-  const [x, y] = spot(e, p), m = p.marks.findLast((k) => (k.kind === 'ink' || k.kind === 'highlight') && x >= k.b[0] && x <= k.b[0] + k.b[2] && y >= k.b[1] && y <= k.b[1] + k.b[3]);
-  if (m) mark(p, m, e.clientX, e.clientY);
+  if (mode || !getSelection().isCollapsed || !p.marks || e.target.closest('.link, .field, .mark-at, .picked')) return;
+  const [x, y] = spot(e, p), m = p.marks.findLast((k) => ['ink', 'sign', 'highlight'].includes(k.kind) && x >= k.b[0] && x <= k.b[0] + k.b[2] && y >= k.b[1] && y <= k.b[1] + k.b[3]);
+  if (m) frame(p, m);
 });
 
 // ---- Notizen und vorhandene Anmerkungen
@@ -298,11 +300,6 @@ function note(p, m, x, y, cx, cy) {
   area.focus();
 }
 const erase = async (p, m) => { if (await may()) apply([{ do: 'erase', page: p.nr, index: m.n }], { page: p }); };
-function mark(p, m, x, y) {
-  const b = bubble(x, y, make('label', '', t(`pdf.mark.kind.${m.kind}`)), press(t('pdf.delete'), 'quiet', () => { b.hidePopover(); erase(p, m); }));
-  b.style.width = 'auto';
-  b.querySelector('button').focus();
-}
 
 // ---- Formulare
 
@@ -322,10 +319,13 @@ function set(e, m) { if (e.role) e.ariaChecked = String(m.on); else if (e instan
 on('dressed', (p) => {
   for (const m of p.marks) {
     let e;
-    if (['highlight', 'ink', 'note'].includes(m.kind)) {
+    if (m.kind === 'place') continue;
+    if (['highlight', 'ink', 'sign', 'note'].includes(m.kind)) {
       e = make('button', `mark-at ${m.kind}`); e.type = 'button';
       e.ariaLabel = t(`pdf.mark.kind.${m.kind}`, { text: m.text }); if (m.text) e.title = m.text;
-      e.addEventListener('click', () => { const r = e.getBoundingClientRect(); m.kind === 'note' ? note(p, m, 0, 0, r.left, r.bottom) : mark(p, m, r.left, r.bottom); });
+      e.dataset.n = m.n;
+      e.addEventListener('click', () => { if (wasDrag()) return; if (m.kind !== 'note') return frame(p, m); const r = e.getBoundingClientRect(); note(p, m, 0, 0, r.left, r.bottom); });
+      if (m.kind === 'note') { e.addEventListener('pointerdown', (k) => grab(k, p, m)); e.addEventListener('keydown', (k) => nudge(k, p, m)); }
     } else {
       if (m.kind === 'check' || m.kind === 'radio') {
         e = make('button', 'field'); e.type = 'button'; e.role = m.kind === 'check' ? 'checkbox' : 'radio';
@@ -352,80 +352,6 @@ on('dressed', (p) => {
     p.over.append(e);
   }
 });
-
-// ---- Unterschrift
-
-let list = [], ghost = null, chosen = null;
-const signMenu = make('div', 'menu signs');
-signMenu.popover = 'auto';
-document.body.append(signMenu);
-async function signs() {
-  if (mode === 'place') return setMode(null);
-  if (!await may()) return;
-  // Nur bei Bedarf geholt, die Seite hält sie sonst nicht bereit.
-  list = await ask('signs').catch(() => null) || [];
-  if (!list.length) return drawSign();
-  signMenu.replaceChildren(...list.map((s, i) => {
-    const row = make('div', 'one'), b = press('', 'pick', () => { signMenu.hidePopover(); place(s); }), x = press('', 'drop', () => { keepSigns(list.filter((o) => o !== s)); signMenu.hidePopover(); });
-    b.ariaLabel = t('pdf.sign.saved', { n: i + 1 }); x.title = x.ariaLabel = t('pdf.sign.drop', { n: i + 1 }); x.append(icon('trash'));
-    const v = trace(s.strokes, .012, RGB.navy); v.setAttribute('class', 'ink name'); v.setAttribute('viewBox', `-.02 -.02 1.04 ${s.high + .04}`);
-    b.append(v); row.append(b, x);
-    return row;
-  }), press(t('pdf.sign.new'), '', () => { signMenu.hidePopover(); drawSign(); }));
-  under(signMenu, signButton);
-}
-function keepSigns(l) { list = l; post({ cmd: 'sign', list: l }); }
-function drawSign() {
-  const d = make('dialog', 'sheet-dialog'), c = make('canvas'), row = make('div', 'row'), h = make('h2', '', t('pdf.sign.draw'));
-  h.id = 'sign-title'; d.setAttribute('aria-labelledby', h.id); c.ariaLabel = t('pdf.sign.draw'); c.role = 'img';
-  const strokes = [], g = c.getContext('2d');
-  let now = null;
-  const use = press(t('pdf.sign.use'), 'main', () => {
-    const all = strokes.flat(), ys = all.filter((_, i) => i % 2);
-    const x = Math.min(...all.filter((_, i) => i % 2 === 0)), y = Math.min(...ys), w = Math.max(...all.filter((_, i) => i % 2 === 0)) - x || 1, tall = Math.max(...ys) - y;
-    const s = { strokes: strokes.map((l) => l.map((v, i) => Math.round((v - (i % 2 ? y : x)) / w * 1e4) / 1e4)), high: Math.round(tall / w * 1e4) / 1e4 };
-    keepSigns([s, ...list].slice(0, 5));
-    d.close();
-    place(s);
-  });
-  use.disabled = true;
-  row.append(press(t('pdf.cancel'), 'quiet', () => d.close()), press(t('pdf.sign.clear'), 'quiet', () => { strokes.length = 0; use.disabled = true; g.clearRect(0, 0, c.width, c.height); }), use);
-  d.append(h, make('p', '', t('pdf.sign.t')), c, row);
-  d.addEventListener('close', () => d.remove());
-  document.body.append(d);
-  d.showModal();
-  const k = devicePixelRatio;
-  c.width = c.clientWidth * k; c.height = c.clientHeight * k;
-  g.lineWidth = 2.6 * k; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = `rgb(${RGB.navy.join()})`;
-  const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left - 1, e.clientY - r.top - 1]; };
-  c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); now = at(e); strokes.push(now); use.disabled = false; g.beginPath(); g.moveTo(now[0] * k, now[1] * k); g.lineTo(now[0] * k + .1, now[1] * k); g.stroke(); });
-  c.addEventListener('pointermove', (e) => {
-    if (!now) return;
-    for (const x of e.getCoalescedEvents()) { const [a, b] = at(x); if (Math.hypot(a - now.at(-2), b - now.at(-1)) < .8) continue; g.beginPath(); g.moveTo(now.at(-2) * k, now.at(-1) * k); g.lineTo(a * k, b * k); g.stroke(); now.push(a, b); }
-  });
-  const end = () => { now = null; };
-  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
-}
-const SIGN = 150;   // Punkte breit
-function place(s) {
-  chosen = s;
-  setMode('place');
-  say(t('pdf.place'));
-}
-function put(p, e) {
-  const [x, y] = spot(e, p), k = Math.min(SIGN, p.w * .4), s = chosen;
-  setMode(null); say('');
-  apply([{ do: 'ink', page: p.nr, strokes: s.strokes.map((l) => l.map((v, i) => round(v * k + (i % 2 ? y - s.high * k / 2 : x - k / 2)))), color: RGB.navy, width: 1.4 }], { page: p });
-}
-sheet.addEventListener('pointermove', (e) => {
-  if (mode !== 'place') return;
-  const p = pageOf(e);
-  if (!p) return ghost?.remove();
-  const [x, y] = spot(e, p), k = Math.min(SIGN, p.w * .4);
-  if (ghost?.of !== chosen) { ghost?.remove(); ghost = trace(chosen.strokes, 1.4, RGB.navy, k, -k / 2, -chosen.high * k / 2); ghost.of = chosen; }
-  ghost.style.cssText = `position:absolute;width:1px;height:1px;transform-origin:0 0;transform:scale(${S.scale}) translate(${x}px,${y}px)`;
-  if (ghost.parentNode !== p.el) p.el.append(ghost);
-}, { passive: true });
 
 // ---- Seiten ordnen, in der Seitenspalte
 
@@ -497,8 +423,45 @@ entry(t('pdf.append'), append, null, last);
 
 document.addEventListener('keydown', (e) => {
   const inside = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-  if (e.key === 'Escape' && mode && !document.querySelector(':popover-open, dialog[open]')) setMode(null);
+  if (e.key === 'Enter' && mode === 'note' && !e.target.closest('button, input, textarea')) {
+    const p = S.pages[S.current], y = Math.max(0, Math.min(p.h - 24, (scroller.scrollTop + scroller.clientHeight * .3 - topOf(p.nr)) / S.scale)), r = p.el.getBoundingClientRect();
+    e.preventDefault(); setMode(null);
+    note(p, null, p.w / 2, y, r.left + p.w / 2 * S.scale, r.top + y * S.scale);
+  } else if (e.key === 'Escape' && mode && !document.querySelector(':popover-open, dialog[open]')) setMode(null);
   else if (e.ctrlKey && e.key === 'z' && !inside) { e.preventDefault(); back(); }
 });
 
-if (S.boot.steps?.length) { for (const ops of S.boot.steps) steps.push({ ops, back: true }); savedAt = S.boot.kept; known = steps.length; told(); }
+/** Hat Pellucid beim letzten Mal geendet, bevor gespeichert war? Gefragt wird einmal, sobald das PDF ganz da ist. */
+let offered = false;
+async function offer() {
+  if (offered || !S.ready || S.early) return;
+  offered = true;
+  let d = await ask('draft').catch(() => null), before = false, tries = 0;
+  while (d?.missing?.length) {
+    const kind = d.missing.every((m) => m.changed) ? 'other' : 'gone', path = d.missing.map((m) => m.path).join(', ');
+    const text = `${tries++ ? `${t('pdf.draft.still')} ` : ''}${t(`pdf.draft.${kind}.t`, { name: S.boot.name, path })}. ${t('pdf.draft.wait')}`;
+    const a = await question(t(`pdf.draft.${kind}`), text, [[t('pdf.draft.no'), 'drop', 'quiet'], ...(d.steps.length ? [[t('pdf.draft.before'), 'before', 'quiet']] : []), [t('pdf.draft.later'), 'later', 'quiet'], [t('pdf.again'), 'again', 'main']], 'later');
+    if (a === 'drop') return post({ cmd: 'no_draft' });
+    if (a === 'later') return post({ cmd: 'draft_later' });
+    // Der ganze Entwurf wartet trotzdem weiter auf die fehlende Datei.
+    if (a === 'before') { post({ cmd: 'draft_later' }); before = true; break; }
+    d = await ask('draft').catch(() => null);
+  }
+  if (d?.changed) return say(t('pdf.draft.changed'), true);
+  if (!d?.steps) return;
+  const time = new Date(d.time * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const text = t('pdf.draft.t', { name: S.boot.name, time });
+  // Wer nur Esc drückt, verliert nichts: Zurücknehmen geht danach noch.
+  if (!before && !await question(t('pdf.draft'), text, [[t('pdf.draft.no'), false, 'quiet'], [t('pdf.draft.yes'), true, 'main']], true)) return post({ cmd: 'no_draft' });
+  await queue(async () => {
+    forgetTiles();
+    const r = await ask('rebuild', { ops: d.steps.flat() }).catch(() => null);
+    if (!r?.ok) { say(t('pdf.fail')); return soon(); }
+    for (const ops of d.steps) steps.push({ ops, back: true });
+    allowed = true;
+    reorder([], r);
+    told();
+  });
+}
+if (S.boot.steps?.length) { offered = true; for (const ops of S.boot.steps) steps.push({ ops, back: true }); savedAt = S.boot.kept; known = steps.length; told(); }
+else { on('opened', offer); offer(); }

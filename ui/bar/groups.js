@@ -164,7 +164,7 @@ export const leave = (tab) => {
 };
 /** Einträge im Menü eines Tabs. */
 export const items = (tab) => [
-  { id: 'group', label: t(state.groups.some((g) => g.id !== tab.group) ? 'group.into' : 'group.new'), icon: 'group' },
+  { id: 'group', label: t(state.groups.some((g) => g.id !== tab.group) ? 'group.into' : 'group.with'), icon: 'group' },
   ...(tab.group ? [{ id: 'ungroup', label: t('group.leave') }] : []),
 ];
 /** Zweite Stufe: welche Gruppe? Gibt es noch keine andere, entsteht sofort eine neue. */

@@ -134,6 +134,8 @@ fn ranking() {
             .len(),
         1
     );
+    store.command("data.clear", &json!({"what": ["history"], "since": now})).unwrap();
+    assert_eq!(store.command("history.list", &json!({})).unwrap().as_array().unwrap().len(), 1);
     store
         .command("data.clear", &json!({"what": ["history"]}))
         .unwrap();
@@ -153,6 +155,9 @@ fn settings_session_and_counter_survive() {
     assert!(store.set("shield", json!("true")).is_err());
     let extras = store.settings();
     assert_eq!((&extras["preload"], &extras["turbo"], &extras["reader"]), (&json!(true), &json!(false), &json!(false)));
+    // Wer nie etwas umgestellt hat, behält gespeicherte Passwörter.
+    assert_eq!(extras["save_passwords"], true);
+    assert_eq!(store.set("save_passwords", json!(false)).unwrap()["save_passwords"], false);
     assert!(store.set("reader_look", json!({"size": 20, "theme": "sepia", "rate": 1.2})).is_ok());
     assert!(store.set("reader_look", json!({"size": 200})).is_err());
     assert!(store.set("reader_look", json!({"css": "x"})).is_err());
@@ -210,6 +215,12 @@ fn deleted_history_and_bookmarks_come_back() {
     assert_eq!(list("history.list")[0]["id"], back["id"]);
     assert_eq!(list("history.list")[0]["time"], 2000);
     assert_eq!(list("history.top")[0]["url"], "https://a.example/");
+    // Aus den Vorschlägen der Adressleiste ist nur die Adresse bekannt.
+    store.record("http://b.example/x", "B", 3000);
+    store
+        .command("history.delete", &json!({"url": "http://b.example/x"}))
+        .unwrap();
+    assert_eq!(list("history.list").as_array().unwrap().len(), 1);
     // Ein zweites Löschen derselben Nummer ist kein Fehler.
     store.command("history.delete", &back).unwrap();
     assert_eq!(
@@ -261,6 +272,26 @@ fn broken_files_are_set_aside() {
         })
         .count();
     assert!(aside >= 2);
+}
+
+/// Ohne Speicherort gibt es einen Fehler, keinen Start mit Vorgaben, die niemand speichert.
+#[test]
+fn unwritable_places_are_an_error() {
+    let dir = Dir::new("gesperrt");
+    drop(open(&dir));
+    let file = dir.0.join("state.db");
+    let lock = |on: bool| {
+        let mut rights = std::fs::metadata(&file).unwrap().permissions();
+        rights.set_readonly(on);
+        std::fs::set_permissions(&file, rights).unwrap();
+    };
+    lock(true);
+    let read_only = Store::open(&dir.0).is_err();
+    lock(false);
+    assert!(read_only);
+    assert_eq!(Store::open(&dir.0).err(), None);
+    // Statt des Ordners liegt dort eine Datei.
+    assert!(Store::open(&file).is_err());
 }
 
 /// `cargo test -p pellucid-store --release -- --ignored --nocapture`
@@ -402,4 +433,71 @@ fn quick_search() {
     // Umlaute finden auch in der Adressleiste.
     assert_eq!(store.suggest("wetter muenchen", 8)[0].url, "https://wetter.example/muenchen");
     assert_eq!(store.title_of("https://orf.at/").as_deref(), Some("Nachrichten"));
+}
+
+#[test]
+fn download_folder_is_absolute() {
+    for (value, good) in [(json!(""), true), (json!("D:\\Laden"), true), (json!("\\\\server\\frei"), true), (json!("..\\hier"), false), (json!(3), false)] {
+        assert_eq!(settings::check("download_dir", value.clone()).is_ok(), good, "{value}");
+    }
+}
+
+#[test]
+fn private_store_leaves_only_bookmarks_behind() {
+    let dir = Dir::new("privat");
+    {
+        let home = open(&dir);
+        home.set("search", json!("bing")).unwrap();
+        home.set("variant", json!("ai")).unwrap();
+        home.visit("https://normal.example/", "Normal");
+        home.command("bookmark.set", &json!({"url": "https://alt.example/", "title": "Alt", "on": true})).unwrap();
+        // Das normale Fenster ist offen, wie im echten Leben.
+        let private = Store::open_private(&dir.0).unwrap();
+        assert_eq!((&private.settings()["search"], &private.settings()["variant"], &private.settings()["restore"]), (&json!("bing"), &json!("lite"), &json!(false)));
+        assert_eq!(private.command("history.list", &json!({})).unwrap(), json!([]));
+        assert_eq!(private.command("bookmark.has", &json!({"url": "https://alt.example/"})).unwrap(), json!(true));
+        private.set("search", json!("brave")).unwrap();
+        private.save_session(&json!({"tabs": [{"url": "https://geheim.example/"}]}));
+        let mark = json!({"url": "https://neu.example/", "title": "Neu", "on": true});
+        share_bookmark(&dir.0, &mark).unwrap();
+        private.command("bookmark.set", &mark).unwrap();
+        home.refresh();
+        assert_eq!(home.command("bookmark.list", &json!({})).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!((home.settings()["search"].clone(), home.session()), (json!("bing"), Value::Null));
+        assert_eq!(home.command("history.list", &json!({})).unwrap().as_array().unwrap().len(), 1);
+    }
+    let all: Vec<u8> = std::fs::read_dir(&dir.0).unwrap().flatten().flat_map(|f| std::fs::read(f.path()).unwrap_or_default()).collect();
+    assert!(!all.windows(6).any(|w| w == b"geheim"));
+}
+
+/// Nach dem Löschen steht in der Datei nur noch die jetzige Sitzung, auch bei Profilen aus der Zeit davor.
+#[test]
+fn clearing_history_leaves_no_old_session() {
+    let dir = Dir::new("reste");
+    let store = open(&dir);
+    let page = |name: &str| json!({"tabs": (0..40).map(|i| json!({"url": format!("https://{name}.example/{i}"), "title": format!("Titel {name}")})).collect::<Vec<_>>()});
+    // So hinterließ es eine Fassung ohne `secure_delete`.
+    lock(&store.state.db).execute_batch("PRAGMA secure_delete=OFF;").unwrap();
+    store.save_session(&page("geheim"));
+    _ = lock(&store.state.db).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    store.save_session(&json!({"tabs": [{"url": "https://offen.example/"}]}));
+    let has = |word: &str| std::fs::read_dir(&dir.0).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("state.db") && std::fs::read(f.path()).is_ok_and(|d| d.windows(word.len()).any(|w| w == word.as_bytes())));
+    assert!(has("geheim"), "der Test stellt den Fehler nicht mehr nach");
+    store.command("data.clear", &json!({"what": ["history"], "since": 0})).unwrap();
+    assert!(!has("geheim") && has("offen"));
+    assert_eq!(store.session()["tabs"][0]["url"], "https://offen.example/");
+}
+
+/// Verlauf und Lesezeichen still im Arbeitsspeicher zu führen, hieße, sie beim Beenden zu verlieren.
+#[test]
+fn a_locked_history_is_an_error() {
+    let dir = Dir::new("verlauf-gesperrt");
+    assert_eq!(open(&dir).data_error(), None);
+    let other = Connection::open(dir.0.join("data.db")).unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+    assert!(open(&dir).data_error().is_some_and(|e| e.contains("locked")));
+    other.execute_batch("ROLLBACK;").unwrap();
+    assert_eq!(open(&dir).data_error(), None);
+    let count = std::fs::read_dir(&dir.0).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains("kaputt")).count();
+    assert_eq!(count, 0, "gesperrt ist nicht kaputt");
 }

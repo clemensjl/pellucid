@@ -15,7 +15,7 @@ use windows::{
     core::{BOOL, HSTRING, Interface, PCWSTR, Result, w},
 };
 
-use crate::{background, browser::Browser, ipc::Reply, page, ui_thread, view::text, wide};
+use crate::{background, browser::Browser, ipc::Reply, page, private, ui_thread, view::text, wide};
 
 /// Jede Anfrage, die durch den Filter läuft, wartet auf den Fenster-Thread. Darum nur Arten, in denen
 /// Werbung und Tracker wirklich stecken. Rahmen prüft `FrameNavigationStarting`, Hauptdokumente niemand.
@@ -178,7 +178,9 @@ impl Browser {
         self.shield.set_enabled(self.settings["shield"] != false);
         let shield = self.shield.clone();
         background(move || {
+            private::borrow_lists();
             if shield.enabled() { shield.load() }
+            if private::on() { return }
             std::thread::sleep(Duration::from_secs(4 * 60));
             loop {
                 if shield.enabled() && shield.due() && let Err(e) = shield.update() { eprintln!("Listen: {e}") }
@@ -323,12 +325,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             let shield = b.shield.clone();
             background(move || shield.save_sites());
             // Alle Tabs, für die sich etwas geändert hat, nicht nur den aktiven.
-            let mut woken = vec![];
+            let (mut woken, mut stale) = (vec![], vec![]);
             for (tab, before) in b.tabs.iter_mut().zip(before) {
                 if b.shield.active_for(&tab.url) == before { continue }
                 if tab.napping { page::rouse(tab); woken.push(tab.id) }
-                if let Some(v) = &tab.view { unsafe { _ = v.web.Reload() } }
+                stale.push(tab.id);
             }
+            for id in stale { page::repost::reload(b, id, false, false) }
             for id in woken { b.emit_tab(id) }
             reply.ok();
         }

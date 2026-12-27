@@ -17,7 +17,8 @@ pub mod touchy;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Fehler, die ein Mensch lesen und beheben kann.
+/// Fehler, die ein Mensch lesen und beheben kann. Sätze für ihn stehen als `err.<kennung>` in `ui/error-words.js`,
+/// Angaben folgen je in einer eigenen Zeile.
 #[derive(Debug, Clone, Serialize)]
 pub struct Error {
     /// "auth" | "limit" | "offline" | "missing" (Programm fehlt) | "stopped" | "other"
@@ -28,7 +29,7 @@ pub struct Error {
 }
 impl Error {
     pub fn new(kind: &'static str, message: impl Into<String>) -> Self { Self { kind, message: message.into() } }
-    pub fn stopped() -> Self { Self::new("stopped", "Gestoppt") }
+    pub fn stopped() -> Self { Self::new("stopped", "err.stopped") }
 }
 
 /// Stopp-Schalter, geteilt zwischen Oberfläche und laufender Anfrage.

@@ -1,5 +1,6 @@
 //! Als Standardbrowser anmelden. Schreibt nur unter HKCU und nur auf den ausdrücklichen Befehl hin.
 //! Auswählen muss ihn der Mensch danach selbst, das verlangt Windows.
+use std::path::PathBuf;
 use windows::{
     Win32::{
         Foundation::ERROR_SUCCESS,
@@ -15,7 +16,20 @@ const FILES: [&str; 5] = [".htm", ".html", ".xhtml", ".shtml", ".svg"];
 
 fn prog_id() -> String { format!("{}HTML", brand::ID) }
 
-pub fn is_default() -> bool { current().is_some_and(|id| id.eq_ignore_ascii_case(&prog_id())) }
+/// Die Kennung teilen sich alle Kopien von Pellucid. Erst der Pfad dahinter sagt, ob es diese hier ist.
+pub fn is_default() -> bool {
+    current().is_some_and(|id| id.eq_ignore_ascii_case(&prog_id()))
+        && opens(HKEY_CLASSES_ROOT, &prog_id()).zip(std::env::current_exe().ok()).is_some_and(|(there, here)| crate::update::same(&there, &here))
+}
+
+/// Programm, das Windows für diese Kennung startet.
+fn opens(root: HKEY, class: &str) -> Option<PathBuf> {
+    let key = wide(&format!("{class}\\shell\\open\\command"));
+    let (mut buffer, mut size) = ([0u16; 1024], 2048);
+    let found = unsafe { RegGetValueW(root, PCWSTR(key.as_ptr()), PCWSTR::null(), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr() as _), Some(&mut size)) };
+    if found != ERROR_SUCCESS { return None }
+    crate::browsers::exe_of(&String::from_utf16_lossy(buffer.split(|c| *c == 0).next()?))
+}
 
 /// Kennung des Programms, das Windows für https-Adressen nimmt.
 pub fn current() -> Option<String> {
@@ -70,12 +84,13 @@ fn forget(root: &str) {
 /// `root` ist `Software`, im Test ein eigener Schlüssel.
 fn register(root: &str, exe: &str) -> Result<(), String> {
     let (name, id) = (brand::NAME, prog_id());
+    let german = crate::browser::language().starts_with("de");
     let (icon, command) = (format!("{exe},0"), format!("\"{exe}\" \"%1\""));
     let class = format!("{root}\\Classes\\{id}");
     let client = client_key(root);
     let abilities = format!("{client}\\Capabilities");
     let mut values = vec![
-        (class.clone(), "", format!("{name}-Dokument")),
+        (class.clone(), "", if german { format!("{name}-Dokument") } else { format!("{name} Document") }),
         (class.clone(), "URL Protocol", String::new()),
         (format!("{class}\\DefaultIcon"), "", icon.clone()),
         (format!("{class}\\shell\\open\\command"), "", command),
@@ -85,7 +100,7 @@ fn register(root: &str, exe: &str) -> Result<(), String> {
         (format!("{client}\\DefaultIcon"), "", icon.clone()),
         (format!("{client}\\shell\\open\\command"), "", format!("\"{exe}\"")),
         (abilities.clone(), "ApplicationName", name.into()),
-        (abilities.clone(), "ApplicationDescription", "Schlanker Browser für Windows".into()),
+        (abilities.clone(), "ApplicationDescription", if german { "Schlanker Browser für Windows" } else { "Lightweight browser for Windows" }.into()),
         (abilities.clone(), "ApplicationIcon", icon),
         (format!("{abilities}\\StartMenu"), "StartMenuInternet", brand::ID.into()),
         (format!("{root}\\RegisteredApplications"), brand::ID, format!("Software\\Clients\\StartMenuInternet\\{}\\Capabilities", brand::ID)),
@@ -101,7 +116,7 @@ fn register(root: &str, exe: &str) -> Result<(), String> {
         let result = unsafe {
             RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), REG_SZ.0, Some(data.as_ptr() as _), data.len() as u32 * 2)
         };
-        if result != ERROR_SUCCESS { return Err(format!("Windows hat die Anmeldung abgelehnt ({})", result.0)) }
+        if result != ERROR_SUCCESS { return Err(format!("err.default\n{}", result.0)) }
     }
     Ok(())
 }
@@ -124,6 +139,12 @@ mod tests {
     #[test]
     fn registers_below_test_key() {
         const ROOT: &str = "Software\\PellucidTest";
+        // Räumt auch auf, wenn der Test scheitert.
+        struct Clean;
+        impl Drop for Clean {
+            fn drop(&mut self) { let root = wide(ROOT); unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())) }; }
+        }
+        let _clean = Clean;
         register(ROOT, "C:\\Ordner mit Leerzeichen\\pellucid.exe").unwrap();
         let abilities = read(&format!("{ROOT}\\RegisteredApplications"), "Pellucid").replace("Software", ROOT);
         for (group, name) in [("URLAssociations", "http"), ("URLAssociations", "https"), ("FileAssociations", ".html")] {
@@ -131,14 +152,18 @@ mod tests {
             let command = read(&format!("{ROOT}\\Classes\\{id}\\shell\\open\\command"), "");
             assert_eq!(command, "\"C:\\Ordner mit Leerzeichen\\pellucid.exe\" \"%1\"");
         }
+        // Eine andere Kopie mit derselben Kennung ist nicht dieses Programm.
+        let class = format!("{ROOT}\\Classes\\{}", prog_id());
+        let there = opens(HKEY_CURRENT_USER, &class).unwrap();
+        let same = |b: &str| crate::update::same(&there, std::path::Path::new(b));
+        assert!(same("c:\\ordner mit leerzeichen\\Pellucid.exe") && !same("C:\\Woanders\\pellucid.exe"));
+        assert_eq!(opens(HKEY_CURRENT_USER, "Software\\PellucidTest\\Classes\\Fehlt"), None);
         forget(ROOT);
         let gone = |key: &str, value: &str| {
             let (key, value) = (wide(&format!("{ROOT}\\{key}")), wide(value));
             unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), RRF_RT_REG_SZ, None, None, None) != ERROR_SUCCESS }
         };
         assert!(gone("Classes\\PellucidHTML", "") && gone("Clients\\StartMenuInternet\\Pellucid", "") && gone("RegisteredApplications", "Pellucid") && gone("Classes\\.html\\OpenWithProgids", "PellucidHTML"));
-        let root = wide(ROOT);
-        unsafe { assert_eq!(RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(root.as_ptr())), ERROR_SUCCESS) };
         _ = is_default();
     }
 }

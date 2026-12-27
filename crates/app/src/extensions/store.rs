@@ -14,6 +14,8 @@ pub fn parse(url: &str) -> Option<(&'static str, String)> {
     parts.find(|p| valid_id(p)).map(|id| (source, id.into()))
 }
 
+pub fn is_store(url: &str) -> bool { ["https://chromewebstore.google.com/", "https://microsoftedge.microsoft.com/addons/"].iter().any(|s| url.starts_with(s)) }
+
 fn service(source: &str) -> &'static str {
     if source == "edge" { "https://edge.microsoft.com/extensionwebstorebase/v1/crx" } else { "https://clients2.google.com/service/update2/crx" }
 }
@@ -79,6 +81,7 @@ mod tests {
         assert_eq!(parse(&format!("https://chromewebstore.google.com/detail/{ID}/reviews")), Some(("chrome", ID.into())));
         assert_eq!(parse(&format!("https://microsoftedge.microsoft.com/addons/detail/x/{ID}")), Some(("edge", ID.into())));
         assert_eq!(parse("https://chromewebstore.google.com/category/extensions"), None);
+        assert!(is_store("https://chromewebstore.google.com/category/extensions") && !is_store("https://chromewebstore.google.com.evil.at/"));
         assert_eq!(parse(&format!("https://chromewebstore.google.com.evil.at/detail/x/{ID}")), None);
         assert_eq!(parse(&format!("http://chromewebstore.google.com/detail/x/{ID}")), None);
     }

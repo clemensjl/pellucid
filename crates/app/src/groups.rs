@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{collections::{HashMap, HashSet}, time::{Duration, Instant, SystemTime}};
 
-use crate::{ai_bridge, browser::{Browser, START, Tab}, ipc::Reply, mini, page, pdf, split};
+use crate::{ai_bridge, browser::{Browser, START, Tab}, icons, ipc::Reply, mini, page, pdf, split};
 
 /// Namen der Farben, die Werte dazu stehen in `ui/tokens.css`.
 const COLORS: [&str; 8] = ["blue", "teal", "green", "amber", "red", "pink", "violet", "gray"];
@@ -22,13 +22,16 @@ pub struct Groups {
     /// Zuletzt gelöschte weggelegte Gruppe mit ihrem Platz, für „Rückgängig“.
     dropped: Option<(usize, Aside)>,
     last: u32,
+    /// Kennung des zuletzt Geschlossenen, siehe `Closed`.
+    shut: u32,
 }
 
 /// Was beim Schließen verschwindet und wieder geöffnet werden kann: ein Tab oder eine ganze Gruppe.
-pub struct Closed { tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool }
+pub struct Closed { id: u32, time: u64, tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool }
 impl Closed {
     /// Adresse und Titel der Tabs.
     pub fn pages(&self) -> impl Iterator<Item = (&str, &str)> { self.tabs.iter().map(page_of) }
+    pub fn icons(&self) -> impl Iterator<Item = String> { self.tabs.iter().map(icons::saved) }
     /// Kennung, wenn hier eine ganze Gruppe zuging.
     pub fn whole(&self) -> Option<u32> { self.group.as_ref().filter(|_| self.whole).map(|g| g.0) }
     pub fn label(&self) -> Label { self.group.as_ref().map_or_else(Label::default, |g| Label { name: g.1.clone(), color: g.2.clone() }) }
@@ -57,6 +60,8 @@ impl Groups {
         let used = |c: &&str| self.list.iter().filter(|g| g.color == **c).count();
         COLORS.into_iter().min_by_key(used).unwrap_or("blue").into()
     }
+    /// Kennung, Name und Farbe der offenen Gruppen.
+    pub fn names(&self) -> Vec<(u32, String, String)> { self.list.iter().map(|g| (g.id, g.name.clone(), g.color.clone())).collect() }
     /// Für die Oberfläche.
     pub fn json(&self) -> Value { json!(self.list.iter().map(|g| json!({"id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed})).collect::<Vec<_>>()) }
     pub fn aside_json(&self) -> Value { json!(self.aside.iter().map(|a| json!({"id": a.id, "name": a.name, "color": a.color, "time": a.time, "count": a.tabs.len(), "title": a.tabs.first().map_or("", |t| t["title"].as_str().unwrap_or_default())})).collect::<Vec<_>>()) }
@@ -69,9 +74,10 @@ impl Groups {
     pub fn aside_pages(&self) -> impl Iterator<Item = (u32, Label, usize, &str, &str)> {
         self.aside.iter().flat_map(|a| a.tabs.iter().enumerate().map(|(i, t)| { let (url, title) = page_of(t); (a.id, Label { name: a.name.clone(), color: a.color.clone() }, i, url, title) }))
     }
+    pub fn icons(&self) -> impl Iterator<Item = String> { self.aside.iter().flat_map(|a| a.tabs.iter().map(icons::saved)) }
     pub fn place(&self, id: u32) -> Option<usize> { self.list.iter().position(|g| g.id == id) }
 
-    /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in 0.2, bleibt es leer.
+    /// Liest die Gruppen einer Sitzung und gibt ihre neuen Kennungen in derselben Reihenfolge. Fehlt alles, wie in Vorabversionen, bleibt es leer.
     pub fn restore(&mut self, session: &Value) -> Vec<u32> {
         session["groups"].as_array().into_iter().flatten().map(|g| self.add(name(g["name"].as_str().unwrap_or_default()), color(g["color"].as_str().unwrap_or_default()).unwrap_or("gray").into(), g["collapsed"] == true)).collect()
     }
@@ -113,7 +119,12 @@ pub fn tidy(b: &mut Browser) {
     b.tabs.sort_by_key(|t| at.get(&t.id).copied().unwrap_or(usize::MAX));
 }
 
-pub fn record(t: &Tab) -> Value { json!({"url": t.url, "title": t.title, "favicon": t.favicon, "pinned": t.pinned}) }
+pub fn record(t: &Tab) -> Value {
+    let url = t.goal();
+    // Titel und Symbol eines leeren Fensters stammen von der Website, die es geöffnet hat, nicht von seinem Ziel.
+    let (title, favicon) = if url == t.url { (t.title.as_str(), t.favicon.as_str()) } else { ("", "") };
+    json!({"url": url, "title": title, "favicon": favicon, "pinned": t.pinned})
+}
 
 /// Setzt aufgehobene Tabs wieder in die Leiste. Laden tun sie erst, wenn man sie ansieht.
 fn revive(b: &mut Browser, tabs: &[Value], at: usize, group: u32) -> Vec<u32> {
@@ -155,7 +166,32 @@ fn close_all(b: &mut Browser, ids: &[u32]) {
 /// Merkt sich einen einzelnen Tab, bevor er zugeht.
 pub fn closing(b: &mut Browser, tab: &Tab, at: usize) {
     let group = b.groups.list.iter().find(|g| g.id == tab.group).map(|g| (g.id, g.name.clone(), g.color.clone()));
-    b.closed.push(Closed { tabs: vec![record(tab)], at, group, whole: false });
+    shut(b, vec![record(tab)], at, group, false);
+}
+
+fn shut(b: &mut Browser, tabs: Vec<Value>, at: usize, group: Option<(u32, String, String)>, whole: bool) {
+    b.groups.shut += 1;
+    b.closed.push(Closed { id: b.groups.shut, time: now(), tabs, at, group, whole });
+}
+/// So viele zeigt die Liste „Kürzlich geschlossen“.
+const RECENT: usize = 25;
+/// Kürzlich geschlossen, das Neueste zuerst.
+pub fn closed(b: &Browser) -> Value {
+    b.closed.iter().rev().filter(|c| !c.tabs.is_empty()).take(RECENT).map(|c| {
+        let label = c.label();
+        json!({"id": c.id, "time": c.time, "url": c.tabs[0]["url"], "title": c.tabs[0]["title"], "favicon": c.tabs[0]["favicon"], "count": c.tabs.len(), "whole": c.whole, "name": label.name, "color": label.color})
+    }).collect()
+}
+/// Öffnet genau diesen Eintrag wieder.
+pub fn reopen_entry(b: &mut Browser, id: u32) {
+    if let Some(i) = b.closed.iter().position(|c| c.id == id) { restore_closed(b, i, None) }
+}
+/// Mit dem Verlauf verschwindet auch, was seither zuging (ms seit 1970).
+pub fn forget_closed(b: &mut Browser, since: u64) {
+    b.closed.retain(|c| c.time < since);
+    b.changed();
+    // Gleich, nicht erst in zwei Sekunden: Ein eben geschlossener Tab soll auch nicht in der Sitzung bleiben.
+    b.save_now();
 }
 
 /// „Tab wieder öffnen“, mit `group` genau diese geschlossene Gruppe.
@@ -223,7 +259,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let tabs = split::whole(b, &tabs);
     match cmd {
         "group.new" => {
-            let Some(first) = tabs.first().copied() else { return reply.send(Err("Kein Tab".into())) };
+            let Some(first) = tabs.first().copied() else { return reply.send(Err("err.tab_gone".into())) };
             let color = args["color"].as_str().and_then(color).map_or_else(|| b.groups.free_color(), Into::into);
             let id = b.groups.add(name(args["name"].as_str().unwrap_or_default()), color, false);
             join(b, &tabs, id);
@@ -234,7 +270,7 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             return reply.send(Ok(json!(id)));
         }
         "group.add" => {
-            if b.groups.find(id).is_none() { return reply.send(Err("Die Gruppe gibt es nicht mehr".into())) }
+            if b.groups.find(id).is_none() { return reply.send(Err("err.group_gone".into())) }
             // Angehängt wird hinten.
             let end = b.tabs.iter().filter(|t| !tabs.contains(&t.id)).take_while(|t| t.group != id).count() + b.tabs.iter().filter(|t| t.group == id && !tabs.contains(&t.id)).count();
             join(b, &tabs, id);
@@ -294,7 +330,7 @@ fn put_away(b: &mut Browser, id: u32, aside: bool) {
     let mut tabs: Vec<Value> = b.tabs.iter().filter(|t| t.group == id).map(record).collect();
     split::mark(b, &ids, &mut tabs);
     let (name, color) = (g.name.clone(), g.color.clone());
-    if !aside { b.closed.push(Closed { tabs, at, group: Some((id, name, color)), whole: true }) }
+    if !aside { shut(b, tabs, at, Some((id, name, color)), true) }
     else { b.groups.aside.insert(0, Aside { id, name, color, time: now(), tabs }) }
     close_all(b, &ids);
 }

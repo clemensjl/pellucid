@@ -2,7 +2,7 @@ import { h, icon, empty, toast, flush, hostOf, locale } from './kit.js';
 import { frame, group, dayName, lift } from './list.js';
 import { state as line } from './rows.js';
 
-const size = (n) => { let i = 0; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toLocaleString(locale(), { maximumFractionDigits: i > 1 && n < 100 ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`; };
+const size = (n) => { let i = 0; while (n >= 1000 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString(locale(), { maximumFractionDigits: i > 1 && n < 100 ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`; };
 
 export function render(root, ctx) {
   const { call, t } = ctx;
@@ -14,7 +14,7 @@ export function render(root, ctx) {
   function row(d) {
     const live = d.state === 'running' || d.state === 'paused', part = d.total > 0 ? Math.min(1, d.received / d.total) : 0;
     const info = live ? `${d.total > 0 ? t('downloads.of', { a: size(d.received), b: size(d.total) }) : size(d.received)}${d.state === 'paused' ? `, ${t('downloads.paused')}` : d.unknown ? `, ${t('downloads.unknown')}` : ''}`
-      : d.state === 'failed' ? t('downloads.failed') : `${size(d.total || d.received)}, ${hostOf(d.url)}`;
+      : d.state === 'failed' ? t('downloads.failed') : `${size(d.total || d.received)}, ${d.instead ? t('downloads.instead', { dir: d.instead }) : hostOf(d.url)}`;
     const el = h('div.pg-item.pg-file', { 'data-id': d.id },
       h('button.pg-item-main', { title: d.name, disabled: d.state !== 'done', onclick: () => run('download.open', d.id) }, icon('file'),
         h('div', {}, h('span.pg-item-title', {}, d.name), live && h('div.pg-bar' + (d.state === 'paused' ? '.paused' : ''), { role: 'progressbar', 'aria-label': d.name, 'aria-valuenow': Math.round(part * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `scale:${part} 1` })),
@@ -38,7 +38,8 @@ export function render(root, ctx) {
 
   function draw() {
     const hits = shown();
-    if (!hits.length) return body.replaceChildren(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : empty('folder', t('downloads.empty'), t('downloads.empty_text')));
+    if (!hits.length) return body.replaceChildren(query ? empty('search', t('pg.none'), t('pg.none_text', { q: query })) : h('div', {}, empty('folder', t('downloads.empty'), t('downloads.empty_text')),
+      h('div', { style: 'text-align:center;margin-top:-52px' }, h('button.pg-btn', { onclick: () => run('download.folder') }, t('downloads.open_folder')))));
     const live = (d) => d.state === 'running' || d.state === 'paused';
     const parts = Map.groupBy(hits, (d) => (live(d) ? t('downloads.running') : d.time ? dayName(d.time, t) : t('downloads.earlier')));
     const first = t('downloads.running');

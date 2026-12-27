@@ -107,7 +107,7 @@ impl Chat {
         self.remember(turn.text, &shown);
         result?;
         turn.cancel.check()?;
-        if shown.trim().is_empty() { return Err(Error::new("other", turn.lang.pick("Das Modell hat nichts geantwortet.", "The model gave no answer."))) }
+        if shown.trim().is_empty() { return Err(Error::new("other", turn.lang.pick("Das Modell hat nichts geantwortet.", "The model didn’t respond."))) }
         Ok(())
     }
 
@@ -123,7 +123,7 @@ impl Chat {
         for (n, id) in ids.iter().enumerate() {
             turn.cancel.check()?;
             let title = all.iter().find(|t| t.id == *id).map(|t| guard::tidy(&t.title, 60)).unwrap_or_default();
-            let label = format!("{} „{title}“", turn.lang.pick("Liest", "Reads"));
+            let label = if turn.lang == Lang::De { format!("Liest „{title}“") } else { format!("Read “{title}”") };
             turn.events.step(n as u32, &label, "running");
             match turn.host.read(*id) {
                 Ok(page) => {

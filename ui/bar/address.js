@@ -2,9 +2,10 @@
 import { call, on } from '../ipc.js';
 import { t } from '../i18n.js';
 import { state, activeTab, internal, extensionOf } from './state.js';
-import { icon, engine, hostOf } from './icons.js';
+import { icon, engine, hostOf, ownerOf } from './icons.js';
 import { open, post, close, showing, toggle } from './float.js';
 import { select, titleOf } from './tabs.js';
+import { alike, continues, target } from './match.js';
 
 const $ = (id) => document.getElementById(id);
 const box = $('address'), input = $('addr'), shown = $('shown'), lead = $('lead'), site = $('site'), symbol = $('engine'), star = $('star'), chips = $('chips');
@@ -25,33 +26,35 @@ let soon = 0;
 
 // ---- Anzeige
 
-const urlOf = (tab) => (internal(tab) && !/settings|history|bookmarks|downloads|extensions/.test(tab?.url ?? '') ? '' : tab?.url ?? '');
+// Ein Name vor dem @ sieht aus wie die Website, ist aber nur eine Anmeldung.
+const urlOf = (tab) => (!tab || tab.url.startsWith('pellucid:start') ? '' : (tab?.url ?? '').replace(/^(https?:\/\/)[^/?#]*@/, '$1'));
 let drawn = '';
 export function draw() {
   const tab = activeTab();
   if (!tab) return;
   const url = urlOf(tab);
-  const key = `${tab.id}|${url}|${tab.failed ?? ''}`;
+  const key = `${tab.id}|${url}|${tab.failed ?? ''}|${tab.safety ?? ''}`;
   if (key === drawn) return;
   drawn = key;
   if (!active) input.value = url;
   const inner = internal(tab);
   shown.classList.toggle('empty', !url);
-  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? (hostOf(url) || url);
-  const local = inner || /^(file|about|view-source|chrome-extension):/.test(url) || /^http:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/.test(url);
-  const bad = !local && url.startsWith('http:');
+  shown.textContent = !url ? t('addr.empty') : inner ? titleOf(tab) : extensionOf(url)?.name ?? ownerOf(url);
+  // Das Schloss kommt nur, wenn die Verbindung wirklich in Ordnung ist. `https://` allein reicht nicht.
+  const safe = !inner && tab.safety === 'secure', bad = !inner && !safe && !!tab.safety;
   lead.classList.toggle('bad', bad);
-  const pic = icon(!url ? 'search' : bad ? 'warn' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : local ? 'file' : 'lock');
+  const pic = icon(!url ? 'search' : bad ? 'lockoff' : inner ? { history: 'history', bookmarks: 'bookmarks', downloads: 'download', extensions: 'puzzle', licenses: 'file' }[url.slice(9)] ?? 'settings' : extensionOf(url) ? 'puzzle' : safe ? 'lock' : /^https?:/.test(url) ? 'globe' : 'file');
   site.replaceChildren(pic);
   if (bad) {
     const s = document.createElement('span');
     s.textContent = t('addr.insecure');
     site.append(s);
   }
-  lead.title = lead.ariaLabel = t(bad ? 'addr.insecure' : local ? 'addr.info' : 'addr.secure');
+  lead.title = lead.ariaLabel = t(bad ? 'addr.insecure' : safe ? 'addr.secure' : 'addr.info');
   box.classList.toggle('inner', inner);
   marked(false);
-  if (!inner) call('bookmark.has', { url }).then((yes) => { if (activeTab()?.url === url) marked(yes); }, () => {});
+  const whole = tab.url;
+  if (!inner) call('bookmark.has', { url: whole }).then((yes) => { if (activeTab()?.url === whole) marked(yes); }, () => {});
 }
 function marked(yes) {
   if (star.set === yes) return;
@@ -171,11 +174,12 @@ function build() {
   const found = results
     .filter((r) => r.kind !== 'search' && matches(r, low))
     .map((r) => ({ kind: r.kind, icon: { history: 'history', bookmark: 'star' }[r.kind] ?? 'globe', title: r.title || bare(r.url), note: bare(r.url), url: r.url, fill: r.fill }));
-  const best = grow ? found.find((r) => r.fill && r.fill.length > low.length && r.fill.toLowerCase().startsWith(low)) : null;
   // Der eigene Text steht nicht doppelt da, wenn er genau ein Treffer ist.
-  const same = found.find((r) => r.url && bare(r.url).toLowerCase() === bare(text).toLowerCase());
+  const same = found.find((r) => r.url && alike(r.url, text));
+  // War genau diese Adresse schon offen, ist sie gemeint und keine längere.
+  const best = grow && !(same && address) ? found.find((r) => r.fill && continues(typed, r.fill, r.url)) : null;
   const rest = found.filter((r) => r !== best && r !== same);
-  const head = [...(best ? [best, own] : [same && address ? { ...same, text } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
+  const head = [...(best ? [best, own] : [same && address ? { ...same, text, fill: '', go: target(text, same.url) } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
   // Unten bleibt Platz für die Suchmaschine. So schiebt ihre spätere Antwort nie etwas beiseite.
   rows = [...head.slice(0, state.settings.search_suggest ? HEAD : ROWS), ...tail(low)].slice(0, ROWS);
   at = 0;
@@ -260,7 +264,8 @@ function query() {
 input.addEventListener('input', (e) => {
   typed = input.value;
   if (e.isComposing) return;
-  grow = !e.inputType.startsWith('delete');
+  // Eine eingefügte Adresse ist fertig, da gehört nichts dahinter.
+  grow = !/^delete|^insertFrom(Paste|Drop)/.test(e.inputType);
   query();
 });
 input.addEventListener('compositionend', () => { typed = input.value; grow = false; query(); });
@@ -278,13 +283,20 @@ function step(by) {
 }
 function choose(index, newTab = false) {
   const row = rows[index];
-  const text = row ? row.url || row.text || row.title : input.value;
+  const text = row ? row.go || row.url || row.text || row.title : input.value;
   if (!text.trim()) return;
   if (row?.kind === 'tab' && !newTab) { leave(); return select(row.tab); }
   const tab = activeTab();
   leave();
   if (newTab) return call('tab.new', { url: text });
-  if (tab && !internal(tab)) shown.textContent = hostOf(isAddress(text) && !/^\w+:/.test(text) ? `https://${text}` : text) || text;
+  if (tab && !internal(tab)) {
+    shown.textContent = hostOf(isAddress(text) && !/^\w+:/.test(text) ? `https://${text}` : text) || text;
+    // Das Schloss gehört noch zur alten Seite.
+    lead.classList.remove('bad');
+    site.replaceChildren(icon('globe'));
+    lead.title = lead.ariaLabel = t('addr.info');
+    drawn = '';
+  }
   call('nav.go', { text });
 }
 async function remove(index) {
@@ -296,8 +308,7 @@ async function remove(index) {
   if (moved) step(0);
   show();
   try {
-    const list = await call('history.list', { query: row.url, limit: 50 });
-    await Promise.all(list.filter((h) => h.url === row.url).map((h) => call('history.delete', { id: h.id })));
+    await call('history.delete', { url: row.url });
   } catch { /* Der Eintrag taucht dann beim nächsten Tippen wieder auf. */ }
 }
 
@@ -341,7 +352,7 @@ export async function bookmark() {
   } catch { return marked(known); }
   dispatchEvent(new Event('bookmarks-change'));
   toggle('bookmark', {
-    at: star, align: 'end', w: 320, h: 420,
+    at: star, align: 'end', w: 320, h: 520,
     data: { ...entry, folders: [...new Set(all.map((b) => b.folder).filter(Boolean))], known },
   });
 }

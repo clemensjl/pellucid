@@ -1,0 +1,14 @@
+name: Idea / Vorschlag
+description: Something is missing or could be better. / Etwas fehlt oder könnte besser sein.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what's getting in the way? / Was möchtest du tun, und was steht im Weg?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work? / Wie könnte es gehen?

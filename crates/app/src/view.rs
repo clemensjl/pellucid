@@ -2,11 +2,11 @@
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use windows::{
-    Win32::{Foundation::{HWND, RECT}, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
+    Win32::{Foundation::{HWND, POINT, RECT}, Graphics::Gdi::*, UI::{Shell::SHCreateMemStream, WindowsAndMessaging::*}},
     core::{Interface, PCWSTR, PWSTR, Result},
 };
 
-use crate::{assets, browser::Browser, ui_thread, wide, window};
+use crate::{assets, browser::Browser, icons, private, ui_thread, wide, window};
 
 pub struct View {
     host: HWND,
@@ -15,7 +15,15 @@ pub struct View {
     /// Zuletzt gesetzt. Dieselbe Größe noch einmal zu setzen kostet beim Tabwechsel Bilder.
     at: Cell<Option<RECT>>,
     shown: Cell<Option<bool>>,
+    hole: Cell<Option<Hole>>,
+    /// So viel ist rechts verdeckt, in Pixeln.
+    cover: Cell<i32>,
 }
+
+/// Ausschnitt oben rechts in einer Seite. Darin liegt die Oberfläche frei, die immer unter den Seiten steht.
+/// Gemessen von der rechten oberen Ecke, in Pixeln.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Hole { pub top: i32, pub right: i32, pub w: i32, pub h: i32, pub round: i32 }
 
 impl Drop for View {
     fn drop(&mut self) {
@@ -39,10 +47,12 @@ pub fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
 pub static OWN_PROFILE: AtomicBool = AtomicBool::new(true);
 fn controller(env: &ICoreWebView2Environment, host: HWND, ui: bool, handler: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) -> Result<()> {
     unsafe {
-        if !ui || !OWN_PROFILE.load(Ordering::Relaxed) { return env.CreateCoreWebView2Controller(host, handler) }
+        let own = ui && OWN_PROFILE.load(Ordering::Relaxed);
+        if !own && !private::on() { return env.CreateCoreWebView2Controller(host, handler) }
         let env: ICoreWebView2Environment10 = env.cast()?;
         let options = env.CreateCoreWebView2ControllerOptions()?;
-        options.SetProfileName(UI_PROFILE)?;
+        if own { options.SetProfileName(UI_PROFILE)? }
+        options.SetIsInPrivateModeEnabled(private::on())?;
         env.CreateCoreWebView2ControllerWithOptions(host, &options, handler)
     }
 }
@@ -71,7 +81,7 @@ impl View {
                     let c2: ICoreWebView2Controller2 = controller.cast()?;
                     unsafe { c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 })? };
                 }
-                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None) })
+                Ok(View { host, controller, web, at: Cell::new(None), shown: Cell::new(None), hole: Cell::new(None), cover: Cell::new(0) })
             });
             if view.is_err() { unsafe { _ = DestroyWindow(host) } }
             if let Some(done) = done.take() {
@@ -93,14 +103,47 @@ impl View {
             _ = SetWindowPos(self.host, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
             _ = self.controller.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
         }
+        if self.hole.get().is_some() || self.cover.get() > 0 { self.cut() }
+    }
+
+    pub fn hole(&self, hole: Option<Hole>) {
+        if self.hole.replace(hole) != hole { self.cut() }
+    }
+    /// Lässt rechts einen Streifen für die Oberfläche frei, ohne die Seite schmaler zu machen.
+    pub fn cover(&self, w: i32) {
+        if self.cover.replace(w) != w { self.cut() }
+    }
+    fn cut(&self) {
+        unsafe {
+            let (hole, cover) = (self.hole.get(), self.cover.get());
+            if hole.is_none() && cover == 0 { _ = SetWindowRgn(self.host, None, true); return }
+            let c = window::client(self.host);
+            let all = CreateRectRgn(0, 0, (c.right - cover).max(0), c.bottom);
+            if let Some(o) = hole {
+                let right = c.right - o.right;
+                let out = CreateRoundRectRgn(right - o.w, o.top, right + 1, o.top + o.h + 1, 2 * o.round, 2 * o.round);
+                _ = CombineRgn(Some(all), Some(all), Some(out), RGN_DIFF);
+                _ = DeleteObject(out.into());
+            }
+            // Danach gehört die Region Windows.
+            if SetWindowRgn(self.host, Some(all), true) == 0 { _ = DeleteObject(all.into()) }
+        }
     }
 
     /// Rückt nur den Rahmen, die Seite darin rechnet noch nicht neu. Danach gehört `bounds` gerufen.
     pub fn slide(&self, r: RECT) {
         self.at.set(None);
         unsafe { _ = SetWindowPos(self.host, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
+        if self.hole.get().is_some() || self.cover.get() > 0 { self.cut() }
     }
 
+    /// Ein Punkt der Seite auf dem Bildschirm. WebView2 nennt ihn in Pixeln ohne die Vergrößerung von Windows.
+    pub fn on_screen(&self, at: POINT) -> POINT {
+        let mut scale = 1.0;
+        if let Ok(c) = self.controller.cast::<ICoreWebView2Controller3>() { unsafe { _ = c.RasterizationScale(&mut scale) } }
+        let px = |v: i32| (f64::from(v) * scale).round() as i32;
+        window::to_screen(self.host, POINT { x: px(at.x), y: px(at.y) })
+    }
     pub fn parent(&self) -> HWND { unsafe { GetParent(self.host) }.unwrap_or_default() }
     /// Fläche in den Maßen, die sie jetzt hat, von dieser Ecke aus.
     pub fn place_in(&self, left: i32, top: i32) -> RECT {
@@ -109,6 +152,7 @@ impl View {
     }
     /// Zieht mitsamt der laufenden Seite in ein anderes Fenster um.
     pub fn move_to(&self, parent: HWND, on_top: bool) {
+        self.hole(None);
         unsafe {
             if self.parent() != parent { _ = SetParent(self.host, Some(parent)); }
             _ = SetWindowPos(self.host, Some(if on_top { HWND_TOP } else { HWND_BOTTOM }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -122,6 +166,12 @@ impl View {
             _ = self.controller.SetIsVisible(on);
             _ = ShowWindow(self.host, if on { SW_SHOWNA } else { SW_HIDE });
         }
+    }
+
+    /// Die Seite hält sich für gezeigt, ihr Fenster bleibt verborgen. Das nächste `show` gilt danach auf jeden Fall.
+    pub fn pretend(&self, on: bool) {
+        self.shown.set(None);
+        unsafe { _ = self.controller.SetIsVisible(on) };
     }
 
     /// Meldet die sichtbare Seite noch einmal als gezeigt. Erweiterungen halten den zuletzt gezeigten Tab für den aktiven.
@@ -161,9 +211,11 @@ impl View {
         unsafe { _ = self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
     }
 
-    pub fn navigate(&self, url: &str) {
+    pub fn navigate(&self, url: &str) { self.starts(url); }
+    /// `false`: Mit dieser Adresse fängt WebView2 gar nicht erst an.
+    pub fn starts(&self, url: &str) -> bool {
         let url = wide(url);
-        unsafe { _ = self.web.Navigate(PCWSTR(url.as_ptr())) };
+        unsafe { self.web.Navigate(PCWSTR(url.as_ptr())) }.is_ok()
     }
 
     pub fn send(&self, json: &str) {
@@ -209,9 +261,10 @@ impl View {
                     let Some(args) = args else { return Ok(()) };
                     let request = args.Request()?;
                     let uri = text(|p| request.Uri(p));
+                    if icons::serve(&uri, &args, &env)? { return Ok(()) }
                     let (body, status, head) = match assets::load(&uri) {
                         Some((bytes, mime)) => (bytes, 200, format!(
-                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+                            "Content-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
                         )),
                         None => (Default::default(), 404, String::new()),
                     };
@@ -246,7 +299,8 @@ impl View {
                     let Some(args) = args else { return Ok(()) };
                     if text(|p| args.Source(p)).starts_with(assets::ORIGIN) {
                         let json = text(|p| args.WebMessageAsJson(p));
-                        ui_thread::later(move |b| crate::ipc::receive(b, &json, from_overlay));
+                        let files = crate::open_file::dropped(&args);
+                        ui_thread::later(move |b| if files.is_empty() { crate::ipc::receive(b, &json, from_overlay) } else { crate::open_file::open_dropped(b, &files) });
                     }
                     Ok(())
                 })),

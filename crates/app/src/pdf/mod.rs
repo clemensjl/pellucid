@@ -2,19 +2,19 @@
 //! Hier hängt beides zusammen: Woher die Datei kommt, wer sie zeigt und was die Anzeige darf. Siehe `docs/pdf.md`.
 //!
 //! Die Anzeige liegt im Tab der Website, aber auf einer eigenen Adresse. Nur von dort nimmt `watch_messages` Befehle an.
+mod drafts;
 mod files;
 mod http;
 mod net;
 
 use pellucid_ai::Snapshot;
-use pellucid_pdf::{host::{Message, Worker}, library, stream::Stream};
+use pellucid_pdf::{base::{Base, Seal}, host::{Message, Worker}, library, stream::Stream};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    fs::File,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}},
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU32, Ordering}},
     time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -48,9 +48,18 @@ type Then = Box<dyn FnOnce(&mut Browser)>;
 
 #[derive(Clone)]
 enum Source {
-    File { file: Arc<File>, len: u64 },
-    Net { stream: Arc<Mutex<Stream>>, stop: Arc<AtomicBool> },
+    File(Arc<Base>),
+    /// `mark`: Prüfsumme des Inhalts, sobald sie jemand gebraucht hat.
+    Net { stream: Arc<Mutex<Stream>>, stop: Arc<AtomicBool>, mark: Arc<OnceLock<String>> },
 }
+
+impl Source {
+    /// Ist noch, was der PDF-Prozess liest, dasselbe wie beim Öffnen? Ein anderes Programm kann in dieselbe Datei schreiben.
+    fn intact(&self) -> bool { match self { Source::File(base) => base.intact(), Source::Net { .. } => true } }
+}
+/// Ein angehängtes PDF: Nummer, Inhalt, Herkunft und Prüfsumme.
+#[derive(Clone)]
+struct Extra { nr: u32, stream: Arc<Stream>, path: PathBuf, mark: String }
 
 pub struct Doc {
     id: u64,
@@ -90,8 +99,19 @@ pub struct Doc {
     /// Wohin es geht, sobald die Frage nach den Änderungen beantwortet ist.
     next: Option<String>,
     password: Option<String>,
-    extra: Vec<(u32, Arc<Stream>)>,
+    extra: Vec<Extra>,
     napping: bool,
+    /// Die Datei gibt es nicht mehr. Die Anzeige sagt das.
+    lost: bool,
+    /// Die gespeicherte Fassung, sobald es eine gibt. Ihr gehört der Tab dann.
+    file: Option<(PathBuf, Seal)>,
+    /// Nach einem Entwurf ist gefragt. Vorher schreibt niemand darüber.
+    offered: bool,
+    /// Auf der Platte liegt ein Entwurf dieses Dokuments.
+    draft: bool,
+    draft_due: bool,
+    /// Dass ein anderes Programm die Datei geändert hat, ist schon gesagt.
+    stale: bool,
 }
 
 #[derive(Default)]
@@ -142,10 +162,12 @@ fn unescape(s: &str) -> String {
 }
 /// Vor der Kennung darf Fremdes stehen, so halten es auch andere Programme. `head` sind die ersten 1024 Bytes.
 fn is_head(head: &[u8]) -> bool { head.windows(5).any(|w| w == b"%PDF-") }
+/// Name für ein PDF, das keinen mitbringt.
+fn untitled() -> String { if crate::browser::language().starts_with("de") { "Dokument.pdf" } else { "Document.pdf" }.into() }
 fn name_of(url: &str) -> String {
     let part = url.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
     let name = unescape(part);
-    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { "Dokument.pdf".into() } else { name }
+    if url.starts_with("blob:") || url.starts_with("data:") || name.trim().is_empty() { untitled() } else { name }
 }
 
 fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -> u64 {
@@ -155,7 +177,7 @@ fn create(b: &mut Browser, tab: u32, url: &str, name: String, only_here: bool) -
     b.pdf.past.insert(id, (tab, url.into(), only_here));
     b.pdf.docs.insert(tab, Doc {
         id, url: url.into(), name, only_here, source: None, worker: None, run: 0, buffer: None, booted: false, asked: false, shown: false, ready: false, queue: vec![],
-        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false,
+        waiting: HashMap::new(), find: None, zoom: None, percent: 100, dirty: false, steps: vec![], kept: 0, typing: false, fallen: false, fell: None, saving: false, after: None, next: None, password: None, extra: vec![], napping: false, lost: false, file: None, offered: false, draft: false, draft_due: false, stale: false,
     });
     id
 }
@@ -189,13 +211,10 @@ fn begin(b: &mut Browser, tab: u32, url: &str) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let id = create(b, tab, url, name, false);
     launch(b, tab, id, move || {
-        use std::os::windows::fs::OpenOptionsExt;
-        // Andere dürfen die Datei weiter ändern, ersetzen und löschen.
-        let file = std::fs::OpenOptions::new().read(true).share_mode(7).open(&path).ok()?;
+        let base = Base::open(&path)?;
         let mut head = [0; 1024];
-        let n = std::os::windows::fs::FileExt::seek_read(&file, &mut head, 0).ok()?;
-        let len = file.metadata().ok()?.len();
-        (is_head(head.get(..n)?) && len <= pellucid_pdf::stream::MOST as u64).then(|| Source::File { file: Arc::new(file), len })
+        let n = std::os::windows::fs::FileExt::seek_read(&base.file, &mut head, 0).ok()?;
+        (is_head(head.get(..n)?) && base.len <= pellucid_pdf::stream::MOST as u64).then(|| Source::File(Arc::new(base)))
     });
     true
 }
@@ -208,36 +227,44 @@ pub fn open(b: &mut Browser, tab: u32, url: &str) {
         return show(b, tab);
     }
     if doc(b, tab).is_some_and(|d| !d.shown) { drop_doc(b, tab) }
-    if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) }
+    if b.tab(tab).and_then(|t| t.view.as_ref()).is_some_and(|v| !v.starts(url)) { crate::page::safety::stays(b, tab) }
 }
 /// Zeigt die Anzeige, sobald Datei und View da sind.
 fn show(b: &mut Browser, tab: u32) {
     let Some(d) = b.pdf.docs.get(&tab).filter(|d| d.asked && d.ready && !d.shown) else { return };
     let (id, url, url_of) = (d.id, format!("{VIEW}{}", d.id), d.url.clone());
-    let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
+    let Some((view, under_way)) = b.tab(tab).and_then(|t| Some((t.view.as_ref()?, t.open.under_way()))) else { return };
     // Nur zwischen solchen Tabs gibt es `window.opener`, mit dem eine Website den anderen umleiten kann.
     let linked = b.tabs.iter().any(|t| t.id == tab && t.opener.is_some() || t.opener == Some(tab));
     SERVED.with_borrow_mut(|s| s.insert(tab, Served { id, linked, raw: None }));
-    // Dieselbe Datei noch einmal: Neu laden macht keinen Eintrag für „Zurück“.
+    // Dieselbe Datei noch einmal: Neu laden macht keinen Eintrag für „Zurück“. Das Skript prüft, wo es läuft,
+    // denn WebView2 führt es womöglich erst in der nächsten Seite aus. Ist schon eine unterwegs, geht es gar nicht.
     let now = text(|p| unsafe { view.web.Source(p) });
-    if now == url_of || viewer_id(&now).and_then(|n| b.pdf.past.get(&n)).is_some_and(|p| p.1 == url_of) { view.eval(&format!("location.replace({})", json!(url)), |_, _| {}) } else { view.navigate(&url) }
+    let again = now == url_of || viewer_id(&now).and_then(|n| b.pdf.past.get(&n)).is_some_and(|p| p.1 == url_of);
+    if !again || under_way { return view.navigate(&url) }
+    // Ein weggeräumtes PDF hinterlässt bei „Zurück“ und „Vor“ kurz eine Fehlerseite, die sich selbst anders nennt.
+    let from = json!([now, "chrome-error://chromewebdata/"]);
+    view.eval(&format!("location.href === {0} || {from}.includes(location.href) && (location.replace({0}), true)", json!(url)), move |b, went| {
+        if went == "false" && same(b, tab, id).is_some_and(|d| !d.shown) && let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(&url) }
+    });
 }
 
 /// Holt die Datei und startet den PDF-Prozess. `source` läuft im Hintergrund, `None` heißt: kein PDF.
 /// Die Anzeige lädt schon, während der Prozess noch startet.
 fn launch(b: &mut Browser, tab: u32, id: u64, source: impl FnOnce() -> Option<Source> + Send + 'static) {
+    let (dir, know) = (b.dir.clone(), b.pdf.book.is_some());
     let Some(d) = same(b, tab, id) else { return };
     d.run += 1;
-    let run = d.run;
-    let (dir, know) = (b.dir.clone(), b.pdf.book.is_some());
+    let (run, path) = (d.run, file_of(&d.url));
     background(move || {
         files::sweep(&dir);
         let source = source();
         let book = if know { Value::Null } else { files::load_book(&dir) };
         let good = source.is_some();
+        let lost = !good && path.is_some_and(|p| !p.exists());
         ui_thread::remote(move |b| {
             if b.pdf.book.is_none() { b.pdf.book = Some(book) }
-            arrived(b, tab, id, source);
+            arrived(b, tab, id, source, lost);
         });
         if !good { return }
         let worker = spawn(&dir, tab, id, run).map_err(|e| eprintln!("PDF: {e}")).ok();
@@ -256,7 +283,8 @@ static USED: AtomicU32 = AtomicU32::new(0);
 const SPARE_TIME: u32 = 120_000;
 
 fn fresh(dir: &Path) -> std::result::Result<(Worker, Owner), String> {
-    let dll = library::ready(dir)?;
+    // Die DLL bleibt bis zum Ende offen. Aus dem Ordner eines privaten Fensters wäre der dann nicht zu löschen, und sie verrät nichts.
+    let dll = library::ready(crate::private::home().unwrap_or(dir))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let owner = Owner::default();
     let of = owner.clone();
@@ -282,9 +310,14 @@ fn spawn(dir: &Path, tab: u32, id: u64, run: u32) -> std::result::Result<Worker,
     Ok(worker)
 }
 /// Die Datei ist da, oder es war keine.
-fn arrived(b: &mut Browser, tab: u32, id: u64, source: Option<Source>) {
+fn arrived(b: &mut Browser, tab: u32, id: u64, source: Option<Source>, lost: bool) {
     let env = b.env.clone();
     let Some(d) = same(b, tab, id) else { return };
+    if lost {
+        (d.lost, d.ready) = (true, true);
+        show(b, tab);
+        return boot(b, tab);
+    }
     let (Some(source), Some(env)) = (source, env) else {
         // Dann zeigt der eingebaute Viewer oder seine Fehlerseite, was ist.
         let url = d.url.clone();
@@ -306,13 +339,13 @@ fn start_worker(d: &mut Doc, worker: Worker, ops: &Value, turn: i64) {
         (order["pixels"], order["room"]) = (json!(worker.give_memory(section, true)), json!(ROOM));
     }
     match &d.source {
-        Some(Source::File { file, len, .. }) => (order["file"], order["len"]) = (json!(worker.give_file(file)), json!(len)),
+        Some(Source::File(base)) => (order["file"], order["len"]) = (json!(worker.give_file(&base.file)), json!(base.len)),
         Some(Source::Net { stream, .. }) => if let Ok(s) = stream.lock() {
             (order["stream"], order["stream2"]) = (json!(worker.give_memory(s.handle(), false)), json!(worker.give_memory(s.handle(), false)));
         },
         None => {}
     }
-    order["extra"] = d.extra.iter().map(|(n, s)| json!({"file": n, "handle": worker.give_memory(s.handle(), false)})).collect();
+    order["extra"] = d.extra.iter().map(|e| json!({"file": e.nr, "handle": worker.give_memory(e.stream.handle(), false)})).collect();
     worker.send(&order);
     d.worker = Some(worker);
 }
@@ -367,6 +400,8 @@ fn ask(b: &mut Browser, tab: u32, mut order: Value, done: impl FnOnce(&mut Brows
 
 /// Name der Datei, solange der Tab sie zeigt.
 pub fn name(b: &Browser, tab: u32) -> Option<String> { b.pdf.docs.get(&tab).filter(|d| d.shown).map(|d| d.name.clone()) }
+/// Eine Datei ist unterwegs in die Anzeige, die Seite davor geht gleich.
+pub fn coming(b: &Browser, tab: u32) -> bool { b.pdf.docs.get(&tab).is_some_and(|d| !d.shown) }
 /// Übersetzt die Adresse der Anzeige zurück in die der Datei.
 pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
     let Some(id) = viewer_id(&url) else {
@@ -391,7 +426,8 @@ pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
 fn again(b: &mut Browser, tab: u32, id: u64, url: &str) {
     if begin(b, tab, url) {
         if let Some(d) = doc(b, tab) { d.asked = true }
-        return show(b, tab);
+        // Die Seite ist da, im Tab steht das aber erst gleich. Vorher sähe `show` sie noch unterwegs.
+        return ui_thread::later(move |b| show(b, tab));
     }
     b.pdf.past.remove(&id);
     if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) }
@@ -458,7 +494,7 @@ pub fn hold_shutdown(b: &mut Browser) {
     UNSAVED.store(open, Ordering::Relaxed);
     unsafe {
         if !open { _ = ShutdownBlockReasonDestroy(b.hwnd); return }
-        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has changes that are not saved yet." });
+        let why = wide(if b.german() { "Ein PDF hat Änderungen, die noch nicht gespeichert sind." } else { "A PDF has unsaved changes." });
         _ = ShutdownBlockReasonCreate(b.hwnd, PCWSTR(why.as_ptr()));
     }
 }
@@ -505,6 +541,17 @@ pub fn may_quit(b: &mut Browser) -> bool {
     ask_leave(b, tab, "quit");
     false
 }
+/// Ab jetzt gehört der Tab der gespeicherten Datei: Titel, Adresse, Verlauf und Sitzung. Der Prozess arbeitet mit dem weiter,
+/// was er schon hat, darum bleibt auch das Rückgängigmachen.
+fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf, seal: Seal) {
+    drafts::forget(b, tab);
+    let (url, name) = (crate::browser::resolve(&path.to_string_lossy(), ""), path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let Some(d) = same(b, tab, id) else { return };
+    (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some((path, seal)));
+    b.pdf.past.insert(id, (tab, url.clone(), false));
+    b.patch(tab, |t| { t.open.is(&url); t.url = url; t.title = name.clone(); });
+    b.visited(tab, name);
+}
 /// Das Speichern ist durch. Hat jemand inzwischen schließen oder beenden wollen, geht das jetzt weiter, aber nur nach einem Erfolg.
 fn saved(b: &mut Browser, tab: u32, id: u64, good: bool) {
     let Some(d) = same(b, tab, id) else { return };
@@ -537,6 +584,7 @@ pub fn page_command(b: &mut Browser, tab: u32, cmd: &str, args: &Value, reply: R
             event(b, tab, json!({"ev": "zoom", "delta": args["delta"]}));
         }
         "page.zoom" => reply.send(Ok(json!({"percent": d.percent}))),
+        "page.save_as" => { event(b, tab, json!({"ev": "press", "what": "save"})); reply.ok() }
         _ => { event(b, tab, json!({"ev": "print"})); reply.ok() }
     }
 }
@@ -546,6 +594,11 @@ pub fn command(b: &mut Browser, args: &Value, reply: Reply) {
     let known = args["what"].as_str().filter(|w| ["save", "highlight", "note", "draw", "sign", "side"].contains(w));
     if let Some(what) = known && shows(b, tab) { event(b, tab, json!({"ev": "press", "what": what})) }
     reply.ok();
+}
+/// Aus dem Rechtsklickmenü der Anzeige.
+pub fn menu(b: &mut Browser, tab: u32, what: &str) {
+    if !shows(b, tab) { return }
+    event(b, tab, if what == "print" { json!({"ev": "print"}) } else { json!({"ev": "press", "what": what}) });
 }
 pub fn shortcut(b: &mut Browser, tab: u32, name: &str) -> bool {
     let v = match name {
@@ -577,12 +630,12 @@ pub fn jump(b: &mut Browser, tab: u32, quote: &str) -> bool {
     event(b, tab, json!({"ev": "jump", "text": quote}));
     true
 }
-pub fn forget_places(b: &mut Browser) { files::forget_places(b) }
+pub fn forget_places(b: &mut Browser, since: u64) { files::forget_places(b, since); drafts::forget_since(b, since) }
 
 // ---- Die Anzeige
 
 /// Was die Anzeige direkt an den Prozess schicken darf. Alles andere entscheidet `receive`.
-const THROUGH: &[&str] = &["want", "text", "rects", "hits", "target", "outline", "find", "turn", "apply", "rebuild", "plain", "password"];
+const THROUGH: &[&str] = &["want", "text", "rects", "hits", "target", "outline", "find", "turn", "apply", "rebuild", "plain", "password", "ping"];
 
 pub fn attach(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;
@@ -602,8 +655,8 @@ pub fn attach(b: &Browser, tab: u32, view: &View) -> Result<()> {
         web.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             let Some(id) = viewer_id(&text(|p| args.Source(p))) else { return Ok(()) };
-            let json = text(|p| args.WebMessageAsJson(p));
-            ui_thread::later(move |b| receive(b, tab, id, json));
+            let (json, files) = (text(|p| args.WebMessageAsJson(p)), crate::open_file::dropped(&args));
+            ui_thread::later(move |b| if files.is_empty() { receive(b, tab, id, json) } else if same(b, tab, id).is_some() { crate::open_file::open_dropped(b, &files) });
             Ok(())
         })), &mut token)?;
     }
@@ -634,7 +687,7 @@ fn boot(b: &mut Browser, tab: u32) {
     let place = files::place(b, tab);
     let Some(d) = doc(b, tab).filter(|d| d.booted && d.ready) else { return };
     let hello = json!({"ev": "boot", "name": d.name, "url": d.url, "language": settings["language"], "system": system, "theme": settings["theme"], "place": place, "steps": d.steps, "kept": d.kept,
-        "total": match &d.source { Some(Source::File { len, .. }) => *len, _ => 0 }, "only_here": d.only_here, "local": matches!(d.source, Some(Source::File { .. }))});
+        "total": match &d.source { Some(Source::File(base)) => base.len, _ => 0 }, "only_here": d.only_here, "local": file_of(&d.url).is_some(), "lost": d.lost});
     let (buffer, queue) = (d.buffer.clone(), std::mem::take(&mut d.queue));
     let Some(v) = page(b, tab) else { return };
     if let (Some(buffer), Ok(web)) = (buffer, v.web.cast::<ICoreWebView2_17>()) {
@@ -664,8 +717,11 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             // Nach einem Absturz mit den Änderungen von vorher, sonst hat der Nutzer sie gerade verworfen.
             let fallen = std::mem::take(&mut d.fallen);
             let again = std::mem::replace(&mut d.booted, true) || fallen;
+            // Inzwischen gespeichert: Dann ist die gespeicherte Datei gemeint, nicht mehr das Original.
+            if again && !fallen && d.file.is_some() { d.dirty = false; reload(b, tab); return }
             if !fallen { (d.dirty, d.typing, d.kept) = (false, false, 0); d.steps.clear() }
             let ops = d.steps.iter().filter_map(Value::as_array).flatten().cloned().collect();
+            if !fallen { drafts::forget(b, tab) }
             boot(b, tab);
             if again { respawn(b, tab, id, ops, 0) }
         }
@@ -676,7 +732,11 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
             d.steps.truncate(v["keep"].as_u64().unwrap_or(0) as usize);
             d.steps.extend(v["add"].as_array().into_iter().flatten().cloned());
             (d.kept, d.dirty, d.typing) = (v["kept"].as_i64().unwrap_or(0), v["dirty"] == true, v["typing"] == true);
+            drafts::changed(b, tab, id);
         }
+        "draft" => drafts::offer(b, tab, id, v["id"].clone()),
+        "no_draft" => drafts::forget(b, tab),
+        "draft_later" => drafts::put_aside(b, tab),
         "signs" => {
             let list = files::signs(b);
             tell(b, tab, json!({"id": v["id"], "ok": list}).to_string());
@@ -699,17 +759,22 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         "sign" => files::keep_signs(b, &v["list"]),
         "save" => files::save(b, tab, id, &v),
         "append" => files::append(b, tab, id),
+        "retry" => _ = reload(b, tab),
+        "pick" => crate::open_file::ask(b, Some(tab)),
         "raw" => files::raw(b, tab, id, v["edited"] == true, |b, tab, url| event(b, tab, json!({"ev": "raw", "url": url}))),
         "builtin" => builtin(b, tab, id, v["edited"] == true),
         // Doch geblieben. Was andere PDFs schon verwerfen durften, ist noch da und gilt wieder als ungespeichert.
         "stay" => {
             d.next = None;
             b.pdf.then = None;
+            // Wer bleibt, wird beim nächsten Beenden auch wieder nach laufenden Downloads gefragt.
+            b.page.downloads.quit_confirmed = false;
             for d in b.pdf.docs.values_mut() { d.dirty = d.typing || d.steps.len() as i64 != d.kept }
         }
         "leave" => {
             (d.dirty, d.typing) = (false, false);
             let next = d.next.take();
+            drafts::forget(b, tab);
             match (v["why"].as_str(), next) {
                 (Some("quit"), _) => b.quit(),
                 (Some("then"), _) => if let Some((_, then)) = b.pdf.then.take_if(|t| t.0 == tab) { then(b) },
@@ -724,11 +789,16 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
 }
 fn respawn(b: &mut Browser, tab: u32, id: u64, ops: Value, turn: i64) {
     let dir = b.dir.clone();
-    let Some(d) = same(b, tab, id) else { return };
+    let Some(d) = same(b, tab, id).filter(|d| !d.lost) else { return };
     d.run += 1;
-    let run = d.run;
+    let (run, source) = (d.run, d.source.clone());
     dismiss(b, tab);
     background(move || {
+        // Auf einer fremden Fassung ergeben die Änderungen etwas anderes.
+        if source.is_some_and(|s| !s.intact()) {
+            let edited = ops.as_array().is_some_and(|o| !o.is_empty());
+            return ui_thread::remote(move |b| if same(b, tab, id).is_some_and(|d| d.run == run) { if edited { event(b, tab, json!({"ev": "stale", "stop": true})) } else { _ = reload(b, tab) } });
+        }
         let worker = spawn(&dir, tab, id, run);
         ui_thread::remote(move |b| match (worker, same(b, tab, id).filter(|d| d.run == run)) {
             (Ok(w), Some(d)) => start_worker(d, w, &ops, turn),
@@ -746,7 +816,7 @@ fn safe_link(url: &str) -> bool {
 fn builtin(b: &mut Browser, tab: u32, id: u64, edited: bool) {
     let Some(d) = same(b, tab, id) else { return };
     d.dirty = false;
-    let url = (!edited && !d.only_here).then(|| d.url.clone());
+    let url = (!edited && !d.only_here && d.file.is_none()).then(|| d.url.clone());
     b.pdf.plain.insert(tab);
     if let Some(url) = url { return open(b, tab, &url) }
     files::raw(b, tab, id, edited, |b, tab, url| if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) });
@@ -761,7 +831,7 @@ mod tests {
         assert_eq!(file_of("file://nas/docs/a b.pdf"), Some(PathBuf::from(r"\\nas\docs\a b.pdf")));
         assert!(file_of("file:///C:/a.html").is_none() && file_of("https://a.at/x.pdf").is_none());
         assert_eq!((viewer_id("pellucid-pdf://view/view?d=17"), viewer_id("https://view/view?d=17"), viewer_id("https://0.0.0.1/view?d=1")), (Some(17), None, None));
-        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), "Dokument.pdf".into()));
+        assert_eq!((name_of("https://a.at/x/Rechnung%201.pdf?y=/z"), name_of("blob:https://a.at/1-2")), ("Rechnung 1.pdf".into(), untitled()));
         assert!(safe_link("MAILTO:a@b.at") && !safe_link("javascript:1") && !safe_link("file:///c:/x"));
     }
 }

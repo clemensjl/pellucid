@@ -1,6 +1,6 @@
 // Anzeige für PDFs: Seiten legen, sichtbare Kacheln beim PDF-Prozess bestellen, hinzeichnen.
 // Alles Weitere (Text, Suche, Miniaturen, Bearbeiten) lädt nach dem ersten Bild. Siehe docs/pdf.md.
-import { t, add, setLanguage } from '/i18n.js';
+import { t, percent as share, add, setLanguage } from '/i18n.js';
 import { icon } from '/pdf/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,16 +24,20 @@ add({
   'pdf.loading': 'PDF wird geladen', 'pdf.loading.n': 'PDF wird geladen, {n} MB', 'pdf.broken': 'Dieses PDF ist beschädigt', 'pdf.broken.t': 'Die Datei lässt sich nicht lesen. Vielleicht wurde sie nicht vollständig heruntergeladen.',
   'pdf.net': 'Das PDF kam nicht vollständig an', 'pdf.net.t': 'Die Verbindung ist abgebrochen. Lade die Seite neu, um es noch einmal zu versuchen.', 'pdf.cut': 'Die Verbindung ist abgebrochen. Einige Seiten fehlen.',
   'pdf.crashed': 'Dieses PDF hat die Anzeige zum Absturz gebracht', 'pdf.crashed.t': 'Nur dieser Tab ist betroffen. Deine Änderungen sind noch da.', 'pdf.crashed.plain': 'Nur dieser Tab ist betroffen.',
+  'pdf.lost': '„{name}“ ist nicht mehr da', 'pdf.lost.t': 'Die Datei wurde verschoben, umbenannt oder gelöscht. Gesucht wurde sie hier: {path}', 'pdf.pick': 'Andere Datei öffnen',
   'pdf.gone': 'Dieses PDF ist nicht mehr da', 'pdf.gone.t': 'Es kam direkt aus einer Website und wurde nicht gespeichert. Öffne es dort noch einmal.',
+  'pdf.stale': 'Ein anderes Programm hat dieses PDF geändert', 'pdf.stale.t': 'Deine Änderungen passen nicht mehr dazu und lassen sich nicht speichern. Lade das PDF neu, um die neue Fassung zu sehen.', 'pdf.reload': 'Neu laden',
   'pdf.again': 'Erneut versuchen', 'pdf.builtin': 'Mit dem Standard-Viewer öffnen', 'pdf.locked': 'Dieses PDF ist mit einem Passwort geschützt', 'pdf.password': 'Passwort', 'pdf.wrong': 'Das Passwort stimmt nicht.', 'pdf.unlock': 'Öffnen',
 }, {
-  'pdf.page': 'Page', 'pdf.page.of': 'of {n}', 'pdf.page.n': 'Page {n}', 'pdf.pages': 'Pages and contents', 'pdf.out': 'Smaller', 'pdf.in': 'Larger', 'pdf.fit.width': 'Fit to width', 'pdf.fit.page': 'Show whole page',
-  'pdf.turn': 'Rotate view', 'pdf.search': 'Search in PDF', 'pdf.print': 'Print', 'pdf.save': 'Save', 'pdf.more': 'More', 'pdf.tools': 'PDF tools', 'pdf.percent': 'Zoom, {n} percent. Click for 100 percent',
-  'pdf.loading': 'Loading PDF', 'pdf.loading.n': 'Loading PDF, {n} MB', 'pdf.broken': 'This PDF is damaged', 'pdf.broken.t': 'The file can’t be read. It may not have been downloaded completely.',
-  'pdf.net': 'The PDF did not arrive completely', 'pdf.net.t': 'The connection was lost. Reload the page to try again.', 'pdf.cut': 'The connection was lost. Some pages are missing.',
+  'pdf.page': 'Page', 'pdf.page.of': 'of {n}', 'pdf.page.n': 'Page {n}', 'pdf.pages': 'Pages and contents', 'pdf.out': 'Zoom out', 'pdf.in': 'Zoom in', 'pdf.fit.width': 'Fit to width', 'pdf.fit.page': 'Fit to page',
+  'pdf.turn': 'Rotate view', 'pdf.search': 'Find in PDF', 'pdf.print': 'Print', 'pdf.save': 'Save', 'pdf.more': 'More', 'pdf.tools': 'PDF tools', 'pdf.percent': 'Zoom: {n}%. Click to reset to 100%',
+  'pdf.loading': 'Loading PDF', 'pdf.loading.n': 'Loading PDF, {n} MB', 'pdf.broken': 'This PDF is damaged', 'pdf.broken.t': 'Pellucid can’t read this file. It may not have downloaded completely.',
+  'pdf.net': 'This PDF didn’t load completely', 'pdf.net.t': 'The connection was lost. Reload the page to try again.', 'pdf.cut': 'The connection was lost. Some pages are missing.',
   'pdf.crashed': 'This PDF crashed the viewer', 'pdf.crashed.t': 'Only this tab is affected. Your changes are still here.', 'pdf.crashed.plain': 'Only this tab is affected.',
-  'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came straight from a website and was not saved. Open it there again.',
-  'pdf.again': 'Try again', 'pdf.builtin': 'Open with the standard viewer', 'pdf.locked': 'This PDF is protected with a password', 'pdf.password': 'Password', 'pdf.wrong': 'That password is not correct.', 'pdf.unlock': 'Open',
+  'pdf.lost': 'Can’t find “{name}”', 'pdf.lost.t': 'The file was moved, renamed, or deleted. Pellucid looked here: {path}', 'pdf.pick': 'Open another file',
+  'pdf.gone': 'This PDF is no longer available', 'pdf.gone.t': 'It came directly from a site and wasn’t saved. Open it there again.',
+  'pdf.stale': 'Another app changed this PDF', 'pdf.stale.t': 'Your changes no longer fit and can’t be saved. Reload the PDF to see the new version.', 'pdf.reload': 'Reload',
+  'pdf.again': 'Try again', 'pdf.builtin': 'Open in the built-in Edge viewer', 'pdf.locked': 'This PDF is password-protected', 'pdf.password': 'Password', 'pdf.wrong': 'Wrong password. Try again.', 'pdf.unlock': 'Open',
 });
 
 // ---- Fragen an den PDF-Prozess
@@ -62,6 +66,8 @@ function canvas(w, h) {
   const c = pool.length > 24 ? pool.shift() : document.createElement('canvas');
   c.width = w; c.height = h;
   c.setAttribute('aria-hidden', 'true');
+  // Setzt sich die Grafikkarte zurück, ist das Bild weg. Dann kommt es neu.
+  c.addEventListener('contextrestored', () => { const x = c.tile; if (x?.canvas === c) { x.canvas = null; c.remove(); soon(); } });
   return c;
 }
 function recycle(c) { c.remove(); if (pool.length < 32) pool.push(c); }
@@ -97,7 +103,7 @@ function paint(tile, offset) {
   c.getContext('2d', { alpha: false }).putImageData(new ImageData(new Uint8ClampedArray(memory, offset, tile.w * tile.h * 4), tile.w, tile.h), 0, 0);
   const d = devicePixelRatio;
   c.style.cssText = `left:${tile.x / d}px;top:${tile.y / d}px;width:${tile.w / d}px;height:${tile.h / d}px`;
-  tile.canvas = c;
+  tile.canvas = c; c.tile = tile; tile.failed = 0;
   l.el.append(c);
   if (!S.painted) { S.painted = true; performance.mark('pdf-first'); later(); }
 }
@@ -117,7 +123,7 @@ function came(k, good) {
   const tile = f.tile;
   if (tile) tile.key = 0;
   if (good !== null && tile && f.gen === generation) {
-    if (!good) tile.failed = true;
+    if (!good) tile.failed = (tile.failed ?? 0) + 1;
     else if (tile.extra) {
       extras.delete(tile.extra);
       const c = document.createElement('canvas');
@@ -131,7 +137,7 @@ function came(k, good) {
 
 /** Schickt die Wunschliste: Was fehlt, das Wichtigste zuerst. Was nicht mehr draufsteht, zeichnet der Prozess nicht mehr. */
 function order(list) {
-  if (!S.ready || !memory) return;
+  if (!S.ready || !memory || recovering) return;
   const want = [];
   for (const tile of list) {
     if (!tile.key) {
@@ -190,6 +196,11 @@ function fitted() {
   return S.fit === 'page' ? Math.min(w, h) : S.fit === 'width' ? w : Math.min(w, 1.25);
 }
 
+/** Stelle, die waagrecht in der Mitte steht, gemessen ab der Mitte der Seite. Ändert sich die Breite, bleibt sie dort. */
+let across = 0;
+const aside = () => { across = sheetW > scroller.clientWidth ? (scroller.scrollLeft + scroller.clientWidth / 2 - sheetW / 2) / S.scale : 0; };
+const center = () => { scroller.scrollLeft = sheetW / 2 + across * S.scale - scroller.clientWidth / 2; };
+
 let settle = 0, zooming = false;
 /** `x`, `y`: Punkt im Fenster der Seiten, der stehen bleibt. */
 export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
@@ -198,10 +209,12 @@ export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
   zoom = Math.min(maxZoom(), Math.max(.1, zoom));
   if (Math.abs(zoom - S.zoom) < 1e-4 && tops.length) return showZoom();
   const i = at(scroller.scrollTop + y), p = S.pages[i], old = S.scale;
-  const inside = p ? (scroller.scrollTop + y - tops[i]) / old : 0, across = (scroller.scrollLeft + x - sheetW / 2) / old;
+  const inside = p ? (scroller.scrollTop + y - tops[i]) / old : 0;
+  // Beim ersten Mal gibt es noch keine Stelle, dann steht die Seite in der Mitte.
+  const first = !sheetW, from = sheetW ? (scroller.scrollLeft + x - sheetW / 2) / old : 0;
   S.zoom = zoom; S.scale = zoom * 4 / 3;
   layout();
-  if (p) { scroller.scrollTop = tops[i] + inside * S.scale - y; scroller.scrollLeft = sheetW / 2 + across * S.scale - x; }
+  if (p) { scroller.scrollTop = tops[i] + inside * S.scale - y; if (first) center(); else { scroller.scrollLeft = sheetW / 2 + from * S.scale - x; aside(); } }
   zooming = true;
   clearTimeout(settle);
   settle = setTimeout(() => { zooming = false; draw(); }, 90);
@@ -212,7 +225,12 @@ export function setZoom(zoom, fit = null, x = scroller.clientWidth / 2, y = 0) {
 const STEPS = [.1, .25, .33, .5, .67, .75, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8];
 export function step(by) {
   if (!by) return setZoom(1);
-  setZoom(by > 0 ? STEPS.find((s) => s > S.zoom + .005) ?? 8 : STEPS.findLast((s) => s < S.zoom - .005) ?? .1);
+  const zoom = by > 0 ? STEPS.find((s) => s > S.zoom + .005) ?? 8 : STEPS.findLast((s) => s < S.zoom - .005) ?? .1, was = S.fit;
+  // Wer wieder dort landet, wo das PDF von selbst stand, hat nichts Eigenes gewählt. Dann passt es sich weiter an.
+  S.fit = 'auto';
+  const own = fitted();
+  S.fit = was;
+  setZoom(zoom, Math.abs(own - zoom) < .005 ? 'auto' : null);
 }
 
 export function goTo(i, y = null, smooth = false) {
@@ -280,7 +298,7 @@ export function draw() {
       for (let c = c0; c <= c1; c++) {
         const tile = near ? tileAt(l, c, r) : l.tiles.get(r * l.cols + c);
         if (!tile) continue;
-        if (tile.canvas || tile.failed) {
+        if (tile.canvas || tile.failed > 2) {
           // Weit weg: Speicher zurück.
           if (tile.canvas && !near && (end < -high * 1.2 || y > high * 2.4)) { recycle(tile.canvas); tile.canvas = null; }
           continue;
@@ -295,7 +313,33 @@ export function draw() {
   const byWay = (a, b) => a[0] - b[0];
   const all = [...list.sort(byWay), ...ahead.sort(byWay)].map((x) => x[1]);
   if (S.painted && all.length < 8) for (const e of extras) { if (all.length > 12) break; all.push(e.tile ??= { extra: e, page: e.page, full: [e.w, e.h], x: 0, y: 0, w: e.w, h: e.h, key: 0 }); }
-  order(all.filter((x) => !x.failed));
+  order(all.filter((x) => !(x.failed > 2)));
+  watch(list.map((x) => x[1]));
+}
+/** Fehlt lange etwas Sichtbares und meldet sich der Prozess nicht, obwohl er antwortet, ist die Bestellung verloren. Dann beginnt sie von vorn.
+ *  Wer nur langsam zeichnet, antwortet erst nach dem Bild und wird darum nicht gestört. */
+let watching = 0, heardAt = 0, recovering = false, missing = [];
+function watch(list) {
+  missing = list;
+  if (!list.length || !S.ready || S.early) { return; }
+  watching ||= setTimeout(async () => {
+    // Im Hintergrund zeichnet niemand die Liste neu, darum hier noch einmal nachsehen.
+    const quiet = () => performance.now() - heardAt > 1200 && missing.some((x) => !x.canvas && !x.l.gone);
+    try {
+      if (!quiet()) return;
+      await ask('ping');
+      await new Promise((r) => setTimeout(r, 400));
+      if (!quiet()) return;
+      recovering = true;
+      forgetTiles();
+      post({ cmd: 'want', tiles: [] });
+      await ask('ping');
+      // Alles davor ist beantwortet. Was jetzt noch als unterwegs gilt, kommt nicht mehr.
+      for (const f of flying.values()) free.push(f.slot);
+      flying.clear();
+      performance.mark('pdf-recovered');
+    } catch { /* Prozess weg, dafür gibt es eine eigene Meldung */ } finally { recovering = false; watching = 0; soon(); }
+  }, 1500);
 }
 
 /** Eine Seite hat sich geändert. Das alte Bild bleibt, bis das neue da ist. */
@@ -342,7 +386,7 @@ let toldZoom = 0;
 function showZoom() {
   const n = Math.round(S.zoom * 100);
   if (percent) {
-    percent.textContent = `${n} %`; percent.title = percent.ariaLabel = t('pdf.percent', { n });
+    percent.textContent = share(n); percent.title = percent.ariaLabel = t('pdf.percent', { n });
     const next = S.fit === 'width' ? 'page' : 'width';
     fitButton.replaceChildren(icon(next));
     fitButton.title = fitButton.ariaLabel = t(`pdf.fit.${next}`);
@@ -369,7 +413,8 @@ export function relayout() { S.pages.forEach((p, i) => { p.nr = i; }); layout();
 // ---- Meldungen
 
 const notice = $('notice');
-export function say(text) { const e = $('say'); e.textContent = text; e.classList.toggle('on', !!text); clearTimeout(say.t); say.t = setTimeout(() => e.classList.remove('on'), 5000); }
+/** `long`: bleibt stehen, bis etwas anderes kommt. */
+export function say(text, long = false) { const e = $('say'); e.textContent = text; e.classList.toggle('on', !!text); clearTimeout(say.t); if (!long) say.t = setTimeout(() => e.classList.remove('on'), 5000); }
 function tell(title, text, buttons = []) {
   const h = document.createElement('h1'), p = document.createElement('p'), row = document.createElement('div');
   h.textContent = title; p.textContent = text ?? '';
@@ -422,6 +467,8 @@ function later() {
 
 // ---- Nachrichten
 
+/** Eine Datei von diesem PC heißt wie sie selbst, ein PDF aus dem Netz so, wie es sich nennt. */
+const titled = () => (!S.boot.local && S.title) || S.boot.name;
 function opened(m) {
   performance.mark('pdf-open');
   clearNotice();
@@ -429,7 +476,7 @@ function opened(m) {
   Object.assign(S, { ready: true, early: m.early, signed: m.signed, form: m.form, title: m.title });
   if (m.count !== S.pages.length) { for (const p of [...mounted]) unmount(p); S.pages = Array.from({ length: m.count }, (_, nr) => ({ nr, w: m.rest[0], h: m.rest[1], el: null, layers: [] })); S.told = false; }
   resize(m.sizes);
-  document.title = m.title || S.boot.name;
+  document.title = titled();
   if (fresh) {
     const was = S.boot.place;
     if (was) S.fit = was.fit ?? null;
@@ -451,6 +498,11 @@ const events = {
     buildBar(); showZoom(); showPage();
     scroller.ariaLabel = m.name;
     scroller.focus({ preventScroll: true });
+    if (m.lost) {
+      let path = m.url.replace(/^file:\/\/\/?/, '').replaceAll('/', '\\');
+      try { path = decodeURIComponent(path); } catch { /* dann eben so */ }
+      return tell(t('pdf.lost', { name: m.name }), t('pdf.lost.t', { path }), [[t('pdf.pick'), () => post({ cmd: 'pick' })], [t('pdf.again'), () => post({ cmd: 'retry' })]]);
+    }
     // Eine Datei von der Platte ist sofort da, eine Meldung würde nur blitzen.
     setTimeout(() => { if (!S.pages.length && notice.hidden) tell(t('pdf.loading')); }, m.local ? 600 : 250);
   },
@@ -463,8 +515,8 @@ const events = {
     scroller.scrollTop = topOf(i) + inside;
     soon();
   },
-  tile(m) { came(m.k, m.ok); soon(); },
-  drop(m) { for (const k of m.k) came(k, null); soon(); },
+  tile(m) { heardAt = performance.now(); came(m.k, m.ok); soon(); },
+  drop(m) { heardAt = performance.now(); for (const k of m.k) came(k, null); soon(); },
   loading(m) { if (!S.pages.length) tell(t('pdf.loading.n', { n: (m.have / 1e6).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }) })); },
   cut() { say(t('pdf.cut')); },
   password: (m) => password(m.again),
@@ -474,15 +526,21 @@ const events = {
     tell(t(`pdf.${key}`), t(`pdf.${key}.t`), [[t('pdf.builtin'), builtin]]);
   },
   crashed() { S.ready = false; dropAsks(); tell(t('pdf.crashed'), t(edited() ? 'pdf.crashed.t' : 'pdf.crashed.plain'), [[t('pdf.again'), restart], [t('pdf.builtin'), builtin]]); },
+  stale(m) {
+    if (!m.stop) return say(`${t('pdf.stale')}. ${t('pdf.stale.t')}`, true);
+    // Zum Speichern gibt es nichts mehr, also auch nichts zu fragen.
+    S.ready = false; dropAsks(); tell(t('pdf.stale'), t('pdf.stale.t'), [[t('pdf.reload'), () => { window.onbeforeunload = null; post({ cmd: 'leave', why: 'reload' }); }]]);
+  },
   woken: () => restart(),
   gone: () => { setLanguage('auto', navigator.language); tell(t('pdf.gone'), t('pdf.gone.t')); },
   zoom(m) { step(m.delta); },
-  press: (m) => Promise.all([part('read'), part('edit')]).then(() => document.querySelector(`#bar [data-name="${m.what}"]:not(:disabled)`)?.click()),
+  press: (m) => Promise.all([part('read'), part('edit'), part('sign')]).then(() => document.querySelector(`#bar [data-name="${m.what}"]:not(:disabled)`)?.click()),
   print: () => part('read').then((r) => r.print()),
   find: (m) => part('read').then((r) => r.find(m)),
   jump: (m) => part('read').then((r) => r.jump(m.text)),
   found: (m) => emit('found', m),
-  raw: (m) => emit('raw', m), saved: (m) => emit('saved', m), file: (m) => emit('file', m),
+  raw: (m) => emit('raw', m), 
+  saved(m) { if (m.moved) { S.boot.name = m.name; S.boot.local = true; document.title = titled(); scroller.ariaLabel = m.name; } emit('saved', m); }, file: (m) => emit('file', m),
   leave: (m) => part('edit').then((e) => e.leave(m.why)),
 };
 app.addEventListener('message', ({ data: m }) => {
@@ -495,15 +553,19 @@ app.addEventListener('sharedbufferreceived', (e) => {
   soon();
 });
 
+// Ein PDF auf die Seiten ziehen öffnet es daneben. Den Pfad liest Pellucid, hier kommt er nicht an.
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); app.postMessageWithAdditionalObjects({ cmd: 'dropped' }, e.dataTransfer.files); } });
 document.addEventListener('pointerdown', () => document.body.classList.remove('keys'), { passive: true });
-scroller.addEventListener('scroll', soon, { passive: true });
+let wasWide = 0;
+scroller.addEventListener('scroll', () => { if (scroller.clientWidth === wasWide) aside(); soon(); }, { passive: true });
 scroller.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
   e.preventDefault();
   const box = scroller.getBoundingClientRect();
   setZoom(S.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * .0035), null, e.clientX - box.left, e.clientY - box.top);
 }, { passive: false });
-new ResizeObserver(() => { if (!S.pages.length) return; const was = S.zoom; if (S.fit) setZoom(0, S.fit); if (S.zoom === was) layout(); soon(); }).observe(scroller);
+new ResizeObserver(() => { if (!S.pages.length) return; const was = S.zoom; if (S.fit) setZoom(0, S.fit); if (S.zoom === was) { layout(); center(); } wasWide = scroller.clientWidth; soon(); }).observe(scroller);
 matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { layout(); soon(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') document.body.classList.add('keys');

@@ -69,7 +69,7 @@ def main():
     lists = os.path.join(ROOT, 'assets', 'lists')
     parts = [
         ('Pellucid', read(os.path.join(ROOT, 'LICENSE'))),
-        ('Filterlisten und Scriptlets / Filter lists and scriptlets', read(os.path.join(lists, 'NOTICE'))),
+        ('Third-party content and source code', read(os.path.join(lists, 'NOTICE'))),
         ('GNU General Public License 3.0 (pellucid.exe, uBlock Origin, EasyList)', read(os.path.join(lists, 'LICENSE-GPL-3.0.txt'))),
         ('Microsoft WebView2 Loader', read(os.path.join(OWN, 'webview2-loader.txt'))),
         ('Mozilla Readability 0.6.0', read(os.path.join(OWN, 'readability.txt'))),

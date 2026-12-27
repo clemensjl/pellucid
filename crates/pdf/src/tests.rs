@@ -20,9 +20,9 @@ impl Doc {
         let mut s = crate::stream::Stream::new().unwrap();
         assert!(s.push(pdf));
         s.finish(true);
-        let section = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, 8 << 20, None) }.unwrap();
+        let section = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, 32 << 20, None) }.unwrap();
         let pixels = unsafe { MapViewOfFile(section, FILE_MAP_READ, 0, 0, 0).Value } as *const u8;
-        w.send(&json!({"cmd": "start", "stream": w.give_memory(s.handle(), false), "stream2": w.give_memory(s.handle(), false), "pixels": w.give_memory(section, true), "room": 8 << 20}));
+        w.send(&json!({"cmd": "start", "stream": w.give_memory(s.handle(), false), "stream2": w.give_memory(s.handle(), false), "pixels": w.give_memory(section, true), "room": 32 << 20}));
         Doc { w, rx, pixels, id: 0 }
     }
     fn until(&self, f: impl Fn(&Value) -> bool) -> Value {
@@ -56,7 +56,9 @@ impl Doc {
         data
     }
     fn tile(&self, page: i32) -> [u64; 3] {
-        self.w.send(&json!({"cmd": "want", "tiles": [{"k": 7, "p": page, "full": [300, 400], "at": [0, 0], "size": [300, 400], "o": 0}]}));
+        static KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1000);
+        let k = KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.w.send(&json!({"cmd": "want", "tiles": [{"k": k, "p": page, "full": [300, 400], "at": [0, 0], "size": [300, 400], "o": 0}]}));
         assert_eq!(self.event("tile")["ok"], true);
         let p = unsafe { std::slice::from_raw_parts(self.pixels, 300 * 400 * 4) };
         let mut sum = [0; 3];
@@ -121,7 +123,7 @@ fn edits_survive_saving() {
     d.apply(json!({"do": "highlight", "page": 0, "rects": [[40, 80, 60, 25]], "color": [255, 220, 80]}));
     d.apply(json!({"do": "ink", "page": 0, "strokes": [[20, 200, 100, 220, 200, 200]], "color": [20, 60, 200], "width": 3}));
     d.apply(json!({"do": "note", "page": 0, "x": 200, "y": 100, "text": "Bitte prüfen"}));
-    d.apply(json!({"do": "field", "page": 0, "index": 0, "text": "Clemens ß"}));
+    d.apply(json!({"do": "field", "page": 0, "index": 0, "text": "Weiß"}));
     d.apply(json!({"do": "field", "page": 0, "index": 1, "on": true}));
     d.apply(json!({"do": "move", "page": 2, "to": 0}));
     d.apply(json!({"do": "delete", "pages": [2]}));
@@ -135,7 +137,7 @@ fn edits_survive_saving() {
     assert_eq!(t["runs"][0]["s"], "Eins");
     let marks = t["marks"].as_array().unwrap();
     let find = |k: &str| marks.iter().find(|m| m["kind"] == k).unwrap_or_else(|| panic!("{k} fehlt: {marks:?}"));
-    assert_eq!((find("text")["text"].as_str(), find("check")["on"].as_bool(), find("note")["text"].as_str()), (Some("Clemens ß"), Some(true), Some("Bitte prüfen")));
+    assert_eq!((find("text")["text"].as_str(), find("check")["on"].as_bool(), find("note")["text"].as_str()), (Some("Weiß"), Some(true), Some("Bitte prüfen")));
     assert!(find("highlight")["b"][0].as_f64().is_some_and(|x| (x - 40.0).abs() < 1.0) && find("ink")["n"].is_number());
     assert!(e.tile(1)[2] > clean[2] + 50_000);
     // Rückgängig bis zum Anfang.
@@ -218,4 +220,90 @@ fn no_two_share_a_container() {
     let all: Vec<_> = (0..3).map(|_| start()).collect();
     let rooms: std::collections::HashSet<_> = all.iter().map(Worker::room).collect();
     assert_eq!(rooms.len(), 3);
+}
+/// Ist ein Bild fertig und die Meldung noch unterwegs, steht es noch einmal auf der nächsten Wunschliste. Der Prozess darf
+/// es dann nicht wieder zeichnen: Die Anzeige kopiert gerade aus demselben Speicher und bekäme eine halb leere Seite.
+#[test]
+fn a_finished_tile_stays_untouched() {
+    let d = Doc::open(&sample(&["Eins", "Zwei"]));
+    d.event("open");
+    let tile = |k: u64, p: i32, o: usize| json!({"k": k, "p": p, "full": [300, 400], "at": [0, 0], "size": [300, 400], "o": o});
+    d.w.send(&json!({"cmd": "want", "tiles": [tile(1, 0, 0)]}));
+    assert_eq!(d.event("tile")["k"], 1);
+    d.w.send(&json!({"cmd": "want", "tiles": [tile(1, 0, 0), tile(2, 1, 480_000)]}));
+    assert_eq!(d.event("tile")["k"], 2, "Bild 1 wurde noch einmal gezeichnet");
+}
+/// Text und Linien laufen über die Kachelgrenzen, mitten durch die Buchstaben.
+#[test]
+fn tiles_match_the_whole_page() {
+    let lines = vec!["Zeile mit Text"; 40].join(") Tj 0 -7 Td (");
+    let pdf = sample(&[&lines, &lines]);
+    for scale in [1.7, 2.0, 3.0, 4.0, 5.33] { for page in 0..2 { assert_eq!(compare_tiles(&pdf, page, scale), 0, "Seite {page}, {scale}") } }
+}
+/// Zeichnet eine Seite am Stück und in Kacheln, jeweils als erstes Bild eines frischen Dokuments, und vergleicht jeden Bildpunkt.
+fn compare_tiles(pdf: &[u8], page: i32, scale: f64) -> usize {
+    let d = Doc::open(pdf);
+    let open = d.event("open");
+    let size = |i: usize| (open["sizes"][page as usize][i].as_f64().unwrap() * scale).round() as i32;
+    let (w, h) = (size(0), size(1));
+    let draw = |d: &Doc, k: u64, y: i32, high: i32| {
+        d.w.send(&json!({"cmd": "want", "tiles": [{"k": k, "p": page, "full": [w, h], "at": [0, y], "size": [w, high], "o": 0}]}));
+        assert_eq!(d.event("tile")["ok"], true);
+        unsafe { std::slice::from_raw_parts(d.pixels as *const [u8; 4], (w * high) as usize) }.to_vec()
+    };
+    let parts: Vec<_> = (0..).map(|r| r * 640).take_while(|y| *y < h).flat_map(|y| draw(&d, 1 + y as u64, y, 640.min(h - y))).collect();
+    let e = Doc::open(pdf);
+    e.event("open");
+    let whole = draw(&e, 1, 0, h);
+    assert!(whole.iter().any(|p| p[0] < 100) && parts.len() == whole.len());
+    // Rundung an der Grenze darf einen Bildpunkt eine Spur heller machen, fehlen darf nichts.
+    parts.iter().zip(&whole).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8)).count()
+}
+/// Verschieben und vergrößern trifft dieselbe Anmerkung, auch gedreht und nach dem Speichern.
+#[test]
+fn marks_move_and_grow() {
+    let mut d = Doc::open(&sample(&["Hallo"]));
+    d.event("open");
+    d.apply(json!({"do": "ink", "page": 0, "strokes": [[100, 200, 140, 220]], "color": [20, 60, 200], "width": 1, "sign": true}));
+    d.apply(json!({"do": "note", "page": 0, "x": 200, "y": 100, "text": "Hier"}));
+    let mark = |d: &mut Doc, kind: &str| {
+        let m = d.ask(json!({"cmd": "text", "page": 0}))["marks"].as_array().unwrap().iter().find(|m| m["kind"] == kind).unwrap_or_else(|| panic!("{kind} fehlt")).clone();
+        (m["n"].clone(), [0, 1, 2, 3].map(|i| m["b"][i].as_f64().unwrap()))
+    };
+    let near = |a: [f64; 4], b: [f64; 4]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.6), "{a:?} statt {b:?}");
+    let before = d.tile(0);
+    let (n, b) = mark(&mut d, "sign");
+    near(b, [99.0, 199.0, 42.0, 22.0]);
+    d.apply(json!({"do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [-50, 60], "k": 2}));
+    let (m, b) = mark(&mut d, "sign");
+    assert_eq!(m, n);
+    near(b, [49.0, 259.0, 84.0, 44.0]);
+    assert!(d.tile(0)[0] > before[0], "gezeichnet wird noch das alte Bild");
+    let (n, b) = mark(&mut d, "note");
+    d.apply(json!({"do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [10, 20], "k": 1}));
+    near(mark(&mut d, "note").1, [b[0] + 10.0, b[1] + 20.0, b[2], b[3]]);
+    d.ask(json!({"cmd": "turn", "turn": 1}));
+    let (n, b) = mark(&mut d, "sign");
+    d.apply(json!({"turn": 1, "do": "shift", "page": 0, "index": n, "at": [b[0], b[1]], "by": [30, 5], "k": 0.5}));
+    let after = mark(&mut d, "sign").1;
+    near(after, [b[0] + 30.0, b[1] + 5.0, b[2] / 2.0, b[3] / 2.0]);
+    let saved = d.save();
+    let mut e = Doc::open(&saved);
+    e.event("open");
+    e.ask(json!({"cmd": "turn", "turn": 1}));
+    near(mark(&mut e, "sign").1, after);
+}
+
+/// Ein leeres Unterschriftsfeld ist noch keine Signatur. Gleich lange Ersetzungen lassen das Verzeichnis der Datei stimmen.
+#[test]
+fn an_empty_signature_field_is_not_signed() {
+    let swap = |pdf: Vec<u8>, a: &[u8], b: &[u8]| {
+        assert_eq!(a.len(), b.len());
+        let at = pdf.windows(a.len()).position(|w| w == a).unwrap();
+        [&pdf[..at], b, &pdf[at + a.len()..]].concat()
+    };
+    let empty = swap(sample(&["Vertrag"]), b"/FT/Tx/T(name)", b"/FT/Sig/T(ame)");
+    let signed = swap(empty.clone(), b"/P 10 0 R/DA(/F1 12 Tf 0 g)>>", b"/P 10 0 R/V<</Contents<A>>>>>");
+    assert_eq!(Doc::open(&empty).event("open")["signed"], false);
+    assert_eq!(Doc::open(&signed).event("open")["signed"], true);
 }

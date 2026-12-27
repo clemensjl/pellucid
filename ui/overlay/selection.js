@@ -15,10 +15,10 @@ add({
 }, {
   'sel.explain': 'Explain', 'sel.translate': 'Translate', 'sel.ask': 'Ask', 'sel.rewrite': 'Rewrite', 'sel.shorten': 'Shorten', 'sel.fix': 'Fix mistakes',
   'sel.close': 'Close', 'sel.hidden': 'Hidden.', 'sel.never': 'Never show again', 'sel.bar': 'Selected text',
-  'sel.running': 'One moment', 'sel.stop': 'Stop', 'sel.stopped': 'Stopped, the text is incomplete.', 'sel.replace': 'Replace', 'sel.again': 'Again', 'sel.more': 'Ask more',
-  'sel.to': 'Only the selected text goes to {name}.', 'sel.local': 'Stays on this PC ({name}).',
-  'sel.lost': 'The input field is gone. Copy the text instead.', 'sel.same': 'No mistakes found.', 'sel.empty': 'No answer came back.',
-  'sel.err.auth': 'The provider needs a new sign-in. Open the assistant with Ctrl+E.', 'sel.err.limit': 'The provider limit is reached. Try again later.', 'sel.err.offline': 'The provider cannot be reached.', 'sel.err.missing': 'The provider is not set up. Open the assistant with Ctrl+E.', 'sel.err.other': 'That did not work.',
+  'sel.running': 'One moment', 'sel.stop': 'Stop', 'sel.stopped': 'Stopped. The text is incomplete.', 'sel.replace': 'Replace', 'sel.again': 'Try again', 'sel.more': 'Ask a follow-up',
+  'sel.to': 'Only the selected text is sent to {name}.', 'sel.local': 'Stays on this PC ({name}).',
+  'sel.lost': 'The text field is no longer there. Copy the text instead.', 'sel.same': 'No mistakes found.', 'sel.empty': 'No response received.',
+  'sel.err.auth': 'You need to sign in to your provider again. Open the assistant with Ctrl+E.', 'sel.err.limit': 'You’ve reached your provider’s limit. Try again later.', 'sel.err.offline': 'Can’t reach your provider.', 'sel.err.missing': 'Your provider isn’t set up. Open the assistant with Ctrl+E.', 'sel.err.other': 'That didn’t work.',
 });
 
 const READ = ['explain', 'translate'], WRITE = ['rewrite', 'shorten', 'fix', 'translate'];
@@ -134,6 +134,7 @@ export function render(root, data) {
   // Die Schrift und das eigene Stylesheet sind beim ersten Mal noch unterwegs.
   requestAnimationFrame(place);
   document.head.querySelector('link[href$="selection.css"]')?.addEventListener('load', place);
+  if ((data.editable ? WRITE : READ).includes(data.start)) start(data.start);
   const { w, h } = size();
   last = '';
   return { w, h };

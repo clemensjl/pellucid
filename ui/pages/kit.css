@@ -12,6 +12,7 @@
 .pg-btn:active { scale: .975; background: var(--press) }
 .pg-btn.main { background: var(--ink); color: light-dark(#fbfcfd, #14171a); box-shadow: none }
 .pg-btn.main.danger { background: var(--danger) }
+.pg-btn:disabled { opacity: .45; pointer-events: none }
 .pg-btn[aria-busy="true"] { opacity: .65; pointer-events: none }
 .pg-link { font-weight: 550; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; padding: 6px 4px; border-radius: var(--r-s) }
 .pg-link:active { opacity: .6 }

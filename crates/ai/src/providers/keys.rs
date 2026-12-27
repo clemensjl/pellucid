@@ -21,7 +21,7 @@ fn target(id: &str) -> Vec<u16> { wide(&format!("Pellucid/{id}")) }
 fn failed(what: &str) -> crate::Error {
     // SAFETY: liest nur den letzten Fehler dieses Threads.
     let code = unsafe { GetLastError() };
-    error("other", format!("Windows konnte den Schlüssel nicht {what} (Fehler {code}). Öffne die Anmeldeinformationsverwaltung von Windows und versuch es dann noch einmal."))
+    error("other", format!("err.vault\n{what}\n{code}"))
 }
 
 pub fn read(id: &str) -> Result<Option<Key>> {
@@ -30,7 +30,7 @@ pub fn read(id: &str) -> Result<Option<Key>> {
     // SAFETY: `name` ist nullterminiert und lebt, `found` zeigt auf gültigen Platz.
     if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut found) } == 0 {
         // SAFETY: wie oben.
-        return if unsafe { GetLastError() } == ERROR_NOT_FOUND { Ok(None) } else { Err(failed("lesen")) };
+        return if unsafe { GetLastError() } == ERROR_NOT_FOUND { Ok(None) } else { Err(failed("err.vault_read")) };
     }
     // SAFETY: CredReadW hat einen gültigen Eintrag geliefert, der bis CredFree lebt.
     // Der Puffer wird vor der Freigabe überschrieben.
@@ -85,12 +85,12 @@ pub fn write(id: &str, key: &str) -> Result<()> {
             // SAFETY: liest nur den letzten Fehler dieses Threads.
             && unsafe { GetLastError() } != ERROR_NOT_FOUND
         {
-            return Err(failed("löschen"));
+            return Err(failed("err.vault_delete"));
         }
         return Ok(());
     }
     if key.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
-        return Err(error("auth", "Der Schlüssel ist zu lang. Kopier nur den Schlüssel selbst."));
+        return Err(error("auth", "err.key_long"));
     }
     let mut blob = key.as_bytes().to_vec();
     let entry = CREDENTIALW {
@@ -103,7 +103,7 @@ pub fn write(id: &str, key: &str) -> Result<()> {
     };
     // SAFETY: alle Zeiger in `entry` zeigen auf Puffer, die den Aufruf überleben.
     let done = unsafe { CredWriteW(&entry, 0) } != 0;
-    let result = if done { Ok(()) } else { Err(failed("speichern")) };
+    let result = if done { Ok(()) } else { Err(failed("err.vault_save")) };
     blob.fill(0);
     result
 }
@@ -117,14 +117,14 @@ fn forget(ids: &str) -> Result<()> {
     // SAFETY: `filter` ist nullterminiert, `count` und `list` zeigen auf gültigen Platz.
     if unsafe { CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut list) } == 0 {
         // SAFETY: liest nur den letzten Fehler dieses Threads.
-        return if unsafe { GetLastError() } == ERROR_NOT_FOUND { Ok(()) } else { Err(failed("löschen")) };
+        return if unsafe { GetLastError() } == ERROR_NOT_FOUND { Ok(()) } else { Err(failed("err.vault_delete")) };
     }
     // SAFETY: Windows hat `count` gültige Zeiger geliefert, sie leben bis CredFree.
     unsafe {
         let entries = std::slice::from_raw_parts(list, count as usize);
         let done = entries.iter().filter(|e| CredDeleteW((***e).TargetName, (***e).Type, 0) != 0).count();
         CredFree(list.cast());
-        if done == entries.len() { Ok(()) } else { Err(failed("löschen")) }
+        if done == entries.len() { Ok(()) } else { Err(failed("err.vault_delete")) }
     }
 }
 

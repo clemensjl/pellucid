@@ -9,7 +9,7 @@ use super::crx::{Res, id_of};
 /// Skript, das `chrome.tabs` und Verwandte auf Pellucids Tabs abbildet. Neue Fassung oder andere Aufbereitung des
 /// Manifests: `BRIDGE` erhöhen.
 pub const SCRIPT: &str = include_str!("bridge.js");
-pub const BRIDGE: u32 = 2;
+pub const BRIDGE: u32 = 3;
 /// Seite, die beim Klick aufs Symbol entscheidet, ob es ein Popup gibt.
 pub const ACTION_PAGE: &str = "pellucid-action.html";
 
@@ -259,8 +259,8 @@ mod tests {
     #[test]
     fn rights_and_their_growth() {
         let read = |v| Rights::read(&v);
-        let old = read(json!({"permissions": ["storage", "tabs"], "host_permissions": ["*://*.orf.at/*"], "content_scripts": [{"matches": ["https://jele.at/x"]}]}));
-        assert_eq!(old.sites.iter().collect::<Vec<_>>(), ["*.orf.at", "jele.at"]);
+        let old = read(json!({"permissions": ["storage", "tabs"], "host_permissions": ["*://*.orf.at/*"], "content_scripts": [{"matches": ["https://test.at/x"]}]}));
+        assert_eq!(old.sites.iter().collect::<Vec<_>>(), ["*.orf.at", "test.at"]);
         assert!(!old.all && old.can.contains("tabs"));
         assert!(read(json!({"content_scripts": [{"matches": ["https://*/*"]}]})).all);
         let new = read(json!({"permissions": ["storage", "tabs", "alarms", "history"], "host_permissions": ["*://orf.at/*", "https://a.at/*"]}));
@@ -274,8 +274,8 @@ mod tests {
     fn wide_rights_look_wide() {
         let hosts = |list: &[&str]| Rights::read(&json!({"host_permissions": list}));
         for wide in ["*://*.com/*", "https://*.co.uk/*", "https://*:443/*", "*://*/*", "https://*.at:8080/*", "wss://*/"] { assert!(hosts(&[wide]).all, "{wide}") }
-        let some = hosts(&["https://orf.at:443/*", "*://*.jele.at/*", "https://a.jele.at/*", "https://*.github.io/*", "https://CO.UK/*"]);
-        assert!(!some.all && some.sites.iter().eq(["*.github.io", "*.jele.at", "co.uk", "orf.at"]), "{some:?}");
+        let some = hosts(&["https://orf.at:443/*", "*://*.test.at/*", "https://a.test.at/*", "https://*.github.io/*", "https://CO.UK/*"]);
+        assert!(!some.all && some.sites.iter().eq(["*.github.io", "*.test.at", "co.uk", "orf.at"]), "{some:?}");
         // Neue Subdomains sind mehr, schon erlaubte nicht.
         assert!(hosts(&["*://*.orf.at/*"]).beyond(&hosts(&["*://orf.at/*"])).sites.iter().eq(["*.orf.at"]));
         assert!(hosts(&["*://orf.at/*", "*://*.tv.orf.at/*"]).beyond(&hosts(&["*://*.orf.at/*"])).none());

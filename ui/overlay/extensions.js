@@ -22,8 +22,8 @@ export function leave() {
 function list(root, data, ctx) {
   const { t } = ctx;
   const row = (e) => {
-    const usable = e.on && (e.action || e.options);
-    const note = e.waiting ? t('ext.more_short') : !e.on ? t('ext.off') : !e.action ? t('ext.quiet') : '';
+    const usable = !data.later && e.on && (e.action || e.options);
+    const note = e.waiting ? t('ext.more_short') : !e.on ? t('ext.off') : data.later ? t('ext.later_short') : !e.action ? t('ext.quiet') : '';
     const pin = e.on && e.action && el('button', { class: 'o-icon x-pin', 'aria-pressed': String(e.pinned), title: t('ext.pin', { name: e.name }), 'aria-label': t('ext.pin', { name: e.name }) }, icon('pin'));
     if (pin) pin.onclick = () => { e.pinned = !e.pinned; pin.ariaPressed = String(e.pinned); ctx.call('ext.pin', { id: e.id, on: e.pinned }); };
     return el('div', { class: 'x-row' }, el('button', { class: 'x-open', 'aria-disabled': usable || e.waiting ? undefined : 'true', onclick: () => {
@@ -71,7 +71,7 @@ function add(root, data, ctx) {
     show(
       el('div', { class: 'x-top' }, face(e.icon, true), el('div', {}, title(t(e.installed ? 'ext.replace' : 'ext.ask', { name: e.name })), el('p', { class: 'o-note', text: t('ext.version', { v: e.version }) }))),
       el('p', { class: 'x-may', text: t('ext.may') }), el('ul', { class: 'x-rights', tabindex: '0' }, ...rightRows(e.rights)),
-      e.restart && el('p', { class: 'o-note', text: t('ext.restart') }),
+      e.later && el('p', { class: 'o-note', text: t('ext.later', { brand }) }),
       el('div', { class: 'o-row o-end x-act' }, cancel(), yes));
     // Aufgeklappt ist die Liste höher, sonst lägen die Knöpfe außerhalb.
     root.querySelector('details')?.addEventListener('toggle', () => ctx.place({}));
@@ -80,7 +80,9 @@ function add(root, data, ctx) {
 }
 
 function done(root, data, ctx) {
-  const { t } = ctx;
+  const { t } = ctx, { failed, later, brand } = data;
+  const note = failed ? t('ext.failed_note') : later ? t('ext.later_note', { brand }) : [t(data.action ? 'ext.done_note' : 'ext.done_quiet'), data.open && t('ext.done_open')].filter(Boolean).join(' ');
   root.replaceChildren(el('div', { class: 'o-pad', role: 'status' }, el('div', { class: 'x-top' }, face(data.icon, true), el('div', {},
-    el('h2', { class: 'o-title', text: t(data.failed ? 'ext.failed' : 'ext.done', { name: data.name }) }), el('p', { class: 'o-note', text: t(data.failed ? 'ext.failed_note' : data.action ? 'ext.done_note' : 'ext.done_quiet') })))));
+    el('h2', { class: 'o-title', text: t(failed ? 'ext.failed' : later ? 'ext.later_done' : 'ext.done', { name: data.name }) }), el('p', { class: 'o-note', text: note }))),
+  later && el('div', { class: 'o-row o-end x-act' }, el('button', { class: 'o-btn', text: t('ext.start'), onclick: () => ctx.pick({ start: true }) }))));
 }

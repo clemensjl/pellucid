@@ -48,7 +48,7 @@ fn chromium_and_firefox() {
     let bar = json!({"roots": {"sync_transaction_version": "3", "bookmark_bar": {"name": "Leiste", "children": [
         {"type": "url", "name": "ORF", "url": "https://orf.at/", "date_added": "13300000000000000"},
         {"type": "folder", "name": "Schule", "children": [
-            {"type": "url", "name": "HTL", "url": "https://htl.example/"},
+            {"type": "url", "name": "Fahrplan", "url": "https://bahn.example/"},
             {"type": "url", "name": "Intern", "url": "chrome://settings"}]}]},
         "trash": {"name": "Papierkorb", "children": [{"type": "url", "name": "Weg", "url": "https://weg.example/"}]},
         "custom_root": {"unsorted": {"name": "Unsortiert", "children": [{"type": "url", "name": "Oper", "url": "https://oper.example/"}]}}}});
@@ -71,7 +71,7 @@ fn chromium_and_firefox() {
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::create_dir_all(ff.join("Profile Groups")).unwrap();
     Connection::open(ff.join("Profile Groups/g1.sqlite")).unwrap()
-        .execute_batch("CREATE TABLE Profiles(id INTEGER, path TEXT, name TEXT); INSERT INTO Profiles VALUES(1,'Profiles\\abc.default','Clemens')").unwrap();
+        .execute_batch("CREATE TABLE Profiles(id INTEGER, path TEXT, name TEXT); INSERT INTO Profiles VALUES(1,'Profiles\\abc.default','Muster')").unwrap();
     let places = Connection::open(profile.join("places.sqlite")).unwrap();
     places
         .execute_batch(
@@ -94,7 +94,7 @@ fn chromium_and_firefox() {
     let list: Vec<Value> = found.iter().map(Source::json).collect();
     assert_eq!(list.len(), 2, "{list:?}");
     assert_eq!((&list[0]["id"], &list[0]["default"], &list[1]["id"]), (&json!("firefox"), &json!(true), &json!("chrome")));
-    assert_eq!(list[0]["profiles"], json!([{"id": "Profiles/abc.default", "name": "Clemens", "main": true, "search": null}]));
+    assert_eq!(list[0]["profiles"], json!([{"id": "Profiles/abc.default", "name": "Muster", "main": true, "search": null}]));
     assert_eq!(list[1]["profiles"], json!([{"id": "Profile 1", "name": "Arbeit", "main": true, "search": null}, {"id": "Default", "name": "Privat", "main": false, "search": "duckduckgo"}]));
 
     let store = open(&dir);
@@ -109,7 +109,7 @@ fn chromium_and_firefox() {
     import(&store, &found[0], ALL).unwrap();
     let marks = store.command("bookmark.list", &json!({})).unwrap();
     let list: Vec<_> = marks.as_array().unwrap().iter().map(|m| (m["folder"].as_str().unwrap(), m["title"].as_str().unwrap())).collect();
-    assert_eq!(list, [("", "Seite"), ("", "ORF"), ("Schule", "HTL"), ("Tiere", "Fuchs"), ("Unsortiert", "Oper")]);
+    assert_eq!(list, [("", "Seite"), ("", "ORF"), ("Schule", "Fahrplan"), ("Tiere", "Fuchs"), ("Unsortiert", "Oper")]);
     let history = store.command("history.list", &json!({})).unwrap();
     assert_eq!(history.as_array().unwrap().len(), 3);
     assert_eq!(history[2]["time"], 1_700_000_000_000_i64);
@@ -123,8 +123,11 @@ fn chromium_and_firefox() {
     // Nur Verlauf gewählt: Das leere Profil liest sich sauber, das kaputte wird gemeldet.
     let only = import(&store, &found[1], Want { history: true, ..Want::default() }).unwrap();
     assert_eq!((&only["history"], &only["missing"]), (&json!(0), &json!([{"what": "history", "why": "damaged"}])));
-    let left = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("pellucid-import-{}-", std::process::id()))).count();
-    assert_eq!(left, 0, "Kopien bleiben nicht liegen");
+    // Andere Tests desselben Laufs haben ihre Kopien vielleicht gerade noch offen.
+    let left = || std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("pellucid-import-{}-", std::process::id()))).count();
+    let begin = std::time::Instant::now();
+    while left() > 0 && begin.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(50)) }
+    assert_eq!(left(), 0, "Kopien bleiben nicht liegen");
 }
 
 #[test]

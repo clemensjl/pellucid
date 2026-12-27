@@ -1,96 +1,134 @@
-<p align="center"><img src="assets/logo/pellucid-256.png" width="112" alt="Pellucid"></p>
+<p align="center"><img src="assets/logo/pellucid-256.png" width="112" alt=""></p>
 <h1 align="center">Pellucid</h1>
+<p align="center">A lightweight, open source browser for Windows with a built-in ad blocker. AI is optional and stays off unless you choose it.</p>
+<p align="center"><a href="README.de.md">Deutsch</a> · <a href="https://github.com/clemensjl/pellucid/releases/latest">Download</a> · <a href="docs/privacy.md">Privacy</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-Ein schlanker Browser für Windows. Er blockiert Werbung und Tracker, startet schnell und sieht aus wie ein Browser. KI gibt es nur, wenn du sie im Setup wählst.
+![Pellucid's start page with the name cut out of a pixel landscape, a search field and a counter for blocked ads](docs/bilder/start-page.webp)
 
-*English version below.*
+Pellucid is for people who want ad blocking, tab groups, and a PDF editor in one app, without an account. The window and interface are built from scratch in Rust, HTML, and JavaScript. Pages are displayed by Microsoft's WebView2, the same engine as in Microsoft Edge, and Windows keeps it up to date.
 
-> Version 0.3, noch jung. Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch nicht reif genug.
+> **Version 0.1, the first release.** Pellucid is ready to try, but it isn't mature enough for online banking or as your only browser. There is no sync and no password manager, and Chrome extensions only partly work. [Full list of limitations](#limitations)
 
-![Vorschläge beim Tippen](docs/bilder/vorschlaege.png)
+## Features
 
-## Was er kann
+**Split view and tab groups.** Drag a tab to the edge of the page to see two pages side by side. You can collapse a group, or set it aside and restore it later. Groups you set aside use no memory.
 
-- **Surfen:** Tabs oben, Adresse und Suche in einem Feld, Vorschläge aus Verlauf, Lesezeichen und Suchmaschine. Neue Fenster gehen immer als Tab auf. Tabs im Hintergrund schlafen ein und geben Arbeitsspeicher frei.
-- **Ordnung:** Tabs in Gruppen sammeln, einklappen oder weglegen und später zurückholen. Zwei Seiten nebeneinander zeigen, dafür einen Tab an den Rand ziehen.
-- **Schnellsuche:** Strg+K sucht in Tabs, Verlauf, Lesezeichen, Downloads, Einstellungen und Befehlen.
-- **PDF:** lesen, durchsuchen, markieren, zeichnen, Formulare ausfüllen und unterschreiben. Gezeichnet wird das PDF in einem abgeschotteten Prozess ohne Zugriff auf Netz und Dateien.
-- **Extras:** Links laden vor, während du auf sie zeigst. Lesemodus mit Vorlesen und Turbo beim Spielen schaltest du bei Bedarf ein.
-- **Werbung und Tracker:** Braves Filter-Engine mit EasyList, EasyPrivacy und den uBlock-Listen. Je Website abschaltbar.
-- **Erweiterungen:** aus dem Chrome Web Store oder aus einem Ordner. Nicht jede läuft vollständig, siehe unten.
-- **Mini-Player:** Verlässt du einen Tab mit laufendem Video, läuft es in einem kleinen Fenster weiter. Abschaltbar.
-- **Umziehen:** Lesezeichen und Verlauf aus Browsern der Chrome- und der Firefox-Familie übernehmen, Lesezeichen auch aus einer Datei.
-- **Zwei Varianten:** *Lite* enthält in der Oberfläche keinerlei KI und stellt keine KI-Anfragen. *KI* ergänzt den Assistenten. Wechseln geht jederzeit in den Einstellungen.
+![Two Wikipedia articles side by side, both in a tab group called Iceland trip](docs/bilder/split-view.webp)
 
-### Der Assistent (Variante KI)
+**Quick search.** Press Ctrl+K to search tabs, history, bookmarks, downloads, settings, and commands.
 
-- Beantwortet Fragen zur offenen Seite oder zu mehreren Tabs und springt bei Zitaten zur Textstelle.
-- Erklärt, übersetzt und formuliert markierten Text um.
-- Führt Aufgaben im Browser aus, Schritt für Schritt sichtbar und jederzeit zu stoppen.
-- Eigene Kurzbefehle mit `/`.
+![The quick search showing two open tabs, a bookmark and a web search for the letters sourd](docs/bilder/quick-search.webp)
 
-**Den Anbieter wählst du:** API-Schlüssel (Anthropic, OpenAI, OpenRouter oder eigener Server), dein ChatGPT-Abo, das auf dem PC installierte Claude Code, lokale Modelle über Ollama oder LM Studio. Welche Wege mit echtem Zugang geprüft sind und was die Anbieter erlauben, steht in [docs/anbieter.md](docs/anbieter.md).
+**PDF viewer.** Read, search, highlight, draw, add notes, fill in forms, sign, and reorder pages. PDFs are handled in a sandboxed process with no access to the network or your files.
 
-**Schutz:** Text auf Webseiten ist für den Assistenten Inhalt und kein Befehl. Die Grenzen setzt Rust-Code, nicht das Modell: Neue Websites und folgenreiche Schritte brauchen dein Ja. Will eine Seite nach einem Klick des Assistenten etwas abschicken, das du nicht bestätigt hast, hält Pellucid es an und zeigt dir Ziel und Inhalt. In Postfach, Bank, Kasse und Kontoeinstellungen liest er nur, außer dein Auftrag nennt sie. Passwort- und Zahlungsfelder füllt er nie aus.
+![A PDF with page thumbnails on the left and a sentence highlighted in yellow](docs/bilder/pdf-viewer.webp)
 
-Vollkommen ist das nicht: Manche Websites ändern etwas schon beim Öffnen einer Adresse, und Verbindungen über WebSocket sieht der Schutz nicht. Lies darum die Rückfragen, und lass den Assistenten nichts erledigen, was du nicht rückgängig machen kannst. Die ganze Liste steht in [docs/entwurf.md](docs/entwurf.md).
+Also included:
 
-## Was er nicht kann
+- A private window. Its history and cookies are deleted when you close it.
+- Ad and tracker blocking with Brave's filter engine, EasyList, EasyPrivacy, and the uBlock Origin lists. You can turn it off for individual websites.
+- Extensions from the Chrome Web Store or from a folder, [with some limitations](docs/erweiterungen.md) (in German).
+- A mini player that keeps a video playing when you leave its tab.
+- Bookmark and history import from Chrome- and Firefox-based browsers.
+- Optional: a reading mode that can read articles aloud, and Turbo, which puts tabs to sleep while a game runs in full screen.
 
-- Erweiterungen laufen mit Lücken: keine Seitenleisten, keine eigenen Tastenkürzel, keine Zahlen am Knopf, keine Bildschirmfotos, kein Manifest V2. Rechte, die eine Erweiterung erst im Betrieb verlangt, bekommt sie nicht. Ob deine läuft, zeigt nur der Versuch. Die Bedingungen des Chrome Web Store sehen andere Browser nicht ausdrücklich vor. Einzelheiten in [docs/erweiterungen.md](docs/erweiterungen.md).
-- Eine Erweiterung mit Zugriff auf alle Websites liest dort mit, wie in jedem Browser, auch auf Anmeldeseiten. Die Oberfläche von Pellucid und den Assistenten erreicht sie nicht.
-- Die Unterschrift in einem PDF ist eine Zeichnung und keine geprüfte digitale Signatur. War das PDF schon digital signiert, wird die Signatur durch Änderungen ungültig. Erweiterungen kommen an geöffnete PDFs nicht heran, auch Übersetzer und Passwortmanager nicht. Änderungen speicherst du selbst: Stürzt die ganze Browser-Laufzeit ab, sind die ungespeicherten weg.
-- Links laden nur vor, wenn sie harmlos aussehen und auf derselben verschlüsselten Website liegen. Zu anderen Websites baut Pellucid nur die Verbindung auf.
-- Der Turbo erkennt Spiele am Vollbild und an der Last der Grafikkarte. Nicht jedes Spiel fällt darunter.
-- Der Mini-Player findet nicht jedes Video. Während der Assistent in einem Tab arbeitet, bleibt er dort zu.
-- Beim Umziehen kommen keine Passwörter, Cookies und Erweiterungen mit.
-- Keine Synchronisierung, kein Sprachmodus, nur Windows 10 und 11.
-- Bei Werbung in YouTube-Videos gibt es keine Zusage.
-- Die Programmdatei ist nicht mit einem gekauften Zertifikat signiert, darum warnt Windows beim ersten Start (siehe unten).
+The interface is available in English and German.
 
-## Installieren
+### AI mode
 
-1. `pellucid.exe` von der [Release-Seite](https://github.com/clemensjl/pellucid/releases/latest) laden und starten.
-2. Windows zeigt wahrscheinlich „Der Computer wurde durch Windows geschützt“, weil die Datei nicht mit einem gekauften Zertifikat signiert ist. Wenn du sie von der Release-Seite oben hast: **Weitere Informationen**, dann **Trotzdem ausführen**. Auf manchen Firmen- und Schul-PCs ist das gesperrt.
-3. Pellucid bietet an, sich einzurichten: nur für dich, ohne Administratorkennwort. Entfernen geht unter „Installierte Apps“, auf Wunsch samt Daten.
+During setup, you choose *Lite* or *AI*. You can switch later in Settings. *Lite* shows no AI features and sends no AI requests. *AI* adds an assistant that answers questions about open pages, explains or rewrites selected text, and does tasks in the browser while you watch.
 
-**Updates** sucht Pellucid selbst und lädt sie im Hintergrund, eingesetzt werden sie erst auf deinen Klick. Abschalten geht in den Einstellungen unter „Über“. Jedes Update ist mit einem eigenen Schlüssel unterschrieben, startet die neue Version nicht, kommt die alte zurück. Wie das geht: [docs/update.md](docs/update.md). Was neu ist: [CHANGELOG.md](CHANGELOG.md).
+You choose the provider: Anthropic, OpenAI, OpenRouter, or your own server with an API key; your ChatGPT plan; Claude Code installed on your PC; or a local model through Ollama or LM Studio. [docs/anbieter.md](docs/anbieter.md) (in German) covers what the providers allow and which ones have been tested.
 
-## Bauen
+Text on websites can contain instructions meant to mislead an assistant, so Pellucid enforces its limits in code, outside the model. New websites and steps with consequences need your approval. If the assistant clicks something and the page then tries to send data you didn't approve, Pellucid holds the request and shows you where it's going and what it contains. The assistant never fills in password or payment fields.
 
-Voraussetzungen: Windows, [Rust](https://rustup.rs) mit den Visual-Studio-Build-Tools (C++) und die WebView2-Laufzeit, die auf Windows 11 schon da ist.
+This protection has gaps. Some websites make changes as soon as an address is opened, and WebSocket connections aren't covered. Read each approval request carefully, and don't give the assistant tasks you couldn't undo. All known gaps are listed in [docs/entwurf.md](docs/entwurf.md) (in German).
 
+## Limitations
+
+- **Platforms:** only Windows 10 and 11 on x64.
+- **Missing:** sync, a list of saved passwords, and voice input. Passwords, cookies, and extensions can't be imported.
+- **Extensions:** no side panels, keyboard shortcuts, icon badges, screenshots, Manifest V2, or permissions requested after installation. You'll have to try whether yours works. The Chrome Web Store's terms don't explicitly cover other browsers. As in any browser, an extension with access to all websites can read what you see there.
+- **PDF:** signatures are drawings, not verified digital signatures. Editing a digitally signed PDF invalidates its signature. Extensions can't access open PDFs. After a crash, Pellucid offers to restore unsaved changes, but the last few seconds can be missing. PDFs that a website generates on the fly can’t be restored.
+- **Ads in YouTube videos:** blocking isn't guaranteed.
+- **Mini player and Turbo:** they don't recognize every video or game.
+- **Reliance on Microsoft:** WebView2 comes with SmartScreen and Microsoft's own data collection. [Details](docs/privacy.md#microsoft-webview2)
+- **Code signing:** the app isn't signed with a purchased certificate, so Windows warns you the first time you start it.
+
+## Install
+
+You need Windows 10 or 11 (64-bit, x64) and the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it, and most Windows 10 PCs have it.
+
+1. Download `pellucid.exe` from the [releases page](https://github.com/clemensjl/pellucid/releases/latest).
+2. Verify the file. Open PowerShell in your download folder and run:
+
+   ```powershell
+   (Get-FileHash .\pellucid.exe -Algorithm SHA256).Hash
+   ```
+
+   GitHub shows the SHA-256 checksum next to the file on the releases page. The two must match, ignoring case. A match means the download is complete and unchanged. It doesn't tell you whether to trust the project.
+3. Run the file. Windows will probably show “Windows protected your PC” because the file isn't signed with a purchased certificate. If the checksum matches, choose **More info**, then **Run anyway**. Some work and school PCs don't allow this.
+4. Pellucid offers to install itself for your user account only, with no administrator password. You can uninstall it under Installed apps and choose whether to delete your data too.
+
+Pellucid checks GitHub for updates and installs them only when you click. Each update is signed with a key that isn't stored on GitHub. If a new version doesn't start, Pellucid goes back to the old one. You can turn off automatic checks under Settings → About.
+
+## Privacy
+
+Pellucid has no telemetry, no accounts, and no servers of its own. Your data is stored in `%LOCALAPPDATA%\Pellucid`, and API keys are stored in Windows Credential Manager. Apart from the websites you open, these connections are made:
+
+| Connection | Default | How to turn it off |
+|---|---|---|
+| Search suggestions: what you type goes to your search engine, Google unless you change it | on | Settings → General |
+| Preloading: pages and connections, when you hover over a link or type an address | on | Settings → Extras |
+| Filter lists from `easylist.to` and `ublockorigin.github.io`, daily | on | only by turning off ad blocking |
+| Updates from `github.com`, every 6 hours | on | Settings → About |
+| Extension updates from the Chrome or Edge store, daily | only with extensions | remove the extensions |
+| Website icons for the tab strip | on | no switch |
+| Microsoft SmartScreen and WebView2 diagnostics | on | Windows settings |
+| Your AI provider | off | switch to Lite |
+
+WebView2 also offers to save passwords. You can turn this off under Settings and delete all saved passwords under “Clear browsing data”. Pellucid can’t list them or delete them one by one.
+
+See [docs/privacy.md](docs/privacy.md) for the address, timing, and content of every connection.
+
+## Build from source
+
+You need:
+
+- Windows 10 or 11, x64
+- [Rust](https://rustup.rs) 1.91 or later with the `x86_64-pc-windows-msvc` target, which rustup installs by default
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the “Desktop development with C++” workload, including the Windows SDK
+- Git, and the WebView2 Runtime to run the app
+
+```powershell
+git clone https://github.com/clemensjl/pellucid.git
+cd pellucid
+cargo build --release --locked
+.\target\release\pellucid.exe --data-dir C:\pellucid-test
 ```
-cargo build --release
-target\release\pellucid.exe
-```
 
-Einrichten mit Eintrag im Startmenü, später genauso aktualisieren: `powershell -ExecutionPolicy Bypass -File tools\installieren.ps1`.
+`--data-dir` keeps your test separate from an installed copy of Pellucid and its data. The first build takes several minutes and up to 1 GB of disk space. You only need Node.js and Python for some of the [checks](CONTRIBUTING.md).
 
-Zum Ausprobieren ohne Spuren: `pellucid.exe --data-dir C:\pfad\testprofil`. Die Oberfläche ist HTML, CSS und JavaScript ohne Build-Schritt und liegt in `ui/`.
+PDFium is included as a prebuilt DLL. [assets/pdfium/HERKUNFT.md](assets/pdfium/HERKUNFT.md) explains where it comes from and where to find its source code.
 
-Aufbau und Entscheidungen: [docs/entwurf.md](docs/entwurf.md). Mitbauen: [docs/arbeitsregeln.md](docs/arbeitsregeln.md).
+## Documentation
 
-## Daten
+The technical documents are in German, each with a short English summary.
 
-Alles liegt unter `%LOCALAPPDATA%\Pellucid`, Schlüssel und Anmeldungen in der Windows-Anmeldeinformationsverwaltung. Pellucid selbst sendet nichts an uns. Netzverkehr entsteht durch deine Websites, Suchvorschläge (abschaltbar), die Suche nach Updates bei GitHub (abschaltbar), die Filterlisten, deine Erweiterungen und die tägliche Suche nach neuen Fassungen von ihnen in ihrem Store, Microsofts WebView2 und, wenn du fragst, deinen KI-Anbieter.
+| Document | Contents |
+|---|---|
+| [privacy.md](docs/privacy.md) | Every connection and everything that's stored (in English) |
+| [entwurf.md](docs/entwurf.md) | Architecture, design decisions, and the assistant's safeguards and their gaps |
+| [ipc.md](docs/ipc.md) | Commands and events between the interface and Rust |
+| [erweiterungen.md](docs/erweiterungen.md) | Extensions: what works, what doesn't, and why |
+| [pdf.md](docs/pdf.md) | The PDF viewer and its sandbox |
+| [anbieter.md](docs/anbieter.md) | AI providers: access, terms, test status |
+| [update.md](docs/update.md) | Updates, installation, and releases |
 
-## Lizenz
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md). Please don't open a public issue for it.
 
-Der Code steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgelieferten Filterlisten und Scriptlets haben eigene Lizenzen (GPL-3.0 und CC BY-SA 3.0), siehe [assets/lists/NOTICE](assets/lists/NOTICE). Die fertige `pellucid.exe` enthält beides und steht deshalb unter der [GPL-3.0](assets/lists/LICENSE-GPL-3.0.txt). Alle Lizenztexte zeigt Pellucid unter Einstellungen, Über, Lizenzen.
+## License
 
----
+The source code is licensed under the [Mozilla Public License 2.0](LICENSE). The compiled `pellucid.exe` also contains filter lists and scriptlets licensed under the GPL-3.0, so it is distributed as a whole under the [GPL-3.0](assets/lists/LICENSE-GPL-3.0.txt). [NOTICE](assets/lists/NOTICE) lists all sources. You can read the license texts in Pellucid under Settings → About → Licenses, or here in [ui/licenses.txt](ui/licenses.txt).
 
-## English
-
-Pellucid is a lean browser for Windows, written in Rust on top of WebView2. It blocks ads and trackers and keeps the layout you already know. During setup you choose *Lite* (no AI at all) or *AI*, which adds an assistant that answers questions about pages, rewrites selected text and carries out tasks in the browser with your approval. You pick the provider: an API key, your ChatGPT plan, the Claude Code program installed on your PC, or a local model.
-
-This is version 0.3. Tabs can be grouped, put away and brought back, two pages can sit side by side, and Ctrl+K searches tabs, history, bookmarks, settings and commands. PDFs open in a built-in viewer that can highlight, draw, fill in forms and sign. A reading mode and a gaming mode that frees memory are optional.
-
-Chrome extensions can be installed, but not all of them work fully: there are no side panels, no extension shortcuts, no screenshots and no Manifest V2. An extension with access to all websites can read everything there, as in any browser. Bookmarks and history can be imported from Chrome- and Firefox-based browsers, passwords and cookies cannot. There is no sync yet, and ad blocking inside YouTube videos is not guaranteed. When you leave a tab with a playing video, it continues in a small window, which you can turn off.
-
-**Install:** download `pellucid.exe` from the [release page](https://github.com/clemensjl/pellucid/releases/latest) and start it. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. If you got the file from that page, choose **More info**, then **Run anyway**. Pellucid then offers to set itself up, no administrator password needed. It looks for updates on GitHub, which you can turn off, and installs them only when you click.
-
-**Data:** everything stays in `%LOCALAPPDATA%\Pellucid`, keys and sign-ins in the Windows Credential Manager. Pellucid sends nothing to us. Network traffic comes from the websites you open, search suggestions and update checks on GitHub (both can be turned off), the filter lists, your extensions and a daily check for new versions of them in their store, Microsoft's WebView2 and, when you ask, your AI provider.
-
-Build with `cargo build --release`. The interface is available in German and English; the documentation is in German. Code: MPL-2.0. Bundled filter lists: GPL-3.0 and CC BY-SA 3.0, see [NOTICE](assets/lists/NOTICE). The built `pellucid.exe` contains both and is therefore distributed under the GPL-3.0.
+The screenshots show Wikipedia articles ([Strokkur](https://en.wikipedia.org/wiki/Strokkur), [Geyser](https://en.wikipedia.org/wiki/Geyser), CC BY-SA 4.0) with a [photo by Christoph Strässler](https://commons.wikimedia.org/wiki/File:Strokkur_Geysir_(14135319580)_(cropped).jpg) (CC BY-SA 2.0). The split view and quick search screenshots are therefore licensed under CC BY-SA 4.0. Pellucid is not affiliated with Wikipedia, Microsoft, Google, or any of the AI providers.

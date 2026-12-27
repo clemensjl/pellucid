@@ -1,9 +1,15 @@
 //! Funktionen rund um die geladene Webseite. Je Thema ein Modul, hier die Verdrahtung.
 pub mod default_app;
 mod downloads;
-mod menu;
+pub mod dialogs;
+mod entries;
+mod failure;
+pub mod menu;
 mod permissions;
+pub mod repost;
+pub mod safety;
 mod sleep;
+mod spelling;
 
 use serde_json::{Value, json};
 use std::{
@@ -16,13 +22,19 @@ use std::{
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, PCWSTR, Result};
 
-use crate::{background, browser::{Browser, Tab}, extensions, ipc::Reply, mini, palette, pdf, preload, reader, ui_thread, view::View, wide};
+use crate::{background, browser::{Browser, Tab}, extensions, groups, icons, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
+
+pub use downloads::dialog_gone;
 
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
 pub struct State {
     pub downloads: downloads::Downloads,
     permissions: permissions::Permissions,
+    menu: menu::Menu,
+    dialogs: dialogs::Dialogs,
+    /// Je Tab, ob sein nächstes Neuladen ein Formular senden darf.
+    gates: HashMap<u32, Rc<repost::Gate>>,
     sleep: sleep::Sleep,
     find: HashMap<u32, Find>,
     /// Zoom je Website in Prozent. 100 steht nicht drin.
@@ -82,7 +94,7 @@ fn tick(b: &mut Browser) {
 fn save(b: &Browser) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static WRITTEN: Mutex<u64> = Mutex::new(0);
-    if !b.page.loaded { return }
+    if !b.page.loaded || private::on() { return }
     let (file, nr) = (b.dir.join("page.json"), NEXT.fetch_add(1, Ordering::Relaxed));
     let data = json!({"zoom": b.page.zoom, "downloads": b.page.downloads.saved()}).to_string();
     background(move || {
@@ -115,6 +127,9 @@ const NO_PAGE_FADE: &str = r#"addEventListener('pageswap', ({ viewTransition: fa
   for (const p of [fade.ready, fade.finished]) p.catch(() => {});
   fade.skipTransition();
 }, true)"#;
+
+/// Manche Seiten sperren den Rechtsklick. Mit Umschalt kommt unser Menü trotzdem, wie in Firefox.
+const OWN_MENU: &str = "addEventListener('contextmenu', (e) => { if (e.isTrusted && e.shiftKey && e.button === 2) e.stopImmediatePropagation(); }, true)";
 
 /// Fragt den Rahmen, aus dem der neue Tab kommt. Antwort: `[Mittelklick oder Strg, Umschalt]` oder `null`.
 pub fn ask_click(b: &Browser, tab: u32, args: &ICoreWebView2NewWindowRequestedEventArgs, done: impl FnOnce(&mut Browser, String) + 'static) {
@@ -158,7 +173,9 @@ pub fn attach(b: &mut Browser, tab: u32, view: &View) {
     if let Err(e) = watch(b, tab, view) { eprintln!("Seite: {e}") }
     if let Err(e) = downloads::watch(tab, &view.web) { eprintln!("Downloads: {e}") }
     if let Err(e) = permissions::watch(tab, &view.web) { eprintln!("Berechtigungen: {e}") }
-    if let Err(e) = menu::watch(tab, &view.web) { eprintln!("Menü: {e}") }
+    if let Err(e) = icons::watch(tab, &view.web) { eprintln!("Symbol: {e}") }
+    if let Err(e) = safety::watch(tab, &view.web) { eprintln!("Verbindung: {e}") }
+    if let Err(e) = menu::watch(menu::From::Tab(tab), &view.web) { eprintln!("Menü: {e}") }
     if let Err(e) = pdf::attach(b, tab, view) { eprintln!("PDF: {e}") }
 }
 
@@ -166,14 +183,17 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;
     let mut token = 0;
     unsafe {
-        for js in [LAST_CLICK, NO_PAGE_FADE] {
+        for js in [LAST_CLICK, NO_PAGE_FADE, OWN_MENU] {
             let js = wide(js);
             web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
         }
         palette::watch(tab, web)?;
+        failure::watch(tab, web)?;
+        dialogs::watch(tab, web)?;
         watch_process(tab, web)?;
         watch_frames(tab, web)?;
         color_scheme(b, web);
+        downloads::folder(b);
 
         let web8: ICoreWebView2_8 = web.cast()?;
         if b.tab(tab).is_some_and(|t| t.muted) { web8.SetIsMuted(true)? }
@@ -191,8 +211,9 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
             Ok(())
         })), &mut token)?;
 
-        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
-            ui_thread::later(move |b| permissions::left(b, tab));
+        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            if repost::stopped(args.as_ref()) { return Ok(()) }
+            ui_thread::later(move |b| { permissions::left(b, tab); menu::left(b, tab); dialogs::left(b, tab) });
             Ok(())
         })), &mut token)?;
         web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(move |_, args| {
@@ -228,6 +249,9 @@ pub fn engine_gone(b: &mut Browser) {
     let state = &mut b.page;
     (state.find, state.zoom_set, state.frames) = Default::default();
     state.permissions = Default::default();
+    state.menu = Default::default();
+    state.dialogs = Default::default();
+    state.gates = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
     preload::engine_gone(b);
@@ -266,14 +290,21 @@ fn helper(b: &mut Browser, then: impl FnOnce(&mut Browser, Result<ICoreWebView2>
 pub fn watch_ui(web: &ICoreWebView2) {
     if let Err(e) = watch_process(UI, web) { eprintln!("Oberfläche: {e}") }
     if let Err(e) = downloads::watch_bubble(web) { eprintln!("Oberfläche: {e}") }
+    watch_fields(menu::From::Bar, web);
+}
+/// Eingabefelder der Oberfläche bekommen dasselbe Menü. Überall sonst dort regelt das Skript den Rechtsklick.
+fn watch_fields(from: menu::From, web: &ICoreWebView2) {
+    let on = unsafe { web.Settings().and_then(|s| s.SetAreDefaultContextMenusEnabled(true)) };
+    if let Err(e) = on.and_then(|_| menu::watch(from, web)) { eprintln!("Menü: {e}") }
 }
 pub fn watch_overlay(web: &ICoreWebView2) {
     if let Err(e) = watch_process(OVERLAY, web) { eprintln!("Overlay: {e}") }
+    watch_fields(menu::From::Overlay, web);
 }
 /// Popup einer Erweiterung: Rechtsklick und Farben wie auf Webseiten.
 pub fn watch_popup(b: &Browser, web: &ICoreWebView2) {
     color_scheme(b, web);
-    if let Err(e) = menu::watch(OVERLAY, web) { eprintln!("Popup: {e}") }
+    if let Err(e) = menu::watch(menu::From::Popup, web).and_then(|_| dialogs::watch(dialogs::POPUP, web)) { eprintln!("Popup: {e}") }
 }
 pub fn watch_mini(web: &ICoreWebView2) {
     if let Err(e) = watch_process(MINI, web) { eprintln!("Mini-Player: {e}") }
@@ -295,7 +326,8 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                     engine_gone(b);
                     // Stürzt sie gleich wieder ab, hilft auch der nächste Versuch nicht.
                     if b.page.restarted.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-                        return b.fatal("Die WebView2-Laufzeit stürzt wiederholt ab.");
+                        return b.fatal(if b.german() { "WebView2 von Microsoft ist mehrmals hintereinander abgestürzt. Deine Tabs sind gespeichert. Starte Pellucid neu, und wenn das nicht hilft, den PC." }
+                            else { "Microsoft WebView2 crashed several times in a row. Your tabs are saved. Restart Pellucid. If that doesn’t help, restart your PC." });
                     }
                     b.restart_engine();
                 }),
@@ -336,6 +368,8 @@ pub fn color_scheme(b: &Browser, web: &ICoreWebView2) {
 pub fn settings_changed(b: &Browser) {
     // Die Wahl gilt je Profil: einmal für die Oberfläche, einmal für alle Webseiten.
     for v in b.ui.iter().chain(b.tabs.iter().find_map(|t| t.view.as_ref())) { color_scheme(b, &v.web) }
+    downloads::folder(b);
+    for v in b.tabs.iter().filter_map(|t| t.view.as_ref()) { save_forms(&v.web, b.settings["save_passwords"] != false) }
 }
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
@@ -378,6 +412,8 @@ pub fn may_quit(b: &mut Browser) -> bool { downloads::may_quit(b) }
 /// Der Tab geht zu. Lädt er gerade etwas herunter, lebt seine View unsichtbar bis zum Ende weiter.
 pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     permissions::left(b, tab);
+    menu::left(b, tab);
+    dialogs::left(b, tab);
     pdf::closed(b, tab);
     // Alles, was an dieser View hing. Der Tab kann mit einer neuen weiterleben.
     if let Some(Find { waiting: Some(reply), .. }) = b.page.find.remove(&tab) { reply.send(Ok(json!({"current": 0, "total": 0}))) }
@@ -385,6 +421,7 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     reader::closed(b, tab);
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
+    b.page.gates.remove(&tab);
     b.palette.mute.remove(&tab);
     let view = match view {
         Some(v) if extensions::called_lately(b) && !b.page.downloads.running_in(tab) => {
@@ -460,6 +497,8 @@ fn step(now: u32, delta: i64) -> u32 {
 
 pub fn host(url: &str) -> &str {
     let Some((scheme, rest)) = url.split_once("://") else { return "" };
+    // `about:blank#://bank.example` gehört niemandem. Was hinter dem # steht, denkt sich die Seite aus.
+    if scheme.strip_prefix("blob:").unwrap_or(scheme).contains(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c)) { return "" }
     if scheme == "file" { return "file" }
     rest.split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default()
 }
@@ -585,7 +624,7 @@ fn answer_find(b: &mut Browser, id: u32) {
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     let id = args["id"].as_u64().map_or(b.active, |v| v as u32);
     if cmd.starts_with("download.") { return downloads::command(b, cmd, args, reply) }
-    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print") { return pdf::page_command(b, id, cmd, args, reply) }
+    if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print" | "page.save_as") { return pdf::page_command(b, id, cmd, args, reply) }
     let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
     match cmd {
         "page.find" => {
@@ -602,6 +641,21 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         }
         "page.print" | "page.devtools" => run(b, id, cmd),
         "page.view_source" => view_source(b, id),
+        "page.is_pdf" => return reply.send(Ok(json!(pdf::shows(b, id)))),
+        // Den Dialog zeigt WebView2 selbst, samt der Wahl zwischen ganzer Seite und nur HTML.
+        "page.save_as" => if let Some(web) = web.and_then(|w| w.cast::<ICoreWebView2_25>().ok()) {
+            let done = ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())));
+            if let Err(e) = unsafe { web.ShowSaveAsUI(&done) } { return reply.send(Err(e.message())) }
+        },
+        // Eine für alle Tabs, darum über die Oberfläche: Die gibt es auch auf der Startseite.
+        "page.tasks" => if let Some(web) = b.ui.as_ref().and_then(|v| v.web.cast::<ICoreWebView2_6>().ok()) { unsafe { _ = web.OpenTaskManagerWindow() } },
+        "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
+        "page.dialog_answer" => dialogs::answer(b, args),
+        "page.dialog_show" => {
+            // Die Frage der anderen Hälfte: Dann ist man jetzt dort.
+            if b.active != id && b.visible(id) { b.activate(id) }
+            dialogs::show(b, id);
+        }
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;
@@ -646,25 +700,49 @@ pub fn view_source(b: &mut Browser, id: u32) {
     b.open(&format!("view-source:{url}"), Some(id), false);
 }
 
-/// Cookies und Cache im WebView2-Profil. `history` räumt dort die besuchten Links auf und leert die Downloadliste.
-pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result::Result<(), String>) + 'static) {
-    let mut kinds = 0;
-    for w in what {
-        kinds |= match *w {
-            "cookies" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0,
-            "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0,
-            "history" => COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0,
-            _ => 0,
-        };
+/// Ob WebView2 Passwörter und Formulardaten speichert. Schon gespeicherte Passwörter füllt es auch ohne aus.
+pub fn save_forms(web: &ICoreWebView2, on: bool) {
+    unsafe {
+        let Ok(s) = web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()) else { return };
+        _ = s.SetIsPasswordAutosaveEnabled(on && !private::on());
+        _ = s.SetIsGeneralAutofillEnabled(on && !private::on());
     }
+}
+
+/// Was `data.clear` in der Laufzeit löscht. Alle hier halten sich an den Zeitraum, siehe docs/ipc.md.
+const CLEAR: &[(&str, i32)] = &[
+    ("history", COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY.0),
+    ("cookies", COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0),
+    ("cache", COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0),
+    ("passwords", COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0),
+];
+
+/// Löscht, was seit `since` (ms seit 1970) dazukam. 0: alles.
+/// Berechtigungen haben keine Zeitangabe, sie gehen nur ganz.
+pub fn clear_data(b: &mut Browser, what: &[&str], since: u64, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    let kinds = CLEAR.iter().filter(|(name, _)| what.contains(name)).fold(0, |all, (_, kind)| all | kind);
     if what.contains(&"history") {
-        pdf::forget_places(b);
-        b.page.downloads.forget();
+        pdf::forget_places(b, since);
+        groups::forget_closed(b, since);
+        b.page.downloads.forget(since);
+        icons::sweep(b, Duration::ZERO);
         save(b);
     }
-    if kinds == 0 { return done(Ok(())) }
-    web(b, move |_, web| unsafe {
-        let profile = web.and_then(|w| w.cast::<ICoreWebView2_13>()).and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
+    let asked = what.contains(&"permissions");
+    if kinds == 0 && !asked { return done(Ok(())) }
+    web(b, move |_, web| {
+        let web = match web { Ok(w) => w, Err(e) => return done(Err(e.to_string())) };
+        if !asked { return clear_profile(&web, kinds, since, done) }
+        let again = web.clone();
+        permissions::forget_all(&web, move |result| match result {
+            Ok(()) if kinds != 0 => clear_profile(&again, kinds, since, done),
+            result => done(result),
+        });
+    });
+}
+fn clear_profile(web: &ICoreWebView2, kinds: i32, since: u64, done: impl FnOnce(std::result::Result<(), String>) + 'static) {
+    unsafe {
+        let profile = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>());
         let profile = match profile { Ok(p) => p, Err(e) => return done(Err(e.to_string())) };
         // Antworten muss es genau einmal, auch wenn schon der Aufruf scheitert.
         let done = Rc::new(Cell::new(Some(done)));
@@ -673,10 +751,11 @@ pub fn clear_data(b: &mut Browser, what: &[&str], done: impl FnOnce(std::result:
             if let Some(done) = later.take() { done(result.map_err(|e| e.to_string())) }
             Ok(())
         }));
-        if let Err(e) = profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &handler) && let Some(done) = done.take() {
-            done(Err(e.to_string()));
-        }
-    });
+        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(kinds);
+        // Das Ende zählt nicht mehr dazu, darum etwas Luft.
+        let result = if since == 0 { profile.ClearBrowsingData(kinds, &handler) } else { profile.ClearBrowsingDataInTimeRange(kinds, since as f64 / 1000.0, pellucid_store::now_ms() as f64 / 1000.0 + 60.0, &handler) };
+        if let Err(e) = result && let Some(done) = done.take() { done(Err(e.to_string())) }
+    }
 }
 
 #[cfg(test)]
@@ -688,6 +767,8 @@ mod tests {
         assert_eq!((step(500, 1), step(25, -1), step(175, 0)), (500, 25, 100));
         assert_eq!(host("https://a@b.at:8080/x?y@z"), "b.at:8080");
         assert_eq!((host("file:///C:/x.html"), host("about:blank")), ("file", ""));
+        for url in ["about:blank#://bank.example/", "about:blank?x=https://bank.example/", "data:text/html,://bank.example/", "javascript:'https://bank.example/'"] { assert_eq!(host(url), "", "{url}") }
+        assert_eq!((host("blob:https://a.example/1#https://bank.example/"), host("chrome-extension://abc/x")), ("a.example", "abc"));
     }
     #[test]
     fn where_new_tabs_open() {

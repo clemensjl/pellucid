@@ -6,8 +6,8 @@ import { el } from './dom.js';
 let items = [], rows = new Map(), list = null;
 const size = (bytes) => {
   const mb = bytes / 1048576;
-  const [n, unit] = mb >= 1000 ? [mb / 1024, 'GB'] : mb >= 1 ? [mb, 'MB'] : [bytes / 1024, 'KB'];
-  return `${new Intl.NumberFormat(language(), { maximumFractionDigits: unit === 'KB' ? 0 : 1 }).format(n)} ${unit}`;
+  const [n, unit] = mb >= 1000 ? [mb / 1024, 'GB'] : mb >= 1 ? [mb, 'MB'] : bytes >= 1000 ? [bytes / 1024, 'KB'] : [bytes, 'B'];
+  return `${new Intl.NumberFormat(language(), { maximumFractionDigits: mb >= 1 ? 1 : 0 }).format(n)} ${unit}`;
 };
 export function render(root, _, ctx) {
   list = el('div', { class: 'd-list' });
@@ -36,14 +36,14 @@ function line(d, ctx) {
     if (cmd === 'download.remove') { items = items.filter((x) => x.id !== d.id); draw(ctx); ctx.place({}); }
   } }, icon(name));
   const share = d.total > 0 ? Math.min(1, d.received / d.total) : 0;
-  const text = d.unknown ? t('dl.unknown') : d.state === 'failed' ? t('dl.failed') : d.state === 'done' ? size(d.total > 0 ? d.total : d.received)
+  const text = d.unknown ? t('dl.unknown') : d.state === 'failed' ? t('dl.failed') : d.state === 'done' ? (d.instead ? t('dl.instead', { dir: d.instead }) : size(d.total > 0 ? d.total : d.received))
     : `${d.state === 'paused' ? `${t('dl.paused')}, ` : ''}${d.total > 0 ? t('dl.of', { a: size(d.received), b: size(d.total) }) : size(d.received)}`;
   return el('div', { class: 'd-row' },
     el('span', { class: 'd-kind', 'aria-hidden': 'true', text: (/\.([\p{L}\d]{1,4})$/u.exec(d.name)?.[1] ?? '').toUpperCase() }),
     el('div', { class: 'd-text' },
       el('button', { class: 'd-name', text: d.name, title: d.name, 'aria-label': d.state === 'done' ? t('dl.open', { name: d.name }) : d.name, onclick: () => { if (d.state === 'done') { call('download.open', { id: d.id }).catch(() => {}); ctx.hide(); } } }),
       live && el('div', { class: 'd-bar' }, el('i', { style: `transform:scaleX(${share})` })),
-      el('div', { class: 'd-state', text })),
+      el('div', { class: 'd-state', text, title: !!d.instead && text })),
     // Erst schließen: Die Rückfrage geht wieder zu, sobald die Tastatur danach zurück an die Seite geht.
     d.unknown && el('button', { class: 'o-btn', title: t('dl.review_text'), text: t('dl.review'), onclick: () => ctx.hide().then(() => call('download.review')).catch(() => {}) }),
     d.state === 'running' && !d.unknown && act('pause', 'dl.pause', 'download.pause'), d.state === 'paused' && act('play', 'dl.resume', 'download.resume'),

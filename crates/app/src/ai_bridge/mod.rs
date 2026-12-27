@@ -320,7 +320,7 @@ fn operable(b: &Browser, tab: u32, on: bool) {
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
     if !b.visible(tab) {
         if on { b.place(tab, view) }
-        unsafe { _ = view.controller.SetIsVisible(on) };
+        view.pretend(on);
     }
     devtools(&view.web, "Emulation.setFocusEmulationEnabled", &json!({"enabled": on}), |_| {});
 }
@@ -361,7 +361,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
     let (provider, model, base) = (part("provider"), part("model"), part("base_url"));
     let text = chat::expand(args["text"].as_str().unwrap_or_default(), &ai["commands"]);
     let selection = args["selection"].as_str().or(args["selection"]["text"].as_str()).map(str::to_owned);
-    if text.trim().is_empty() { return Err("Leere Frage".into()) }
+    if text.trim().is_empty() { return Err("err.ai_empty".into()) }
     stop(b, &chat);
     if act && b.ai.runs.values().any(|r| r.acting.is_some_and(|t| tabs.contains(&t))) {
         return Err(lang(b).pick("In diesem Tab arbeitet die KI schon.", "The AI is already working in this tab.").into());
@@ -392,7 +392,7 @@ fn send(b: &mut Browser, args: &Value) -> Result<(), String> {
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if !enabled(b) {
-        return reply.send(Err("KI ist ausgeschaltet".into()));
+        return reply.send(Err("err.ai_off".into()));
     }
     let word = |k: &str| args[k].as_str().unwrap_or_default().to_owned();
     // Beim Einrichten kommen Adresse und Schlüssel mit: erst prüfen, dann speichern.
@@ -459,7 +459,7 @@ fn or_stop(cancel: &Cancel, job: impl FnOnce(&Cancel) -> pellucid_ai::Result<Val
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(result) => return result.map_err(|e| e.message),
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("Die Prüfung kam zu keinem Ergebnis.".into()),
+            Err(RecvTimeoutError::Disconnected) => return Err("err.ai_no_result".into()),
         }
     }
 }

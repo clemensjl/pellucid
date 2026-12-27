@@ -13,11 +13,26 @@ pub const SHA256: &str = "1e87882fd4e480fc1ced12d6fb5c1b39f0d920f00a228832422cc8
 
 static READY: Mutex<Option<(PathBuf, File)>> = Mutex::new(None);
 
+fn hex(hash: &[u8]) -> String { hash.iter().map(|b| format!("{b:02x}")).collect() }
 pub fn sha256(data: &[u8]) -> String {
     let mut hash = [0u8; 32];
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) }.is_ok();
-    if ok { hash.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() }
+    if ok { hex(&hash) } else { String::new() }
 }
+/// Dieselbe Prüfsumme Stück für Stück, für Dateien, die nicht im Speicher liegen.
+pub struct Hash(BCRYPT_HASH_HANDLE);
+impl Hash {
+    pub fn new() -> Option<Hash> {
+        let mut h = BCRYPT_HASH_HANDLE::default();
+        unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h, None, None, 0) }.is_ok().then_some(Hash(h))
+    }
+    pub fn add(&mut self, data: &[u8]) -> bool { unsafe { BCryptHashData(self.0, data, 0) }.is_ok() }
+    pub fn end(self) -> Option<String> {
+        let mut hash = [0u8; 32];
+        unsafe { BCryptFinishHash(self.0, &mut hash, 0) }.is_ok().then(|| hex(&hash))
+    }
+}
+impl Drop for Hash { fn drop(&mut self) { unsafe { _ = BCryptDestroyHash(self.0) } } }
 
 /// Öffnet die Datei so, dass sie niemand mehr ändern oder löschen kann, und prüft dann ihren Inhalt.
 fn check(path: &Path) -> Option<File> {
@@ -64,8 +79,10 @@ fn install(dir: &Path) -> Result<(PathBuf, File), String> {
             flate2::read::GzDecoder::new(PACKED).read_to_end(&mut data).map_err(|e| e.to_string())?;
             File::create(&part).and_then(|mut f| f.write_all(&data)).map_err(|e| e.to_string())?;
             if !share_with_sandbox(&part) { return Err("acl".into()) }
-            std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
-            check(&path).ok_or("checksum")?
+            // Scheitert auch, wenn ein zweites Fenster sie gerade hingelegt hat. Dann zählt dessen Datei, geprüft wird sie genauso.
+            let moved = std::fs::rename(&part, &path);
+            if moved.is_err() { _ = std::fs::remove_file(&part) }
+            match (check(&path), moved) { (Some(file), _) => file, (None, Err(e)) => return Err(e.to_string()), _ => return Err("checksum".into()) }
         }
     };
     Ok((path, file))
@@ -82,6 +99,8 @@ mod tests {
         assert!(super::check(&file).is_none());
         let (path, open) = super::install(&dir).unwrap();
         assert_eq!(path, file);
+        // Ein zweites Fenster nimmt dieselbe Datei, obwohl das erste sie hält.
+        assert_eq!(super::install(&dir).unwrap().0, file);
         assert!(std::fs::write(&file, b"x").is_err() && std::fs::remove_file(&file).is_err());
         drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
