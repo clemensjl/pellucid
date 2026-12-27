@@ -278,6 +278,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             // Ein neuer Titel lässt Windows die alte Titelleiste malen, bei uns mitten in die Tabs.
             WM_SETTEXT | WM_SETICON => unpainted(hwnd, msg, wp, lp),
+            WM_ENABLE => {
+                if wp.0 != 0 { crate::page::dialog_gone() }
+                LRESULT(0)
+            }
             WM_SIZE => {
                 ui_thread::later(|b| b.window_changed());
                 LRESULT(0)

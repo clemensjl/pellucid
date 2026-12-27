@@ -221,10 +221,11 @@ pub fn from_popup(b: &Browser) -> bool { b.page.menu.open.as_ref().is_some_and(|
 /// Fläche zu, Tastatur schon zurück. Jetzt erfährt WebView2, was gewählt wurde.
 pub fn closed(b: &mut Browser, nr: &str) {
     let Some(o) = b.page.menu.open.take_if(|o| o.nr == nr) else { return };
+    let reload = matches!(o.picked, Some(Act::Command(id)) if reloads(&o, id));
     if let Some(web) = o.calm.filter(|_| o.from != From::Overlay) { ai_bridge::devtools(&web, "Emulation.setFocusEmulationEnabled", &json!({"enabled": false}), |_| {}) }
     if let Some((args, deferral)) = o.event {
         unsafe {
-            if let Some(Act::Command(id)) = o.picked {
+            if let Some(Act::Command(id)) = o.picked && !reload {
                 match o.seen.items.iter().find(|i| i.command == id).map(|i| i.name.as_str()) {
                     Some("saveLinkAs") => downloads::placed(&o.seen.link),
                     Some("saveImageAs" | "saveMediaAs") => downloads::placed(&o.seen.source),
@@ -235,6 +236,7 @@ pub fn closed(b: &mut Browser, nr: &str) {
             _ = deferral.Complete();
         }
     }
+    if reload && let From::Tab(id) = o.from { return ipc::run(b, "nav.reload", &json!({"id": id}), Reply::none()) }
     if let Some(act) = o.picked { run(b, o.from, o.at, act, o.seen.selected) }
 }
 
@@ -250,6 +252,9 @@ fn leave(b: &mut Browser) {
 pub fn leave_field(b: &mut Browser) {
     if let Some(nr) = b.page.menu.open.as_ref().filter(|o| o.from == From::Overlay).map(|o| o.nr.clone()) { closed(b, &nr) }
 }
+
+/// Neu laden im Tab geht den eigenen Weg: Nur dann ist klar, dass der Mensch es will, siehe `repost`.
+fn reloads(o: &Open, id: i32) -> bool { matches!(o.from, From::Tab(_)) && o.seen.items.iter().any(|i| i.command == id && i.name == "reload") }
 
 fn run(b: &mut Browser, from: From, at: POINT, act: Act, selected: String) {
     let tab = if let From::Tab(id) = from { id } else { b.active };
@@ -273,7 +278,11 @@ fn run(b: &mut Browser, from: From, at: POINT, act: Act, selected: String) {
         }
         Act::Mini => mini::open(b, tab),
         Act::Source => super::view_source(b, tab),
-        Act::Bookmark => b.shortcut("bookmark"),
+        Act::Bookmark => {
+            // Die Oberfläche merkt sich die aktive Seite. In geteilter Ansicht kann der Klick der anderen gelten.
+            if b.active != tab { b.activate(tab) }
+            b.shortcut("bookmark");
+        }
         Act::Pdf(what) => pdf::menu(b, tab, what),
         Act::Window(cmd) => ipc::run(b, cmd, &Value::Null, Reply::none()),
         Act::NewTab => b.shortcut("new"),

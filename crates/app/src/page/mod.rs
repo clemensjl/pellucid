@@ -6,6 +6,7 @@ mod entries;
 mod failure;
 pub mod menu;
 mod permissions;
+pub mod repost;
 pub mod safety;
 mod sleep;
 mod spelling;
@@ -23,6 +24,8 @@ use windows::core::{BOOL, Interface, PCWSTR, Result};
 
 use crate::{background, browser::{Browser, Tab}, extensions, groups, icons, ipc::Reply, mini, palette, pdf, preload, private, reader, ui_thread, view::View, wide};
 
+pub use downloads::dialog_gone;
+
 /// Was dieses Paket sich merkt. Hängt an `Browser::page`.
 #[derive(Default)]
 pub struct State {
@@ -30,6 +33,8 @@ pub struct State {
     permissions: permissions::Permissions,
     menu: menu::Menu,
     dialogs: dialogs::Dialogs,
+    /// Je Tab, ob sein nächstes Neuladen ein Formular senden darf.
+    gates: HashMap<u32, Rc<repost::Gate>>,
     sleep: sleep::Sleep,
     find: HashMap<u32, Find>,
     /// Zoom je Website in Prozent. 100 steht nicht drin.
@@ -206,7 +211,8 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
             Ok(())
         })), &mut token)?;
 
-        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, _| {
+        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            if repost::stopped(args.as_ref()) { return Ok(()) }
             ui_thread::later(move |b| { permissions::left(b, tab); menu::left(b, tab); dialogs::left(b, tab) });
             Ok(())
         })), &mut token)?;
@@ -245,6 +251,7 @@ pub fn engine_gone(b: &mut Browser) {
     state.permissions = Default::default();
     state.menu = Default::default();
     state.dialogs = Default::default();
+    state.gates = Default::default();
     state.downloads.engine_gone();
     state.helper = None;
     preload::engine_gone(b);
@@ -415,6 +422,7 @@ pub fn closing(b: &mut Browser, tab: u32, view: Option<View>) {
     reader::closed(b, tab);
     b.page.zoom_set.remove(&tab);
     b.page.frames.remove(&tab);
+    b.page.gates.remove(&tab);
     b.palette.mute.remove(&tab);
     let view = match view {
         Some(v) if extensions::called_lately(b) && !b.page.downloads.running_in(tab) => {
@@ -643,7 +651,11 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "page.distrust" => return safety::distrust(b, id, reply),
         "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "page.dialog_answer" => dialogs::answer(b, args),
-        "page.dialog_show" => dialogs::show(b, id),
+        "page.dialog_show" => {
+            // Die Frage der anderen Hälfte: Dann ist man jetzt dort.
+            if b.active != id && b.visible(id) { b.activate(id) }
+            dialogs::show(b, id);
+        }
         "permission.answer" => permissions::answer(b, args),
         "tab.mute" => {
             let on = args["on"] == true;

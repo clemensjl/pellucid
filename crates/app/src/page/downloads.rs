@@ -38,14 +38,23 @@ struct Asked { id: u64, tab: u32, empty: bool, path: PathBuf, args: ICoreWebView
 /// Einstellung `download_ask`. Als Schalter außerhalb, weil WebView2 die Antwort sofort will.
 static ASK: AtomicBool = AtomicBool::new(false);
 /// Was gerade über „… speichern unter“ im Rechtsklickmenü läuft. Dort hat WebView2 schon nach dem Ort gefragt.
-static PLACED: Mutex<String> = Mutex::new(String::new());
-pub fn placed(url: &str) { *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = url.into() }
+/// Dazu, wann der Dialog zuging: Kommt danach kein Download, hat der Nutzer abgebrochen.
+static PLACED: Mutex<(String, Option<Instant>)> = Mutex::new((String::new(), None));
+/// So schnell folgt auf ein „Speichern“ der Download.
+const FOLLOWS: Duration = Duration::from_secs(2);
+pub fn placed(url: &str) { *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = (url.into(), None) }
+/// Das Hauptfenster nimmt wieder Eingaben an, also ist ein Dialog davor zu.
+pub fn dialog_gone() {
+    let mut placed = PLACED.lock().unwrap_or_else(|e| e.into_inner());
+    if !placed.0.is_empty() { placed.1.get_or_insert_with(Instant::now); }
+}
 /// Gilt für genau diese Adresse und nur einmal.
 fn take_placed(url: &str) -> bool {
     let mut placed = PLACED.lock().unwrap_or_else(|e| e.into_inner());
-    let same = !url.is_empty() && *placed == url;
-    if same { placed.clear() }
-    same
+    if placed.0.is_empty() || placed.0 != url { return false }
+    let late = placed.1.is_some_and(|gone| gone.elapsed() > FOLLOWS);
+    *placed = Default::default();
+    !late
 }
 
 struct Download {
@@ -562,5 +571,12 @@ mod tests {
         assert!(!take_placed("https://a.at/bild.png"), "gilt nur einmal");
         placed("");
         assert!(!take_placed(""));
+        // Abgebrochen: Der nächste Download derselben Adresse fragt wieder.
+        placed("https://a.at/bild.png");
+        PLACED.lock().unwrap().1 = Instant::now().checked_sub(FOLLOWS * 2);
+        assert!(!take_placed("https://a.at/bild.png"));
+        placed("https://a.at/bild.png");
+        dialog_gone();
+        assert!(take_placed("https://a.at/bild.png"), "gleich nach dem Speichern");
     }
 }

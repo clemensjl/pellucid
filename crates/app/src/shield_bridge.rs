@@ -325,12 +325,13 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
             let shield = b.shield.clone();
             background(move || shield.save_sites());
             // Alle Tabs, für die sich etwas geändert hat, nicht nur den aktiven.
-            let mut woken = vec![];
+            let (mut woken, mut stale) = (vec![], vec![]);
             for (tab, before) in b.tabs.iter_mut().zip(before) {
                 if b.shield.active_for(&tab.url) == before { continue }
                 if tab.napping { page::rouse(tab); woken.push(tab.id) }
-                if let Some(v) = &tab.view { unsafe { _ = v.web.Reload() } }
+                stale.push(tab.id);
             }
+            for id in stale { page::repost::reload(b, id, false, false) }
             for id in woken { b.emit_tab(id) }
             reply.ok();
         }

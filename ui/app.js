@@ -245,7 +245,9 @@ function notices() {
     action: (el) => float.toggle('popup', { at: el, align: 'end', w: 340, h: 320, data: { host: hostOf(tab.url), urls }, onPick: (d) => ctx.newTab(d.url) }),
   });
   address.chip('failed', tab.failed && { icon: 'warn', text: t('addr.failed'), action: () => { delete tab.failed; notices(); call('nav.reload'); } });
-  address.chip('dialog', dialogs.has(tab.id) && { icon: 'bell', text: t('addr.dialog'), action: () => call('page.dialog_show', { id: tab.id }) });
+  // Stehen zwei Seiten da, wartet vielleicht die andere. Dann steht dabei, wer fragt.
+  const asking = [tab.id, ...split.visible()].find((id) => dialogs.has(id)), other = asking !== tab.id && hostOf(byId(asking)?.url ?? '');
+  address.chip('dialog', asking && { icon: 'bell', text: other ? t('addr.dialog_other', { host: other }) : t('addr.dialog'), action: () => call('page.dialog_show', { id: asking }) });
   const ask = asks.find((a) => (a.tab ?? tab.id) === tab.id);
   address.chip('ask', ask && { icon: 'bell', text: t('addr.ask'), action: (el) => showAsk(ask, el, true) });
 }
@@ -307,12 +309,12 @@ on('download', (d) => {
 
 const pages = new Map(); // Tab → {url, clean}
 let ready = false;
-const faceOf = (tab) => (tab.error ? `${tab.error.kind} ${tab.error.code} ${tab.url}` : tab.url);
-/** Ist das Netz wieder da, laden gescheiterte Seiten von selbst. Ein WLAN steht oft kurz vor seinem Internet, darum noch einmal. */
+const faceOf = (tab) => (tab.error ? `${tab.error.kind} ${tab.error.code} ${tab.error.post} ${tab.url}` : tab.url);
+/** Ist das Netz wieder da, laden gescheiterte Seiten von selbst, aber nie ein Formular. Ein WLAN steht oft kurz vor seinem Internet, darum mit etwas Geduld und einmal. */
+let back = 0;
 addEventListener('online', () => {
-  const again = () => state.tabs.filter((x) => ['offline', 'dns', 'timeout', 'refused', 'reset'].includes(x.error?.kind)).forEach((x) => call('nav.reload', { id: x.id }).catch(quiet));
-  again();
-  setTimeout(again, 4000);
+  clearTimeout(back);
+  back = setTimeout(() => state.tabs.filter((x) => !x.loading && !x.error?.post && ['offline', 'dns', 'timeout', 'refused', 'reset'].includes(x.error?.kind)).forEach((x) => call('nav.reload', { id: x.id, auto: true }).catch(quiet)), 2500);
 });
 /** Interne Seiten zeichnet die Oberfläche selbst, jede auf dem Platz ihres Tabs. */
 function drawPage() {
