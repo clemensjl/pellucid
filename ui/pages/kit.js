@@ -31,7 +31,8 @@ const ICONS = {
 };
 export const icon = (name) => svg('svg', { viewBox: '0 0 24 24', class: 'pg-ic', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] }));
 
-export const locale = () => (language() === 'de' ? 'de-DE' : 'en-GB');
+export const locale = () => (language() === 'de' ? 'de-DE' : 'en-US');
+export const clock = (time) => new Date(time).toLocaleTimeString(locale(), { timeStyle: 'short' });
 export const num = (n) => Number(n || 0).toLocaleString(locale());
 export const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
 export const debounce = (f, ms) => { let id; return (...a) => { clearTimeout(id); id = setTimeout(f, ms, ...a); }; };

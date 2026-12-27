@@ -1,6 +1,6 @@
 // Zustand, Start und Zusammenbau. Alles, was nicht für das erste Bild nötig ist, lädt danach.
 import { call, on } from './ipc.js';
-import { t, setLanguage } from './i18n.js';
+import { t, percent as share, setLanguage } from './i18n.js';
 import './bar/words.js';
 import './bar/groups-words.js';
 import { state, activeTab, internal, extensionOf } from './bar/state.js';
@@ -228,7 +228,7 @@ addEventListener('keydown', (e) => {
 // ---- Zoom, Pop-ups, Berechtigungen, Downloads
 
 const zooms = new Map();
-const zoomed = (percent) => zooms.set(state.active, percent) && address.chip('zoom', { text: `${percent} %`, ttl: 1800, action: () => doZoom(0) });
+const zoomed = (percent) => zooms.set(state.active, percent) && address.chip('zoom', { text: share(percent), ttl: 1800, action: () => doZoom(0) });
 const doZoom = (delta) => call('page.zoom', { delta }).then((r) => r && zoomed(r.percent), quiet);
 on('zoom', (d) => { zooms.set(d.tab, d.percent); if (d.tab === state.active) zoomed(d.percent); });
 
