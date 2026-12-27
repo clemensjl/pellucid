@@ -647,7 +647,7 @@ impl Browser {
         self.watch_keys(&view, Some(id));
         page::attach(self, id, &view);
         full::attach(id, &view);
-        extensions::attach(self, &view.web);
+        extensions::attach(self, id, &view.web);
         ai_bridge::attach(self, id, &view);
         preload::attach(self, id, &view);
         reader::attach(self, id, &view);

@@ -349,6 +349,7 @@ async function extensions() {
   extensionModule ??= await load('./bar/extensions.js');
   extensionModule?.draw(ctx);
 }
+on('ext.add', async (d) => { extensionModule ??= await load('./bar/extensions.js'); extensionModule?.ask(ctx, d.url); });
 on('ext', (d) => { state.extensions = d; extensions(); });
 let marksModule = null;
 async function marks() {
@@ -474,7 +475,7 @@ wire();
 tabs.start();
 address.start();
 // Platz freihalten, damit nichts springt, wenn die Symbole kommen.
-if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => e.pinned && e.on && e.action).length) - 2}px`;
+if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => !state.extensions.later && e.pinned && e.on && e.action).length) - 2}px`;
 guiding = !state.settings.setup_done;
 layout();
 draw();
