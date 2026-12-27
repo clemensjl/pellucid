@@ -9,7 +9,7 @@ use super::crx::{Res, id_of};
 /// Skript, das `chrome.tabs` und Verwandte auf Pellucids Tabs abbildet. Neue Fassung oder andere Aufbereitung des
 /// Manifests: `BRIDGE` erhöhen.
 pub const SCRIPT: &str = include_str!("bridge.js");
-pub const BRIDGE: u32 = 2;
+pub const BRIDGE: u32 = 3;
 /// Seite, die beim Klick aufs Symbol entscheidet, ob es ein Popup gibt.
 pub const ACTION_PAGE: &str = "pellucid-action.html";
 

@@ -4,6 +4,12 @@
   const page = typeof document === 'object';
   if (page && (location.protocol !== 'chrome-extension:' || window !== top)) return;
   const { tabs, windows, runtime, action } = globalThis.chrome ?? {};
+  // Die Seite zum Abschied öffnete WebView2 beim Entfernen in einem unsichtbaren Fenster. Es hielte die Laufzeit nach dem
+  // Beenden am Leben, und der nächste Start ohne Erweiterungen scheiterte daran.
+  if (runtime?.setUninstallURL) {
+    runtime.setUninstallURL('');
+    runtime.setUninstallURL = (_, done) => { done?.(); return Promise.resolve(); };
+  }
   if (!tabs || !windows) return;
   const native = { create: tabs.create.bind(tabs), query: tabs.query.bind(tabs), update: tabs.update.bind(tabs), tab: tabs.get.bind(tabs), window: windows.get.bind(windows), change: windows.update.bind(windows), last: windows.getLastFocused.bind(windows) };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -5,6 +5,7 @@ import { state, activeTab, internal, extensionOf } from './state.js';
 import { icon, engine, hostOf, ownerOf } from './icons.js';
 import { open, post, close, showing, toggle } from './float.js';
 import { select, titleOf } from './tabs.js';
+import { alike, continues, target } from './match.js';
 
 const $ = (id) => document.getElementById(id);
 const box = $('address'), input = $('addr'), shown = $('shown'), lead = $('lead'), site = $('site'), symbol = $('engine'), star = $('star'), chips = $('chips');
@@ -173,11 +174,11 @@ function build() {
   const found = results
     .filter((r) => r.kind !== 'search' && matches(r, low))
     .map((r) => ({ kind: r.kind, icon: { history: 'history', bookmark: 'star' }[r.kind] ?? 'globe', title: r.title || bare(r.url), note: bare(r.url), url: r.url, fill: r.fill }));
-  const best = grow ? found.find((r) => r.fill && r.fill.length > low.length && r.fill.toLowerCase().startsWith(low)) : null;
+  const best = grow ? found.find((r) => r.fill && continues(typed, r.fill, r.url)) : null;
   // Der eigene Text steht nicht doppelt da, wenn er genau ein Treffer ist.
-  const same = found.find((r) => r.url && bare(r.url).toLowerCase() === bare(text).toLowerCase());
+  const same = found.find((r) => r.url && alike(r.url, text));
   const rest = found.filter((r) => r !== best && r !== same);
-  const head = [...(best ? [best, own] : [same && address ? { ...same, text } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
+  const head = [...(best ? [best, own] : [same && address ? { ...same, text, go: target(text, same.url) } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
   // Unten bleibt Platz für die Suchmaschine. So schiebt ihre spätere Antwort nie etwas beiseite.
   rows = [...head.slice(0, state.settings.search_suggest ? HEAD : ROWS), ...tail(low)].slice(0, ROWS);
   at = 0;
@@ -280,7 +281,7 @@ function step(by) {
 }
 function choose(index, newTab = false) {
   const row = rows[index];
-  const text = row ? row.url || row.text || row.title : input.value;
+  const text = row ? row.go || row.url || row.text || row.title : input.value;
   if (!text.trim()) return;
   if (row?.kind === 'tab' && !newTab) { leave(); return select(row.tab); }
   const tab = activeTab();

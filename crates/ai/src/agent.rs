@@ -132,6 +132,11 @@ fn forget(messages: &mut [Message]) {
 }
 
 /// Manche Modelle schreiben den Aufruf als Text. Der wird nie ausgeführt, es könnte abgeschriebener Seitentext sein.
+/// Steht alles aus `answer` schon in `before`? Ein Satz doppelt stört weniger als eine Antwort, die fehlt.
+fn told(before: &str, answer: &str) -> bool {
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<std::collections::HashSet<_>>();
+    words(answer).is_subset(&words(before))
+}
 fn looks_like_call(text: &str) -> bool {
     ["<tool_call>", "<tool_use>", "<function_calls>", "<invoke "].iter().any(|t| text.contains(t)) || (text.contains('{') && (text.contains("\"name\"") || text.contains("\"element\"") || text.contains("\"tool\"")))
 }
@@ -230,8 +235,7 @@ fn work_through(chat: &mut Chat, turn: &Turn, gate: &mut Gate, tabs: &[crate::Ta
                 let mut out = Quotes::new(&chat.pages);
                 let text = out.push(text) + &out.finish();
                 // Hat das Modell die Antwort schon geschrieben, kommt sie nicht doppelt.
-                let told = fresh.trim().chars().count() * 2 >= text.trim().chars().count();
-                if !text.trim().is_empty() && !told {
+                if !text.trim().is_empty() && !told(&fresh, &text) {
                     let text = if said.trim().is_empty() { text } else { format!("\n\n{text}") };
                     events.text(&text);
                     said += &text;

@@ -37,6 +37,8 @@ jobs:
         run: python tools/lizenzen.py --pruefen
       - name: Markdown reader of the assistant
         run: node tools/test_markdown.mjs
+      - name: Address bar opens what was typed
+        run: node tools/test_adresse.mjs
 
   minimum-rust:
     name: Oldest supported Rust

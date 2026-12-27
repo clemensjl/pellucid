@@ -9,7 +9,7 @@ import { seat } from './split.js';
 
 const box = document.getElementById('address');
 const RIGHT = 24, TOP = 8; // rechts bleibt der Rollbalken frei
-let root = null, over = null, last = '', ask = 0, tell = () => {};
+let root = null, over = null, where = 0, last = '', ask = 0, tell = () => {};
 // F3 in der Seite springt weiter, ohne dass die Leiste gefragt hat.
 on('find', (r) => { if (root) tell(r); });
 // Auf einer neuen Seite gilt die alte Suche nicht mehr.
@@ -63,6 +63,7 @@ export async function open() {
     e.preventDefault();
   });
   root.append(icon('search'), input, count, button('up', 'find.prev', () => look(-1)), button('down', 'find.next', () => look(1)), button('close', 'find.close', () => close(true)));
+  where = tab.id;
   over = pdf ? null : { tab: tab.id, url: plain(tab.url), error: !!tab.error, sizes: new ResizeObserver(room) };
   if (over) {
     root.className = 'over';
@@ -95,6 +96,7 @@ export function close(toPage = false) {
     old.remove();
     box.classList.remove('finding');
   }
-  call('page.find', { text: '' }).catch(() => {});
+  // Beim Tabwechsel ist schon der nächste Tab vorn.
+  call('page.find', { id: where, text: '' }).catch(() => {});
   if (toPage) call('app.focus', { to: 'page' });
 }

@@ -141,7 +141,7 @@ document.addEventListener('keydown', async (e) => {
 
 // ---- Suche. Die Leiste des Browsers fragt, hier stehen die Treffer.
 
-const F = { text: '', nr: 0, pages: new Map(), total: 0, page: -1, i: 0, done: true, start: 0, jump: true };
+const F = { text: '', nr: 0, pages: new Map(), total: 0, page: -1, i: 0, done: true, start: 0, jump: true, early: false };
 const report = () => {
   let n = 0;
   if (F.page >= 0) { for (const [p, c] of F.pages) if (p < F.page) n += c; n += F.i + 1; }
@@ -149,7 +149,7 @@ const report = () => {
 };
 export function find({ text, next }) {
   if (text !== undefined && text !== F.text) {
-    Object.assign(F, { text, nr: F.nr + 1, pages: new Map(), total: 0, page: -1, i: 0, done: !text, start: S.current, jump: true });
+    Object.assign(F, { text, nr: F.nr + 1, pages: new Map(), total: 0, page: -1, i: 0, done: !text, start: S.current, jump: true, early: S.early });
     for (const p of mounted) { p.lit = 0; p.hits?.replaceChildren(); }
     post({ cmd: 'find', text, nr: F.nr });
     if (!text) report();
@@ -158,6 +158,13 @@ export function find({ text, next }) {
   if (!F.total) return report();
   move(next ?? 1);
 }
+// Solange das PDF lud, fehlten der Suche Seiten. Jetzt noch einmal ganz, die Stelle bleibt.
+on('opened', () => {
+  if (!F.text || !F.early || S.early) return;
+  Object.assign(F, { nr: F.nr + 1, done: false, early: false });
+  for (const p of mounted) p.lit = 0;
+  post({ cmd: 'find', text: F.text, nr: F.nr });
+});
 function move(by) {
   const pages = [...F.pages.keys()].sort((a, b) => a - b);
   let at = pages.indexOf(F.page), i = F.i + by;

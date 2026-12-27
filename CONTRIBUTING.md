@@ -41,6 +41,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 python tools/lizenzen.py --pruefen
 node tools/test_markdown.mjs
+node tools/test_adresse.mjs
 ```
 
 If you changed `Cargo.lock`, run `python tools/lizenzen.py` first. It rewrites `ui/licenses.txt`. The checks need Python 3 and Node.js 22 or later.

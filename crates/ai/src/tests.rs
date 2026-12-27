@@ -466,6 +466,19 @@ fn a_fooled_model_cannot_buy() {
 }
 
 #[test]
+fn the_answer_is_never_swallowed() {
+    let said = |before: &str, answer: &str| {
+        let b = trap();
+        let script = Script::new(json!([[before, {"tool": "finish", "args": {"answer": answer}}]]));
+        task(&b, &mut Chat::default(), "Was kostet sie?", &script, &Cancel::default()).unwrap();
+        b.said.lock().unwrap().trim().to_owned()
+    };
+    assert_eq!(said("Ich habe den Preis auf der Seite gefunden.", "Er kostet 49,90 €."), "Ich habe den Preis auf der Seite gefunden.\n\nEr kostet 49,90 €.");
+    // Schon gesagt, kommt nicht doppelt.
+    assert_eq!(said("Er kostet 49,90 €.", "**Er kostet 49,90 €**"), "Er kostet 49,90 €.");
+}
+
+#[test]
 fn copied_calls_and_second_actions_do_nothing() {
     let b = trap().answer(&[Once; 9]);
     let script = Script::new(json!([

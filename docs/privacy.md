@@ -65,6 +65,8 @@ Everything is in `%LOCALAPPDATA%\Pellucid`, unless you start Pellucid with `--da
 
 A private window keeps its data in a separate folder that is deleted when you close the window. Bookmarks you add and files you download there are kept.
 
+**Clear browsing data:** WebView2 keeps a score for each website you have used, with the address and the time, in its file `web\EBWebView\Default\Preferences` and a copy of it. It offers no way to delete these entries, so the websites you visited can still be found there. To remove them, delete all your data as described below.
+
 API keys and your ChatGPT sign-in are stored in Windows Credential Manager, under names starting with `Pellucid/`.
 
 **Saved passwords:** WebView2 offers to save passwords, and it remembers what you type into forms. You can turn this off under Settings. Passwords that are already saved are still filled in until you delete them under “Clear browsing data”. Pellucid can’t list them or delete them one by one. Don’t save any passwords on a shared PC.

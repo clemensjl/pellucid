@@ -481,3 +481,17 @@ fn clearing_history_leaves_no_old_session() {
     assert!(!has("geheim") && has("offen"));
     assert_eq!(store.session()["tabs"][0]["url"], "https://offen.example/");
 }
+
+/// Verlauf und Lesezeichen still im Arbeitsspeicher zu führen, hieße, sie beim Beenden zu verlieren.
+#[test]
+fn a_locked_history_is_an_error() {
+    let dir = Dir::new("verlauf-gesperrt");
+    assert_eq!(open(&dir).data_error(), None);
+    let other = Connection::open(dir.0.join("data.db")).unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+    assert!(open(&dir).data_error().is_some_and(|e| e.contains("locked")));
+    other.execute_batch("ROLLBACK;").unwrap();
+    assert_eq!(open(&dir).data_error(), None);
+    let count = std::fs::read_dir(&dir.0).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains("kaputt")).count();
+    assert_eq!(count, 0, "gesperrt ist nicht kaputt");
+}
