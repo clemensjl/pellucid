@@ -10,7 +10,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 ## Tab-Objekt
 `{id, url, title, favicon, color, loading, pinned, audible, muted, back, forward, secure, safety, blocked, asleep}`
 
-`safety`: `secure`, `mixed` (Teile unverschlüsselt), `open` (HTTP), `warning` (Warnung vor falschem Zertifikat), `accepted` (falsches Zertifikat, trotzdem geöffnet) oder leer: unbekannt, eigene Seite, dieser PC. `secure` heißt `safety == "secure"`. Ein Schloss gibt es nur dafür
+`safety`: `secure`, `mixed` (Teile unverschlüsselt), `open` (HTTP), `warning` (Warnung vor falschem Zertifikat), `accepted` (falsches Zertifikat, trotzdem geöffnet) oder leer: unbekannt, eigene Seite, dieser PC, oder die Seite zu `url` ist noch nicht da. `url` und `safety` gehören immer zusammen: Kommt keine neue Seite (Abbruch, Download, leere Antwort), meldet `tab` wieder die offene. `accepted` gilt, bis Pellucid endet, WebView2 nimmt es vorher nicht verlässlich zurück. `secure` heißt `safety == "secure"`. Ein Schloss gibt es nur dafür
 `group`: Kennung der Tab-Gruppe oder 0. `favicon`: eigene Kopie des Symbols, `/icon/<kennung>.<art>`, oder leer. Die Oberfläche lädt nie etwas von einer Website, ihre CSP lässt es auch nicht zu. `color`: Farbe der Website als `#rrggbb` oder `""`. `asleep`: nicht geladen oder angehalten. In Rust vor jedem Zugriff auf die Seite eines Hintergrund-Tabs `b.wake(id)` rufen, ein angehaltener Tab antwortet nicht. Interne Seiten: `pellucid:start`, `pellucid:settings`, `pellucid:history`, `pellucid:bookmarks`, `pellucid:downloads`, `pellucid:extensions`. Sie werden in `<main>` von `index.html` gezeichnet.
 
 ## Befehle
@@ -86,7 +86,6 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `page.tasks` | | Aufgabenübersicht von WebView2, ein eigenes Fenster |
 | `permission.list` | `id?` | was sich die Website im Tab gemerkt hat: `[{what, kind, allow}]`, `what` wie im Ereignis `permission`, `kind` Nummer für `permission.forget` |
 | `permission.forget` | `id?, kind` | nimmt eine gemerkte Antwort zurück, die Website fragt dann wieder |
-| `page.distrust` | `id?` | nimmt alle „Trotzdem weiter“ bei falschen Zertifikaten zurück und lädt betroffene Tabs neu |
 | `download.list/open/folder/cancel/pause/resume/remove` | `id?` | `[{id, name, url, received, total, state}]`, `state`: running, paused, done, failed. Jeder Befehl außer open/folder gibt die neue Liste zurück. `download.folder` ohne `id` öffnet den eingestellten Ordner. Dazu `time` (Beginn in ms) und `unknown`: SmartScreen kennt die Datei nicht und wartet auf eine Antwort. `resume` bei failed lädt neu, der neue Download übernimmt die `id`; bis er läuft, bleibt der alte Eintrag |
 | `download.restore` | `id` | nimmt das letzte `download.remove` zurück, gibt die Liste zurück |
 | `download.dir` | | Ordner, in den gespeichert wird |

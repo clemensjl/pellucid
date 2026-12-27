@@ -159,10 +159,7 @@ pub fn answer(b: &mut Browser, args: &Value) {
     // Erst wenn die Tastatur zurück ist: Die nächste Frage kommt oft im selben Augenblick.
     ui_thread::later(move |b| {
         // Wer bleibt, soll oben auch wieder die Adresse sehen, auf der er ist.
-        if ask.data["what"] == "leave" && args["ok"] != true && let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) {
-            let url = text(|p| unsafe { v.web.Source(p) });
-            if !pdf::is_viewer(&url) { b.patch(tab, |t| t.url = url) }
-        }
+        if ask.data["what"] == "leave" && args["ok"] != true { super::safety::stays(b, tab) }
         finish(ask, Some(&args));
         tell(b, tab);
         show(b, tab)

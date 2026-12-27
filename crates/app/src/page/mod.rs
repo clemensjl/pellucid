@@ -640,7 +640,6 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         },
         // Eine für alle Tabs, darum über die Oberfläche: Die gibt es auch auf der Startseite.
         "page.tasks" => if let Some(web) = b.ui.as_ref().and_then(|v| v.web.cast::<ICoreWebView2_6>().ok()) { unsafe { _ = web.OpenTaskManagerWindow() } },
-        "page.distrust" => return safety::distrust(b, id, reply),
         "permission.list" | "permission.forget" => return permissions::command(b, id, cmd, args, reply),
         "page.dialog_answer" => dialogs::answer(b, args),
         "page.dialog_show" => dialogs::show(b, id),

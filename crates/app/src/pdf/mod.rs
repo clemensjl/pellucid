@@ -220,7 +220,7 @@ pub fn open(b: &mut Browser, tab: u32, url: &str) {
         return show(b, tab);
     }
     if doc(b, tab).is_some_and(|d| !d.shown) { drop_doc(b, tab) }
-    if let Some(v) = b.tab(tab).and_then(|t| t.view.as_ref()) { v.navigate(url) }
+    if b.tab(tab).and_then(|t| t.view.as_ref()).is_some_and(|v| !v.starts(url)) { crate::page::safety::stays(b, tab) }
 }
 /// Zeigt die Anzeige, sobald Datei und View da sind.
 fn show(b: &mut Browser, tab: u32) {
@@ -385,6 +385,8 @@ fn ask(b: &mut Browser, tab: u32, mut order: Value, done: impl FnOnce(&mut Brows
 
 /// Name der Datei, solange der Tab sie zeigt.
 pub fn name(b: &Browser, tab: u32) -> Option<String> { b.pdf.docs.get(&tab).filter(|d| d.shown).map(|d| d.name.clone()) }
+/// Eine Datei ist unterwegs in die Anzeige, die Seite davor geht gleich.
+pub fn coming(b: &Browser, tab: u32) -> bool { b.pdf.docs.get(&tab).is_some_and(|d| !d.shown) }
 /// Übersetzt die Adresse der Anzeige zurück in die der Datei.
 pub fn navigated(b: &mut Browser, tab: u32, url: String) -> String {
     let Some(id) = viewer_id(&url) else {
@@ -531,7 +533,7 @@ fn belongs(b: &mut Browser, tab: u32, id: u64, path: PathBuf) {
     let Some(d) = same(b, tab, id) else { return };
     (d.url, d.name, d.only_here, d.file) = (url.clone(), name.clone(), false, Some(path));
     b.pdf.past.insert(id, (tab, url.clone(), false));
-    b.patch(tab, |t| { t.link = Default::default(); t.url = url; t.title = name.clone(); });
+    b.patch(tab, |t| { t.open.is(&url); t.url = url; t.title = name.clone(); });
     b.visited(tab, name);
 }
 /// Das Speichern ist durch. Hat jemand inzwischen schließen oder beenden wollen, geht das jetzt weiter, aber nur nach einem Erfolg.
