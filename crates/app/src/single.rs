@@ -43,7 +43,7 @@ fn noted(dir: &Path) -> Option<isize> {
 }
 
 /// Das offene Fenster zu diesem Ordner.
-fn running(dir: &Path, usual: bool) -> Option<HWND> {
+pub fn running(dir: &Path, usual: bool) -> Option<HWND> {
     let all = window::all();
     if all.is_empty() { return None }
     // Eine alte Nummer kann Windows inzwischen neu vergeben haben. Nur eine gesperrte Datei ist aktuell.
