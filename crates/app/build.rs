@@ -38,7 +38,7 @@ fn resources() {
         .set("ProductVersion", brand::VERSION)
         .set("FileVersion", brand::VERSION)
         .set("OriginalFilename", "pellucid.exe")
-        .set("LegalCopyright", "MPL-2.0 (Quelltext), GPL-3.0 (Programm)")
+        .set("LegalCopyright", "MPL-2.0 (source code), GPL-3.0 (program)")
         .set_manifest(&fs::read_to_string("pellucid.manifest").unwrap().replace("{NAME}", brand::NAME).replace("{VERSION}", brand::VERSION))
         .compile()
         .unwrap();

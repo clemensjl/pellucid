@@ -320,7 +320,7 @@ fn watch_process(tab: u32, web: &ICoreWebView2) -> Result<()> {
                     // Stürzt sie gleich wieder ab, hilft auch der nächste Versuch nicht.
                     if b.page.restarted.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
                         return b.fatal(if b.german() { "WebView2 von Microsoft ist mehrmals hintereinander abgestürzt. Deine Tabs sind gespeichert. Starte Pellucid neu, und wenn das nicht hilft, den PC." }
-                            else { "Microsoft WebView2 crashed several times in a row. Your tabs are saved. Restart Pellucid, and if that does not help, your PC." });
+                            else { "Microsoft WebView2 crashed several times in a row. Your tabs are saved. Restart Pellucid. If that doesn’t help, restart your PC." });
                     }
                     b.restart_engine();
                 }),

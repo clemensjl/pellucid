@@ -84,12 +84,13 @@ fn forget(root: &str) {
 /// `root` ist `Software`, im Test ein eigener Schlüssel.
 fn register(root: &str, exe: &str) -> Result<(), String> {
     let (name, id) = (brand::NAME, prog_id());
+    let german = crate::browser::language().starts_with("de");
     let (icon, command) = (format!("{exe},0"), format!("\"{exe}\" \"%1\""));
     let class = format!("{root}\\Classes\\{id}");
     let client = client_key(root);
     let abilities = format!("{client}\\Capabilities");
     let mut values = vec![
-        (class.clone(), "", format!("{name}-Dokument")),
+        (class.clone(), "", if german { format!("{name}-Dokument") } else { format!("{name} Document") }),
         (class.clone(), "URL Protocol", String::new()),
         (format!("{class}\\DefaultIcon"), "", icon.clone()),
         (format!("{class}\\shell\\open\\command"), "", command),
@@ -99,7 +100,7 @@ fn register(root: &str, exe: &str) -> Result<(), String> {
         (format!("{client}\\DefaultIcon"), "", icon.clone()),
         (format!("{client}\\shell\\open\\command"), "", format!("\"{exe}\"")),
         (abilities.clone(), "ApplicationName", name.into()),
-        (abilities.clone(), "ApplicationDescription", "Schlanker Browser für Windows".into()),
+        (abilities.clone(), "ApplicationDescription", if german { "Schlanker Browser für Windows" } else { "Lightweight browser for Windows" }.into()),
         (abilities.clone(), "ApplicationIcon", icon),
         (format!("{abilities}\\StartMenu"), "StartMenuInternet", brand::ID.into()),
         (format!("{root}\\RegisteredApplications"), brand::ID, format!("Software\\Clients\\StartMenuInternet\\{}\\Capabilities", brand::ID)),
