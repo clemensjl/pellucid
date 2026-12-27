@@ -23,6 +23,8 @@ pub fn open_state(path: &Path) -> rusqlite::Result<Connection> {
         return Err(rusqlite::Error::SqliteFailure(error, None));
     }
     db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")?;
+    // Darin steht die Sitzung mit Adressen und Titeln.
+    _ = db.execute_batch("PRAGMA secure_delete=ON;");
     Ok(db)
 }
 

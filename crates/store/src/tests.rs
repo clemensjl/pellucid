@@ -463,3 +463,21 @@ fn private_store_leaves_only_bookmarks_behind() {
     let all: Vec<u8> = std::fs::read_dir(&dir.0).unwrap().flatten().flat_map(|f| std::fs::read(f.path()).unwrap_or_default()).collect();
     assert!(!all.windows(6).any(|w| w == b"geheim"));
 }
+
+/// Nach dem Löschen steht in der Datei nur noch die jetzige Sitzung, auch bei Profilen aus der Zeit davor.
+#[test]
+fn clearing_history_leaves_no_old_session() {
+    let dir = Dir::new("reste");
+    let store = open(&dir);
+    let page = |name: &str| json!({"tabs": (0..40).map(|i| json!({"url": format!("https://{name}.example/{i}"), "title": format!("Titel {name}")})).collect::<Vec<_>>()});
+    // So hinterließ es eine Fassung ohne `secure_delete`.
+    lock(&store.state.db).execute_batch("PRAGMA secure_delete=OFF;").unwrap();
+    store.save_session(&page("geheim"));
+    _ = lock(&store.state.db).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    store.save_session(&json!({"tabs": [{"url": "https://offen.example/"}]}));
+    let has = |word: &str| std::fs::read_dir(&dir.0).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("state.db") && std::fs::read(f.path()).is_ok_and(|d| d.windows(word.len()).any(|w| w == word.as_bytes())));
+    assert!(has("geheim"), "der Test stellt den Fehler nicht mehr nach");
+    store.command("data.clear", &json!({"what": ["history"], "since": 0})).unwrap();
+    assert!(!has("geheim") && has("offen"));
+    assert_eq!(store.session()["tabs"][0]["url"], "https://offen.example/");
+}

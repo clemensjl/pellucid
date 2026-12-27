@@ -185,6 +185,8 @@ pub fn reopen_entry(b: &mut Browser, id: u32) {
 pub fn forget_closed(b: &mut Browser, since: u64) {
     b.closed.retain(|c| c.time < since);
     b.changed();
+    // Gleich, nicht erst in zwei Sekunden: Ein eben geschlossener Tab soll auch nicht in der Sitzung bleiben.
+    b.save_now();
 }
 
 /// „Tab wieder öffnen“, mit `group` genau diese geschlossene Gruppe.

@@ -3,7 +3,7 @@
 //! Nur eingebettete Rahmen nicht: Neu laden kann sie allein das Skript der Website, das könnte ebenso gut noch einmal absenden,
 //! und Zahlungsanbieter tun es mit Absicht.
 //! Zurück und Vor brauchen das nicht: Dabei sendet die Laufzeit nie, sie zeigt ihre Kopie oder die Fehlerseite `form`.
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{BOOL, Interface, Result, w};
 
@@ -13,8 +13,8 @@ use crate::{browser::Browser, ui_thread};
 /// Was über das nächste Neuladen eines Tabs schon feststeht.
 #[derive(Default)]
 pub struct Gate {
-    /// Der Mensch hat gerade Ja gesagt. Gilt für ein Neuladen.
-    allowed: Cell<bool>,
+    /// Wann der Mensch Ja gesagt hat. Gilt für das eine Neuladen, das sofort folgt.
+    allowed: Cell<Option<Instant>>,
     /// Kommt von selbst, etwa weil das Netz wieder da ist. Dann wird nicht gefragt, sondern gelassen.
     auto: Cell<bool>,
     /// Vom Menschen verlangt, nicht von der Seite.
@@ -27,14 +27,21 @@ pub struct Gate {
     form: Cell<bool>,
 }
 
+/// Beginnt das Neuladen so lange nicht, wird nichts mehr daraus. Ein späteres muss neu fragen.
+const YES: Duration = Duration::from_secs(5);
+
 #[derive(Debug, PartialEq)]
 enum Way { Go, Ask, Stop }
 
 impl Gate {
+    fn agreed(&self) -> bool { self.allowed.get().is_some_and(|at| at.elapsed() < YES) }
+    /// Aus dem Neuladen wird nichts, etwa weil jemand auf der Seite bleibt.
+    fn dropped(&self) { self.allowed.set(None); self.auto.set(false); self.asked_for.set(false) }
     /// Eine Navigation beginnt. `form`: Sie schickt ein Formular mit.
     fn starts(&self, reload: bool, form: bool) -> Way {
-        let (allowed, auto, asked_for) = (self.allowed.take(), self.auto.take(), self.asked_for.take());
+        let (allowed, auto, asked_for) = (self.agreed(), self.auto.take(), self.asked_for.take());
         if !reload || !form || allowed {
+            self.allowed.set(None);
             self.form.set(form);
             self.refused.set(false);
             return Way::Go;
@@ -87,7 +94,7 @@ pub fn was_form(b: &Browser, tab: u32) -> bool { b.page.gates.get(&tab).is_some_
 /// Neu laden auf Wunsch (`auto: false`) oder von selbst.
 pub fn reload(b: &Browser, tab: u32, hard: bool, auto: bool) {
     if let Some(g) = b.page.gates.get(&tab) {
-        g.allowed.set(false);
+        g.allowed.set(None);
         g.auto.set(auto);
         g.asked_for.set(!auto);
         g.hard.set(hard);
@@ -98,10 +105,13 @@ pub fn reload(b: &Browser, tab: u32, hard: bool, auto: bool) {
 pub fn answered(b: &Browser, tab: u32, yes: bool) {
     let Some(g) = b.page.gates.get(&tab) else { return };
     let hard = g.hard.take();
-    g.allowed.set(yes);
+    g.allowed.set(yes.then(Instant::now));
     g.refused.set(!yes);
     if yes { load(b, tab, hard) }
 }
+/// Das Ja zum Senden schließt das Verlassen der Seite ein, noch einmal fragen muss sie nicht.
+pub fn agreed(b: &Browser, tab: u32) -> bool { b.page.gates.get(&tab).is_some_and(|g| g.agreed()) }
+pub fn dropped(b: &Browser, tab: u32) { if let Some(g) = b.page.gates.get(&tab) { g.dropped() } }
 fn load(b: &Browser, tab: u32, hard: bool) {
     let Some(view) = b.tab(tab).and_then(|t| t.view.as_ref()) else { return };
     unsafe { _ = if hard { view.web.CallDevToolsProtocolMethod(w!("Page.reload"), w!("{\"ignoreCache\":true}"), None) } else { view.web.Reload() } }
@@ -125,12 +135,24 @@ mod tests {
     #[test]
     fn a_yes_counts_once() {
         let g = Gate::default();
-        g.allowed.set(true);
+        g.allowed.set(Some(Instant::now()));
         assert_eq!(g.starts(true, true), Way::Go);
         assert_eq!(g.starts(true, true), Way::Ask);
         // Ist inzwischen eine andere Seite da, gilt das Ja nicht mehr.
-        g.allowed.set(true);
+        g.allowed.set(Some(Instant::now()));
         assert_eq!(g.starts(false, false), Way::Go);
+        assert_eq!(g.starts(true, true), Way::Ask);
+    }
+    #[test]
+    fn a_yes_does_not_linger() {
+        let g = Gate::default();
+        // „Hier bleiben“ nach dem Ja: Später lädt die Seite selbst neu.
+        g.allowed.set(Some(Instant::now()));
+        g.dropped();
+        assert_eq!(g.starts(true, true), Way::Ask);
+        // Das Neuladen begann aus einem anderen Grund nie.
+        g.allowed.set(Instant::now().checked_sub(YES));
+        assert!(!g.agreed());
         assert_eq!(g.starts(true, true), Way::Ask);
     }
     #[test]

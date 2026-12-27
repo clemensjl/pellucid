@@ -283,7 +283,8 @@ static USED: AtomicU32 = AtomicU32::new(0);
 const SPARE_TIME: u32 = 120_000;
 
 fn fresh(dir: &Path) -> std::result::Result<(Worker, Owner), String> {
-    let dll = library::ready(dir)?;
+    // Die DLL bleibt bis zum Ende offen. Aus dem Ordner eines privaten Fensters wäre der dann nicht zu löschen, und sie verrät nichts.
+    let dll = library::ready(crate::private::home().unwrap_or(dir))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let owner = Owner::default();
     let of = owner.clone();

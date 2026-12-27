@@ -72,6 +72,7 @@ fn script(b: &mut Browser, tab: u32, args: ICoreWebView2ScriptDialogOpeningEvent
         COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD => "leave",
         _ => "alert",
     };
+    if what == "leave" && super::repost::agreed(b, tab) { return unsafe { _ = args.Accept(); _ = deferral.Complete() } }
     let who = who(b, tab, &url);
     if !who.is_empty() { return ask(b, tab, args, deferral, (what, who, false), message, preset) }
     frames(b, tab, move |b, all| {
@@ -245,7 +246,7 @@ pub fn answer(b: &mut Browser, args: &Value) {
     // Erst wenn die Tastatur zurück ist: Die nächste Frage kommt oft im selben Augenblick.
     ui_thread::later(move |b| {
         // Wer bleibt, soll oben auch wieder die Adresse sehen, auf der er ist.
-        if ask.data["what"] == "leave" && args["ok"] != true { super::safety::stays(b, tab) }
+        if ask.data["what"] == "leave" && args["ok"] != true { super::safety::stays(b, tab); super::repost::dropped(b, tab) }
         finish(ask, Some(&args));
         tell(b, tab);
         show(b, tab)

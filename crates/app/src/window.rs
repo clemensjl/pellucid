@@ -336,7 +336,7 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             // Nach der Rückkehr kann der Prozess sofort enden, darum nicht erst in die Schlange.
             WM_ENDSESSION if wp.0 != 0 => {
-                ui_thread::later(|b| b.windows_ends());
+                ui_thread::later(|b| b.save_now());
                 ui_thread::drain();
                 LRESULT(0)
             }

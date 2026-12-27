@@ -14,7 +14,7 @@ export function render(root, ctx) {
   function row(d) {
     const live = d.state === 'running' || d.state === 'paused', part = d.total > 0 ? Math.min(1, d.received / d.total) : 0;
     const info = live ? `${d.total > 0 ? t('downloads.of', { a: size(d.received), b: size(d.total) }) : size(d.received)}${d.state === 'paused' ? `, ${t('downloads.paused')}` : d.unknown ? `, ${t('downloads.unknown')}` : ''}`
-      : d.state === 'failed' ? t('downloads.failed') : `${size(d.total || d.received)}, ${hostOf(d.url)}`;
+      : d.state === 'failed' ? t('downloads.failed') : `${size(d.total || d.received)}, ${d.instead ? t('downloads.instead', { dir: d.instead }) : hostOf(d.url)}`;
     const el = h('div.pg-item.pg-file', { 'data-id': d.id },
       h('button.pg-item-main', { title: d.name, disabled: d.state !== 'done', onclick: () => run('download.open', d.id) }, icon('file'),
         h('div', {}, h('span.pg-item-title', {}, d.name), live && h('div.pg-bar' + (d.state === 'paused' ? '.paused' : ''), { role: 'progressbar', 'aria-label': d.name, 'aria-valuenow': Math.round(part * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `scale:${part} 1` })),
