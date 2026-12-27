@@ -474,6 +474,10 @@ fn the_answer_is_never_swallowed() {
         b.said.lock().unwrap().trim().to_owned()
     };
     assert_eq!(said("Ich habe den Preis auf der Seite gefunden.", "Er kostet 49,90 €."), "Ich habe den Preis auf der Seite gefunden.\n\nEr kostet 49,90 €.");
+    for (before, answer) in [("Let me check whether the backpack is in stock.", "The backpack is in stock."), ("Ja oder nein steht auf der Seite.", "Ja."), ("Ich sehe nach.", "✅")] {
+        assert_eq!(said(before, answer), format!("{before}\n\n{answer}"));
+    }
+    assert_eq!(said("Ich habe nachgesehen. Er kostet 49,90 €.", "Er kostet 49,90 €"), "Ich habe nachgesehen. Er kostet 49,90 €.");
     // Schon gesagt, kommt nicht doppelt.
     assert_eq!(said("Er kostet 49,90 €.", "**Er kostet 49,90 €**"), "Er kostet 49,90 €.");
 }

@@ -65,7 +65,7 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `settings.set` | `key, value` | alle Einstellungen |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |
-| `history.delete` | `id` | der gelöschte Eintrag `{url, title, visits, time}`, `null` wenn es ihn nicht gab |
+| `history.delete` | `id` oder `url` | der gelöschte Eintrag `{url, title, visits, time}`, `null` wenn es ihn nicht gab |
 | `history.restore` | Antwort von `history.delete` | `{id}`, die Nummer ist neu |
 | `history.clear` | `since` (ms, 0 = alles) | |
 | `bookmark.list` | | `[{id, url, title, folder, added}]` |

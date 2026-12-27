@@ -123,8 +123,11 @@ fn chromium_and_firefox() {
     // Nur Verlauf gewählt: Das leere Profil liest sich sauber, das kaputte wird gemeldet.
     let only = import(&store, &found[1], Want { history: true, ..Want::default() }).unwrap();
     assert_eq!((&only["history"], &only["missing"]), (&json!(0), &json!([{"what": "history", "why": "damaged"}])));
-    let left = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("pellucid-import-{}-", std::process::id()))).count();
-    assert_eq!(left, 0, "Kopien bleiben nicht liegen");
+    // Andere Tests desselben Laufs haben ihre Kopien vielleicht gerade noch offen.
+    let left = || std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("pellucid-import-{}-", std::process::id()))).count();
+    let begin = std::time::Instant::now();
+    while left() > 0 && begin.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(50)) }
+    assert_eq!(left(), 0, "Kopien bleiben nicht liegen");
 }
 
 #[test]

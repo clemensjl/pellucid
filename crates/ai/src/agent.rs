@@ -131,12 +131,16 @@ fn forget(messages: &mut [Message]) {
     }
 }
 
-/// Manche Modelle schreiben den Aufruf als Text. Der wird nie ausgeführt, es könnte abgeschriebener Seitentext sein.
-/// Steht alles aus `answer` schon in `before`? Ein Satz doppelt stört weniger als eine Antwort, die fehlt.
+/// Endet `before` schon mit genau diesen Sätzen, von Zeichensetzung abgesehen? Ein Satz doppelt stört weniger als eine Antwort, die fehlt.
 fn told(before: &str, answer: &str) -> bool {
-    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<std::collections::HashSet<_>>();
-    words(answer).is_subset(&words(before))
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let new = words(answer);
+    if new.is_empty() { return before.trim_end().ends_with(answer.trim()) }
+    // Nur ab einem Satzanfang: „ob der Rucksack da ist“ sagt nicht, dass er da ist.
+    let starts = before.char_indices().filter(|(_, c)| ".!?:\n".contains(*c)).map(|(i, c)| i + c.len_utf8());
+    std::iter::once(0).chain(starts).any(|i| before.get(i..).is_some_and(|rest| words(rest) == new))
 }
+/// Manche Modelle schreiben den Aufruf als Text. Der wird nie ausgeführt, es könnte abgeschriebener Seitentext sein.
 fn looks_like_call(text: &str) -> bool {
     ["<tool_call>", "<tool_use>", "<function_calls>", "<invoke "].iter().any(|t| text.contains(t)) || (text.contains('{') && (text.contains("\"name\"") || text.contains("\"element\"") || text.contains("\"tool\"")))
 }

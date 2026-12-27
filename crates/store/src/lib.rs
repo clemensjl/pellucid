@@ -415,11 +415,14 @@ impl Store {
                 Ok(top_sites(rows, limit))
             }
             "history.delete" => {
-                let id = args["id"].as_i64().ok_or("id fehlt")?;
+                let (id, url) = (args["id"].as_i64(), args["url"].as_str());
+                if id.is_none() && url.is_none() {
+                    return Err("id oder url fehlt".into());
+                }
                 let db = self.db();
                 let gone = db.query_row(
-                    "DELETE FROM history WHERE id=?1 RETURNING url,title,visits,last",
-                    [id],
+                    "DELETE FROM history WHERE id=?1 OR (?1 IS NULL AND url=?2) RETURNING url,title,visits,last",
+                    params![id, url],
                     |r| {
                         Ok(json!({
                             "url": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?,

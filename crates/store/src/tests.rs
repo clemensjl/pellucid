@@ -215,6 +215,12 @@ fn deleted_history_and_bookmarks_come_back() {
     assert_eq!(list("history.list")[0]["id"], back["id"]);
     assert_eq!(list("history.list")[0]["time"], 2000);
     assert_eq!(list("history.top")[0]["url"], "https://a.example/");
+    // Aus den Vorschlägen der Adressleiste ist nur die Adresse bekannt.
+    store.record("http://b.example/x", "B", 3000);
+    store
+        .command("history.delete", &json!({"url": "http://b.example/x"}))
+        .unwrap();
+    assert_eq!(list("history.list").as_array().unwrap().len(), 1);
     // Ein zweites Löschen derselben Nummer ist kein Fehler.
     store.command("history.delete", &back).unwrap();
     assert_eq!(

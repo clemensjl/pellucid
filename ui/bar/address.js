@@ -174,11 +174,12 @@ function build() {
   const found = results
     .filter((r) => r.kind !== 'search' && matches(r, low))
     .map((r) => ({ kind: r.kind, icon: { history: 'history', bookmark: 'star' }[r.kind] ?? 'globe', title: r.title || bare(r.url), note: bare(r.url), url: r.url, fill: r.fill }));
-  const best = grow ? found.find((r) => r.fill && continues(typed, r.fill, r.url)) : null;
   // Der eigene Text steht nicht doppelt da, wenn er genau ein Treffer ist.
   const same = found.find((r) => r.url && alike(r.url, text));
+  // War genau diese Adresse schon offen, ist sie gemeint und keine längere.
+  const best = grow && !(same && address) ? found.find((r) => r.fill && continues(typed, r.fill, r.url)) : null;
   const rest = found.filter((r) => r !== best && r !== same);
-  const head = [...(best ? [best, own] : [same && address ? { ...same, text, go: target(text, same.url) } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
+  const head = [...(best ? [best, own] : [same && address ? { ...same, text, fill: '', go: target(text, same.url) } : own]), ...open, ...(same && !address && same !== best ? [same] : []), ...rest];
   // Unten bleibt Platz für die Suchmaschine. So schiebt ihre spätere Antwort nie etwas beiseite.
   rows = [...head.slice(0, state.settings.search_suggest ? HEAD : ROWS), ...tail(low)].slice(0, ROWS);
   at = 0;
@@ -263,7 +264,8 @@ function query() {
 input.addEventListener('input', (e) => {
   typed = input.value;
   if (e.isComposing) return;
-  grow = !e.inputType.startsWith('delete');
+  // Eine eingefügte Adresse ist fertig, da gehört nichts dahinter.
+  grow = !/^delete|^insertFrom(Paste|Drop)/.test(e.inputType);
   query();
 });
 input.addEventListener('compositionend', () => { typed = input.value; grow = false; query(); });
@@ -306,8 +308,7 @@ async function remove(index) {
   if (moved) step(0);
   show();
   try {
-    const list = await call('history.list', { query: row.url, limit: 50 });
-    await Promise.all(list.filter((h) => h.url === row.url).map((h) => call('history.delete', { id: h.id })));
+    await call('history.delete', { url: row.url });
   } catch { /* Der Eintrag taucht dann beim nächsten Tippen wieder auf. */ }
 }
 
