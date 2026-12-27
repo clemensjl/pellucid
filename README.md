@@ -7,7 +7,7 @@
 
 Pellucid is for people who want ad blocking, tab groups, and a PDF editor in one app, without an account. The window and interface are built from scratch in Rust, HTML, and JavaScript. Pages are displayed by Microsoft's WebView2, the same engine as in Microsoft Edge, and Windows keeps it up to date.
 
-> **Version 0.3, a young project.** Pellucid is ready to try, but it isn't mature enough for online banking or as your only browser. There is no sync and no password manager, and Chrome extensions only partly work. [Full list of limitations](#limitations)
+> **Version 0.1, the first release.** Pellucid is ready to try, but it isn't mature enough for online banking or as your only browser. There is no sync and no password manager, and Chrome extensions only partly work. [Full list of limitations](#limitations)
 
 ## Features
 
@@ -25,6 +25,7 @@ Pellucid is for people who want ad blocking, tab groups, and a PDF editor in one
 
 Also included:
 
+- A private window. Its history and cookies are deleted when you close it.
 - Ad and tracker blocking with Brave's filter engine, EasyList, EasyPrivacy, and the uBlock Origin lists. You can turn it off for individual websites.
 - Extensions from the Chrome Web Store or from a folder, [with some limitations](docs/erweiterungen.md).
 - A mini player that keeps a video playing when you leave its tab.
@@ -48,7 +49,7 @@ This protection has gaps. Some websites make changes as soon as an address is op
 - **Platforms:** only Windows 10 and 11 on x64.
 - **Missing:** sync, a list of saved passwords, and voice input. Passwords, cookies, and extensions can't be imported.
 - **Extensions:** no side panels, keyboard shortcuts, icon badges, screenshots, Manifest V2, or permissions requested after installation. You'll have to try whether yours works. The Chrome Web Store's terms don't explicitly cover other browsers. As in any browser, an extension with access to all websites can read what you see there.
-- **PDF:** signatures are drawings, not verified digital signatures. Editing a digitally signed PDF invalidates its signature. Extensions can't access open PDFs. Unsaved changes are lost if the browser runtime crashes.
+- **PDF:** signatures are drawings, not verified digital signatures. Editing a digitally signed PDF invalidates its signature. Extensions can't access open PDFs. After a crash, Pellucid offers to restore unsaved changes, but the last few seconds can be missing. PDFs that a website generates on the fly can’t be restored.
 - **Ads in YouTube videos:** blocking isn't guaranteed.
 - **Mini player and Turbo:** they don't recognize every video or game.
 - **Reliance on Microsoft:** WebView2 comes with SmartScreen and Microsoft's own data collection. [Details](docs/privacy.md#microsoft-webview2)
@@ -86,7 +87,7 @@ Pellucid has no telemetry, no accounts, and no servers of its own. Your data is 
 | Microsoft SmartScreen and WebView2 diagnostics | on | Windows settings |
 | Your AI provider | off | switch to Lite |
 
-WebView2 also offers to save passwords. Version 0.3.0 can't list them or delete them one by one, and has no setting to turn this off.
+WebView2 also offers to save passwords. You can turn this off under Settings and delete all saved passwords under “Clear browsing data”. Pellucid can’t list them or delete them one by one.
 
 See [docs/privacy.md](docs/privacy.md) for the address, timing, and content of every connection.
 

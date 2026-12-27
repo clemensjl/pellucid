@@ -60,10 +60,13 @@ Everything is in `%LOCALAPPDATA%\Pellucid`, unless you start Pellucid with `--da
 
 - history, bookmarks, settings, open tabs and groups, and the list of downloads
 - in the subfolder `web`, managed by WebView2: cookies, cache, website permissions, form entries, and saved passwords
-- extensions, filter lists, and signatures you created for PDFs
+- extensions, filter lists, website icons, and signatures you created for PDFs
+- your place in PDFs you have opened, and drafts of unsaved PDF changes, unencrypted, so they can be restored after a crash
+
+A private window keeps its data in a separate folder that is deleted when you close the window. Bookmarks you add and files you download there are kept.
 
 API keys and your ChatGPT sign-in are stored in Windows Credential Manager, under names starting with `Pellucid/`.
 
-**Saved passwords:** WebView2 offers to save passwords, and it remembers what you type into forms. In version 0.3.0, Pellucid has no setting for this, no list of saved passwords, and no way to delete them one by one. “Clear browsing data” covers history, cookies, and cache, but not passwords. Don't save any passwords on a shared PC.
+**Saved passwords:** WebView2 offers to save passwords, and it remembers what you type into forms. You can turn this off under Settings. Passwords that are already saved are still filled in until you delete them under “Clear browsing data”. Pellucid can’t list them or delete them one by one. Don’t save any passwords on a shared PC.
 
 To delete everything, uninstall Pellucid under Windows Settings → Installed apps and select the option to delete your data. If you never installed it, delete the folder and the `Pellucid/` entries in Credential Manager yourself.

@@ -60,10 +60,13 @@ Alles liegt unter `%LOCALAPPDATA%\Pellucid`, außer du startest Pellucid mit `--
 
 - Verlauf, Lesezeichen, Einstellungen, offene Tabs und Gruppen, Downloadliste
 - im Unterordner `web`, verwaltet von WebView2: Cookies, Zwischenspeicher, Berechtigungen der Websites, Formulareingaben und gespeicherte Passwörter
-- Erweiterungen, Filterlisten und Unterschriften, die du für PDFs angelegt hast
+- Erweiterungen, Filterlisten, Symbole von Websites und Unterschriften, die du für PDFs angelegt hast
+- die Stelle, an der du in einem PDF warst, und Entwürfe ungespeicherter PDF-Änderungen, unverschlüsselt, damit sie sich nach einem Absturz wiederherstellen lassen
+
+Ein privates Fenster hat einen eigenen Ordner, der beim Schließen gelöscht wird. Lesezeichen, die du dort setzt, und Dateien, die du herunterlädst, bleiben.
 
 API-Schlüssel und die Anmeldung bei ChatGPT liegen in der Windows-Anmeldeinformationsverwaltung, unter Namen, die mit `Pellucid/` beginnen.
 
-**Gespeicherte Passwörter:** WebView2 bietet an, Passwörter zu speichern, und merkt sich Eingaben in Formularen. In Version 0.3.0 hat Pellucid dafür keinen Schalter, keine Liste und keine Möglichkeit, einzelne zu löschen. „Browserdaten löschen“ umfasst Verlauf, Cookies und Zwischenspeicher, keine Passwörter. Speichere auf einem gemeinsam genutzten PC keine.
+**Gespeicherte Passwörter:** WebView2 bietet an, Passwörter zu speichern, und merkt sich Eingaben in Formularen. Das schaltest du in den Einstellungen ab. Schon gespeicherte werden weiter ausgefüllt, bis du sie unter „Browserdaten löschen“ entfernst. Auflisten oder einzeln löschen kann Pellucid sie nicht. Speichere auf einem gemeinsam genutzten PC keine.
 
 Um alles zu löschen, entferne Pellucid in den Windows-Einstellungen unter „Installierte Apps“ und wähle dabei das Löschen deiner Daten. Hast du es nie eingerichtet, lösch den Ordner und die Einträge `Pellucid/` in der Anmeldeinformationsverwaltung selbst.

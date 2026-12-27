@@ -7,7 +7,7 @@
 
 Pellucid ist für Leute, die Werbeblocker, Tab-Gruppen und PDF-Bearbeitung in einem Programm wollen, ohne Konto. Fenster, Oberfläche und Blocker sind selbst gebaut, in Rust, HTML und JavaScript. Die Seiten zeigt Microsofts WebView2 an. Die Engine ist also dieselbe wie in Microsoft Edge, und Windows hält sie aktuell.
 
-> **Version 0.3, ein junges Projekt.** Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch nicht reif genug. Es gibt keine Synchronisierung und keine Passwortverwaltung, und Chrome-Erweiterungen laufen nur zum Teil. [Alle Grenzen](#was-er-nicht-kann)
+> **Version 0.1, die erste Veröffentlichung.** Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch nicht reif genug. Es gibt keine Synchronisierung und keine Passwortverwaltung, und Chrome-Erweiterungen laufen nur zum Teil. [Alle Grenzen](#was-er-nicht-kann)
 
 ## Was er kann
 
@@ -25,6 +25,7 @@ Pellucid ist für Leute, die Werbeblocker, Tab-Gruppen und PDF-Bearbeitung in ei
 
 Außerdem dabei:
 
+- Ein privates Fenster. Verlauf und Cookies daraus werden gelöscht, sobald du es schließt.
 - Werbung und Tracker blockieren mit Braves Filter-Engine, EasyList, EasyPrivacy und den Listen von uBlock Origin. Je Website abschaltbar.
 - Erweiterungen aus dem Chrome Web Store oder aus einem Ordner, [mit Lücken](docs/erweiterungen.md).
 - Ein Mini-Player, in dem ein Video weiterläuft, wenn du seinen Tab verlässt.
@@ -48,7 +49,7 @@ Dieser Schutz hat Lücken. Manche Websites ändern etwas schon beim Öffnen eine
 - **Plattformen:** nur Windows 10 und 11 auf x64.
 - **Fehlt:** Synchronisierung, eine Liste gespeicherter Passwörter, Spracheingabe. Beim Umziehen kommen Passwörter, Cookies und Erweiterungen nicht mit.
 - **Erweiterungen:** keine Seitenleisten, keine Tastenkürzel, keine Zahlen am Knopf, keine Bildschirmfotos, kein Manifest V2 und keine Rechte, die erst später verlangt werden. Ob deine läuft, zeigt der Versuch. Die Bedingungen des Chrome Web Store sehen andere Browser nicht ausdrücklich vor. Eine Erweiterung mit Zugriff auf alle Websites kann dort mitlesen, wie in jedem Browser.
-- **PDF:** Die Unterschrift ist eine Zeichnung und keine geprüfte digitale Signatur. Änderungen an einem digital signierten PDF machen dessen Signatur ungültig. Erweiterungen kommen an geöffnete PDFs nicht heran. Stürzt die Browser-Laufzeit ab, sind ungespeicherte Änderungen weg.
+- **PDF:** Die Unterschrift ist eine Zeichnung und keine geprüfte digitale Signatur. Änderungen an einem digital signierten PDF machen dessen Signatur ungültig. Erweiterungen kommen an geöffnete PDFs nicht heran. Nach einem Absturz bietet Pellucid an, ungespeicherte Änderungen wiederherzustellen, die letzten Sekunden können fehlen. Bei PDFs, die eine Website erst beim Öffnen erzeugt, geht das nicht.
 - **Werbung in YouTube-Videos:** Dass sie blockiert wird, ist nicht zugesagt.
 - **Mini-Player und Turbo:** Sie erkennen nicht jedes Video und nicht jedes Spiel.
 - **Unabhängigkeit von Microsoft:** Mit WebView2 kommen Microsofts eigene Datenerhebung und SmartScreen mit. [Einzelheiten](docs/privacy.de.md#microsoft-webview2)
@@ -86,7 +87,7 @@ Pellucid hat keine Telemetrie, kein Konto und keinen eigenen Server. Deine Daten
 | Microsoft SmartScreen und Diagnose von WebView2 | an | Windows-Einstellungen |
 | Dein KI-Anbieter | aus | Variante Lite |
 
-WebView2 bietet außerdem an, Passwörter zu speichern. Version 0.3.0 kann sie nicht auflisten oder einzeln löschen und hat keinen Schalter dafür.
+WebView2 bietet außerdem an, Passwörter zu speichern. Das schaltest du in den Einstellungen ab, und unter „Browserdaten löschen“ entfernst du alle gespeicherten. Auflisten oder einzeln löschen kann Pellucid sie nicht.
 
 Adressen, Zeitpunkt und Inhalt jeder Verbindung: [docs/privacy.de.md](docs/privacy.de.md).
 

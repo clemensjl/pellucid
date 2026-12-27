@@ -28,7 +28,7 @@ body:
     attributes:
       label: Pellucid version / Version von Pellucid
       description: Settings → About / Einstellungen → Über
-      placeholder: 0.3.0
+      placeholder: 0.1.0
     validations:
       required: true
   - type: input
