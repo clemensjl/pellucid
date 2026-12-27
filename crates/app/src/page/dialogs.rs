@@ -168,7 +168,7 @@ fn login(b: &mut Browser, tab: u32, args: ICoreWebView2BasicAuthenticationReques
     let who = super::host(&url).to_owned();
     let page = b.tab(tab).map_or("", |t| super::host(&t.url)).to_owned();
     let wrong = b.page.dialogs.last.get(&tab).is_some_and(|(last, at)| *last == format!("login {who}") && at.elapsed() < AGAIN);
-    let data = json!({"what": "login", "who": who, "wrong": wrong, "open": url.starts_with("http://") && !["localhost", "127.0.0.1", "[::1]"].iter().any(|h| who.starts_with(h)), "page": if page == who { "" } else { &page }});
+    let data = json!({"what": "login", "who": who, "wrong": wrong, "open": url.strip_prefix("http://").is_some_and(|rest| !super::safety::local(rest)), "page": if page == who { "" } else { &page }});
     add(b, tab, who, Args::Login(args), Some(deferral), data);
 }
 

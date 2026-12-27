@@ -2,7 +2,7 @@
 
 *Deutsch: [privacy.de.md](privacy.de.md)*
 
-Pellucid has no telemetry, no accounts, and no servers of its own. It still connects to other computers, and so does the Microsoft component it's built on. This page lists every connection Pellucid itself opens, checked against the source code of version 0.3.0. As with any request on the internet, the other side sees your IP address.
+Pellucid has no telemetry, no accounts, and no servers of its own. It still connects to other computers, and so does the Microsoft component it's built on. This page lists every connection Pellucid itself opens, checked against the source code of version 0.1.0. As with any request on the internet, the other side sees your IP address.
 
 The websites you open decide what else they load, minus what the shield blocks. Blocked requests never leave your PC.
 
@@ -17,7 +17,7 @@ The websites you open decide what else they load, minus what the shield blocks. 
 | **Filter lists** (on by default) | `easylist.to` (3 lists) and `ublockorigin.github.io` (5 lists) | First about 4 minutes after startup, then at most once a day. Also when you click Update now | A request for each list with the version you already have | Settings → Protection → Block ads and trackers. This turns off blocking as well |
 | **Updates** (on by default) | `github.com` and the GitHub server it redirects to for downloads | 20 seconds after startup, then at most every 6 hours, or every 30 minutes after a failure | A request for `update.json` and, if there's a new version, its download. Includes the app name “Pellucid” but not your version | Settings → About → Check for updates automatically. You can still check manually |
 | **Extensions** | Chrome Web Store: `clients2.google.com`. Edge Add-ons: `edge.microsoft.com`. Both redirect to their download servers | When you add an extension, then once a day for the ones you installed, including disabled ones | IDs and versions of your extensions and the version of WebView2 | Remove the extensions. Without extensions from a store, no requests are made |
-| **Website icons** | The icon address given by the website | When a tab is shown in the tab strip, including restored tabs you have not opened yet, unless the icon is still cached | An image request. The shield doesn't filter it | No setting |
+| **Website icons** | The icon address given by the website | While that page is open. Pellucid then keeps its own copy, so restored tabs you have not opened yet request nothing | An image request, usually answered from the cache. The shield may not filter it | No setting |
 | **Large PDFs** | The server the PDF comes from | When a PDF takes longer than 0.7 seconds to load | The rest of the same file, with the cookies the browser would send | No setting |
 
 Preloading pauses on metered connections, in battery saver mode, when memory is low, while Turbo is active, in PDFs, and in tabs where the assistant is working. It never connects to devices on your home network.

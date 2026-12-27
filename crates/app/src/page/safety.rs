@@ -122,7 +122,7 @@ impl Open {
 }
 
 /// Unverschlüsseltes HTTP zu diesem PC verlässt ihn nicht.
-fn local(rest: &str) -> bool {
+pub fn local(rest: &str) -> bool {
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = match host.strip_prefix('[') { Some(v6) => v6.split(']').next(), None => host.split(':').next() }.unwrap_or_default();
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())

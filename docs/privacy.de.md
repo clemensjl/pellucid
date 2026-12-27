@@ -2,7 +2,7 @@
 
 *English: [privacy.md](privacy.md)*
 
-Pellucid hat keine Telemetrie, kein Konto und keinen eigenen Server. Trotzdem spricht es mit anderen Computern, ebenso der Baustein von Microsoft, auf dem es aufbaut. Hier steht jede Verbindung, die Pellucid selbst öffnet, geprüft am Quelltext von Version 0.3.0. Wie bei jeder Anfrage im Internet sieht die Gegenseite dabei deine IP-Adresse.
+Pellucid hat keine Telemetrie, kein Konto und keinen eigenen Server. Trotzdem spricht es mit anderen Computern, ebenso der Baustein von Microsoft, auf dem es aufbaut. Hier steht jede Verbindung, die Pellucid selbst öffnet, geprüft am Quelltext von Version 0.1.0. Wie bei jeder Anfrage im Internet sieht die Gegenseite dabei deine IP-Adresse.
 
 Was die Websites laden, die du öffnest, bestimmen sie selbst, abzüglich dessen, was der Schild blockiert. Blockierte Anfragen verlassen den PC nicht.
 
@@ -17,7 +17,7 @@ Was die Websites laden, die du öffnest, bestimmen sie selbst, abzüglich dessen
 | **Filterlisten** (ab Werk an) | `easylist.to` (3 Listen) und `ublockorigin.github.io` (5 Listen) | Zuerst rund 4 Minuten nach dem Start, danach höchstens einmal am Tag. Auch auf „Jetzt aktualisieren“ | Je Liste eine Anfrage mit der Fassung, die du schon hast | Einstellungen → Schutz → Werbung und Tracker blockieren. Damit ist auch das Blockieren aus |
 | **Updates** (ab Werk an) | `github.com` und der GitHub-Server, auf den es zum Laden weiterleitet | 20 Sekunden nach dem Start, dann höchstens alle 6 Stunden, nach einem Fehlschlag alle 30 Minuten | Eine Anfrage nach `update.json`, bei einer neuen Version deren Download. Dabei steht der Programmname „Pellucid“, nicht deine Version | Einstellungen → Über → Automatisch nach Updates suchen. „Jetzt prüfen“ geht weiter |
 | **Erweiterungen** | Chrome Web Store: `clients2.google.com`. Edge Add-ons: `edge.microsoft.com`. Beide leiten auf ihre Download-Server weiter | Beim Hinzufügen, danach einmal am Tag für alle hinzugefügten, auch ausgeschaltete | Kennungen und Versionen deiner Erweiterungen und die Version von WebView2 | Erweiterungen entfernen. Ohne Erweiterung aus einem Store gibt es keine Anfrage |
-| **Symbole der Websites** | Die Adresse, die die Website für ihr Symbol nennt | Wenn ein Tab in der Leiste steht, auch ein wiederhergestellter, den du noch nicht geöffnet hast, außer das Symbol liegt noch im Zwischenspeicher | Ein Bildabruf. Der Schild filtert ihn nicht | Kein Schalter |
+| **Symbole der Websites** | Die Adresse, die die Website für ihr Symbol nennt | Solange die Seite offen ist. Danach behält Pellucid eine eigene Kopie, wiederhergestellte Tabs rufen also nichts ab, bevor du sie öffnest | Ein Bildabruf, meist aus dem Zwischenspeicher beantwortet. Der Schild filtert ihn möglicherweise nicht | Kein Schalter |
 | **Große PDFs** | Der Server, von dem das PDF kommt | Wenn ein PDF länger als 0,7 Sekunden lädt | Der Rest derselben Datei, mit den Cookies, die der Browser schicken würde | Kein Schalter |
 
 Das Vorausladen pausiert bei getakteter Verbindung, im Akkusparmodus, bei knappem Arbeitsspeicher, während der Turbo läuft, in PDFs und in Tabs, in denen der Assistent arbeitet. Mit Geräten im Heimnetz verbindet es sich nie.

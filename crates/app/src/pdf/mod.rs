@@ -767,6 +767,8 @@ fn receive(b: &mut Browser, tab: u32, id: u64, json: String) {
         "stay" => {
             d.next = None;
             b.pdf.then = None;
+            // Wer bleibt, wird beim nächsten Beenden auch wieder nach laufenden Downloads gefragt.
+            b.page.downloads.quit_confirmed = false;
             for d in b.pdf.docs.values_mut() { d.dirty = d.typing || d.steps.len() as i64 != d.kept }
         }
         "leave" => {
