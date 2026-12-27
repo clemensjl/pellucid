@@ -64,8 +64,10 @@ fn install(dir: &Path) -> Result<(PathBuf, File), String> {
             flate2::read::GzDecoder::new(PACKED).read_to_end(&mut data).map_err(|e| e.to_string())?;
             File::create(&part).and_then(|mut f| f.write_all(&data)).map_err(|e| e.to_string())?;
             if !share_with_sandbox(&part) { return Err("acl".into()) }
-            std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
-            check(&path).ok_or("checksum")?
+            // Scheitert auch, wenn ein zweites Fenster sie gerade hingelegt hat. Dann zählt dessen Datei, geprüft wird sie genauso.
+            let moved = std::fs::rename(&part, &path);
+            if moved.is_err() { _ = std::fs::remove_file(&part) }
+            match (check(&path), moved) { (Some(file), _) => file, (None, Err(e)) => return Err(e.to_string()), _ => return Err("checksum".into()) }
         }
     };
     Ok((path, file))
@@ -82,6 +84,8 @@ mod tests {
         assert!(super::check(&file).is_none());
         let (path, open) = super::install(&dir).unwrap();
         assert_eq!(path, file);
+        // Ein zweites Fenster nimmt dieselbe Datei, obwohl das erste sie hält.
+        assert_eq!(super::install(&dir).unwrap().0, file);
         assert!(std::fs::write(&file, b"x").is_err() && std::fs::remove_file(&file).is_err());
         drop(open);
         std::fs::remove_dir_all(&dir).unwrap();
