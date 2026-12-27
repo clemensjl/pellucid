@@ -296,7 +296,7 @@ pub fn watch_overlay(web: &ICoreWebView2) {
 /// Popup einer Erweiterung: Rechtsklick und Farben wie auf Webseiten.
 pub fn watch_popup(b: &Browser, web: &ICoreWebView2) {
     color_scheme(b, web);
-    if let Err(e) = menu::watch(menu::From::Popup, web) { eprintln!("Popup: {e}") }
+    if let Err(e) = menu::watch(menu::From::Popup, web).and_then(|_| dialogs::watch(dialogs::POPUP, web)) { eprintln!("Popup: {e}") }
 }
 pub fn watch_mini(web: &ICoreWebView2) {
     if let Err(e) = watch_process(MINI, web) { eprintln!("Mini-Player: {e}") }

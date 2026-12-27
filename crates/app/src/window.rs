@@ -347,7 +347,7 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 if outside { SendMessageW(owner, WM_NCACTIVATE, Some(WPARAM(0)), Some(LPARAM(0))); }
                 ui_thread::later(move |b| {
                     if outside { b.window_active(false) } else if crate::page::dialogs::insists(b) {} else if !sibling || b.overlay.is(hwnd) { b.overlay.hide() }
-                    if !sibling || !crate::page::menu::from_popup(b) { crate::extensions::popup_left(b, hwnd) }
+                    if !sibling || !(crate::page::menu::from_popup(b) || crate::page::dialogs::from_popup(b)) { crate::extensions::popup_left(b, hwnd) }
                 });
                 LRESULT(0)
             }

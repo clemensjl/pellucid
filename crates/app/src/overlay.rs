@@ -8,7 +8,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-use crate::{page, ui_thread, view::View, window};
+use crate::{extensions, page, ui_thread, view::View, window};
 
 #[derive(Default)]
 pub struct Overlay {
@@ -196,6 +196,8 @@ impl Overlay {
             // Erst danach wirken Befehle wie „Einfügen“ an der richtigen Stelle.
             page::menu::closed(b, nr.as_str().unwrap_or_default());
             page::menu::leave_field(b);
+            // Eine Erweiterung fragt, und jemand hat danebengeklickt: Mit der Frage geht auch ihr Popup.
+            if nr.as_str().is_some_and(|nr| nr.starts_with("dialog-")) && page::dialogs::from_popup(b) { extensions::close_popup(b) }
             // Wartet eine Frage der Seite, kommt sie nach einem Menü wieder nach vorn. Wer sie selbst weggeklickt hat, holt sie sich.
             if !nr.as_str().is_some_and(|nr| nr.starts_with("dialog-")) { ui_thread::later(|b| page::dialogs::show(b, b.active)) }
         });

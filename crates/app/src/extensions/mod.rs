@@ -16,7 +16,7 @@ use windows::core::{Interface, PCWSTR, Result};
 use crate::{background, browser::{Browser, START}, ipc::Reply, page, pdf, ui_thread, view::text, wide};
 use crx::Res;
 use manifest::{BRIDGE, Entry, SCRIPT};
-pub use popup::{close as close_popup, focus as focus_popup, left as popup_left, view as popup_view};
+pub use popup::{area as popup_area, close as close_popup, focus as focus_popup, left as popup_left, view as popup_view};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 
