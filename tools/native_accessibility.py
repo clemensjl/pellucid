@@ -240,6 +240,9 @@ def run(child, profile, startup):
         ui.key("Enter")
         wait(lambda: ui.js("document.querySelector('[role=tab][aria-selected=true]')?.ariaLabel === 'Settings'"),
              "previous tab selection")
+        # The tab strip updates before the settings view has been restored.
+        wait(lambda: ui.js("document.querySelector('[data-id=sidebar] input')?.getClientRects().length"),
+             "visible sidebar switch after returning to settings")
         ui.focus('[data-id="sidebar"] input')
         ui.key("Space")
         wait(lambda: ui.js("document.querySelector('#sidebar').offsetWidth === 48"), "compact tab sidebar")

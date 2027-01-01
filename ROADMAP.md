@@ -10,7 +10,7 @@ The branch includes a one-step Lite start, a portable build, an optional tab sid
 | --- | --- |
 | First launch | Installation, upgrade, reinstall and both uninstall choices passed on a fresh Windows Server runner. Check standard-user Windows 10 and 11 x64, first-run warnings, missing runtime and import separately. |
 | Reading and keyboard navigation | UI Automation, interface zoom through 200% and explicit NVDA focus reports passed. [Automatic announcements, Narrator and Windows display scaling](docs/accessibility.md) remain open. |
-| Memory | [Matched local comparison and mixed-site run](docs/benchmarks.md) recorded. A typed draft survived manual suspension. Audio, downloads and an excluded site stayed active. Check automatic unloading over a longer session. |
+| Memory | [Matched local comparison, mixed-site run and automatic unloading](docs/benchmarks.md) recorded. A typed draft survived suspension. Audio, downloads and an excluded site stayed active. |
 | Updates | [Local signed download and restart](docs/update.md) passed from the 0.1.0 debug build. Confirm a published update with an installed release copy. |
 | Distribution | Verify each new build against workflow attestations. The managed profile survived a simulated package directory replacement. Test the actual WinGet client before submitting. |
 

@@ -72,6 +72,12 @@ The local run used [practice_checks.py](../tools/practice_checks.py) and called 
 
 The follow-up release build with the sidebar and download indicator (SHA-256 `62db32b18be701bc4e05848bebbcc21bab9bb18fb38e36353d86e6a9b53f8066`) also rejected suspension of an excluded host and port. After removing the exception, the reading tab could be suspended. The progress ring and completion indicator appeared during a verified 557,056-byte download.
 
+### Automatic sleep with a form draft
+
+On the same local build, seven loopback pages were opened in a fresh profile with an awake target of two. A textarea on the first page received keyboard input. After 165 seconds the task manager reported one suspended form, four unloaded reading pages and two awake pages. Returning to the form preserved the entered text with one HTTP request in total. The four unloaded pages each made a second request. This checks the behavior of simple pages under a fixed target, not arbitrary web apps.
+
+The GitHub candidate from `2a51828` (SHA-256 `29c36e41a6759cc5064c53fccf72d0eab84512cdfc71c739f4453bb8a23682ac`) passed the local `--checks` run, including the download indicator and site exception.
+
 ## Reading the task manager
 
 Press Shift+Esc. Select Refresh for a new snapshot. Each row shows the private working set of the Windows renderer hosting the page's main frame. Two rows with the same PID refer to the same process, so count it once. Subframes in separate renderers, browser services and GPU memory are outside that number. This differs from the process-tree private commit measured above. If WebView2 cannot map a frame or Windows cannot report a working set, the page displays the value as unavailable.
