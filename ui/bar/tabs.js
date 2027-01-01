@@ -316,7 +316,7 @@ run.addEventListener('auxclick', (e) => { const tab = tabAt(e); if (e.button ===
 
 // ---- Menü und Tastatur
 
-function menuFor(tab, at, focusFirst) {
+export function menuFor(tab, at, focusFirst) {
   const i = state.tabs.indexOf(tab);
   const others = state.tabs.filter((x) => x.id !== tab.id && !x.pinned);
   const right = state.tabs.slice(i + 1).filter((x) => !x.pinned);

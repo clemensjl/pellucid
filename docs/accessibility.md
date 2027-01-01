@@ -40,9 +40,21 @@ On Windows build 26300 with WebView2 159.0.4402.78, the English UI passed the na
 
 Windows UI Automation exposed the names “Address and search bar”, “Interface size”, “Reduce motion” and “Turn off transparency”. The probe also opened a new tab, moved focus back with Left and selected Settings with Enter. This run used one Windows display scale and WebView2's forced accessibility mode.
 
-## Manual checks before release
+## Silent NVDA check for 0.1.1
 
-A silent NVDA 2026.3 trial on an inactive, isolated desktop did not confirm the expected Pellucid speech labels. This result is inconclusive. Repeat on the active desktop of a dedicated test machine. Confirm announcements separately with Narrator.
+The Windows draft of 0.1.1 was tested with WebView2 159.0.4402.78 and [NVDA 2026.3.3](https://github.com/nvaccess/nvda/releases/tag/release-2026.3.3) on an isolated, inactive Windows desktop. The test used the portable reader with its silence synthesizer and separate temporary profiles.
+
+The keyboard moved through **Start browsing**, **Setup and import**, **Interface size**, **Reduce motion** and **Turn off transparency**. For all five controls, the test verified DOM focus and the Windows UI Automation keyboard focus property. NVDA's object query and explicit focus report each produced the expected control name in its pre-speech stream. The probe ignored matching text headings.
+
+No automatic focus announcement was captured on the inactive desktop. The explicit reports exercise NVDA's speech generation but do not establish automatic announcements, spoken timing or pronunciation. Narrator was not launched because silent startup without changing user settings could not be guaranteed.
+
+To reproduce, use a dedicated Windows test machine without an installed or running NVDA instance. Use the same dependencies as the native probe plus `psutil`. Supply a verified portable copy of NVDA 2026.3.3. The script loads a temporary NVDA scratchpad plugin and prints only matches for known labels. Windows may keep NVDA accessibility proxy libraries loaded in other applications after the test. Keep the portable directory available until those applications exit normally.
+
+```powershell
+python tools/screenreader_nvda.py --exe .\target\release\pellucid.exe --nvda .\nvda-portable\nvda.exe
+```
+
+## Manual checks before release
 
 Use a fresh test profile as described in [Contributing](../CONTRIBUTING.md). Record the Windows version, WebView2 version, display scale and assistive technology used for each run. These are manual checks, not a claim of WCAG conformance.
 

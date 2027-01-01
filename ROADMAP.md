@@ -4,19 +4,19 @@ This is a release checklist. Dates depend on test results. See [shipped changes]
 
 ## 0.1.1 • Make the first session easier
 
-The branch includes a one-step Lite start, a portable build, keyboard and display controls, a tab task manager, recovery after an interrupted session and a help page. The following checks are still required before describing the release as tested on new machines.
+The branch includes a one-step Lite start, a portable build, an optional tab sidebar, a task manager, download feedback and [HDR diagnostics](docs/hdr.md). Evidence below distinguishes automated checks from remaining hardware and assistive technology tests.
 
 | Check | Evidence to collect |
 | --- | --- |
-| First launch | On a fresh Windows 10 and 11 x64 account, verify the first-run warning, missing runtime path, installation without admin, import and uninstall with both data choices. |
-| Reading and keyboard navigation | Complete [the accessibility checks](docs/accessibility.md) with NVDA and Narrator, including 200% Windows scaling. Record versions and any inaccessible controls. |
-| Memory | Run [the benchmark](docs/benchmarks.md) with and without automatic sleep. Verify a draft, audio, downloads and an excluded site. |
+| First launch | Installation, upgrade, reinstall and both uninstall choices passed on a fresh Windows Server runner. Check standard-user Windows 10 and 11 x64, first-run warnings, missing runtime and import separately. |
+| Reading and keyboard navigation | UI Automation, interface zoom through 200% and explicit NVDA focus reports passed. [Automatic announcements, Narrator and Windows display scaling](docs/accessibility.md) remain open. |
+| Memory | [Matched local comparison and mixed-site run](docs/benchmarks.md) recorded. A typed draft survived manual suspension. Audio, downloads and an excluded site stayed active. Check automatic unloading over a longer session. |
 | Updates | [Local signed download and restart](docs/update.md) passed from the 0.1.0 debug build. Confirm a published update with an installed release copy. |
-| Distribution | Verify the downloadable files against the workflow attestations. The managed profile survived a simulated package directory replacement. Test the actual WinGet client before submitting. |
+| Distribution | Verify each new build against workflow attestations. The managed profile survived a simulated package directory replacement. Test the actual WinGet client before submitting. |
 
 ## Next investigations
 
-- Test real browsing sessions with a mix of origins and document repeatable startup and memory comparisons.
+- Repeat mixed-site tests across machines with equivalent network and power settings.
 - Investigate Windows publisher signing. The current update signature authenticates updates independently of Windows application signing.
 - Expand language coverage once maintainers for new locales and fallback tests are available.
 

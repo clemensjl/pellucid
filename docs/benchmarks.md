@@ -48,6 +48,30 @@ Both runs used the same executable (SHA-256 `fde1db1101bc84ce78d608cf618385e5bb9
 
 With automatic sleep enabled, the process tree used **256.0 MiB (14.9%) less private commit** at the three-minute mark in this pair of runs. The policy processes tabs in batches and may still have been working. This single comparison on local pages cannot establish average savings across websites or predict physical RAM use.
 
+## Public websites and local behavior checks on the 0.1.1 draft
+
+The 0.1.1 draft used here had SHA-256 `a35929bb7a39887b7a73cb68607e0325ee1e7af426a9060375bb2f95b8617333`. These optional checks require Windows, the packages above and `websocket-client`. Both commands start a separate desktop and disposable profile with local WebView2 debugging enabled. Close other debugging clients first. Use a trusted machine and avoid signing in. The public run sends requests to the 20 sites listed in [practice.py](../tools/practice.py) and their embedded resources.
+
+```powershell
+python -m pip install websocket-client
+python tools/practice.py --exe $exe --public-sites
+python tools/practice.py --exe $exe --checks
+```
+
+In the public run, the same browser session grew from 5 to 10 to 20 public pages. The internal start tab stayed open. Ad blocking was enabled and automatic sleep was off. At each checkpoint the runner waited ten seconds, sampled private commit five times at 250 ms intervals, then checked the pages. A successful load required a completed document with nonempty body text, no reported navigation error and a navigation response status of 200–399.
+
+| Public pages attempted | Loaded at checkpoint | Private commit (MiB) | Other outcomes |
+|---:|---:|---:|---|
+| 5 | 5 | 810.7 | None |
+| 10 | 9 | 842.1 | GNU still loading |
+| 20 | 19 | 1,589.3 | GNU finished, Blender returned HTTP 403 |
+
+This was one run. Page content, network conditions and server responses change. The checks verify document loading only. They do not test sign-in, interaction or visual correctness.
+
+The local run used [practice_checks.py](../tools/practice_checks.py) and called the same suspend command as the task manager. WebView2 reported active audio while the test tab itself was muted. Pellucid declined to suspend that tab and another tab downloading a file. All 557,056 bytes matched the local fixture. A typed textarea draft survived suspension and resumption with only one page request. A separate reading tab also suspended and resumed. These checks cover manual suspension, not automatic unloading.
+
+The follow-up release build with the sidebar and download indicator (SHA-256 `62db32b18be701bc4e05848bebbcc21bab9bb18fb38e36353d86e6a9b53f8066`) also rejected suspension of an excluded host and port. After removing the exception, the reading tab could be suspended. The progress ring and completion indicator appeared during a verified 557,056-byte download.
+
 ## Reading the task manager
 
 Press Shift+Esc. Select Refresh for a new snapshot. Each row shows the private working set of the Windows renderer hosting the page's main frame. Two rows with the same PID refer to the same process, so count it once. Subframes in separate renderers, browser services and GPU memory are outside that number. This differs from the process-tree private commit measured above. If WebView2 cannot map a frame or Windows cannot report a working set, the page displays the value as unavailable.

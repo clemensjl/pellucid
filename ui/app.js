@@ -7,6 +7,7 @@ import { state, activeTab, internal, extensionOf } from './bar/state.js';
 import { icon, hostOf } from './bar/icons.js';
 import * as float from './bar/float.js';
 import * as tabs from './bar/tabs.js';
+import * as sidebar from './bar/sidebar.js';
 import * as groups from './bar/groups.js';
 import * as split from './bar/split.js';
 import * as address from './bar/address.js';
@@ -70,13 +71,14 @@ export function layout() {
   // In einem schmalen Fenster liegt die KI-Spalte über der Seite, statt sie zusammenzudrücken.
   const wide = full && !peek || aside.hidden ? 0 : aside.offsetWidth, above = aside.classList.contains('as-over');
   const right = above ? 0 : wide, over = above ? wide : 0;
+  const left = sidebar.width(!!state.settings.tab_sidebar && !full && !guiding);
   // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
   const grip = maximized ? 0 : 4;
   const max = full ? null : { right: 44, top: grip, w: 44, h: 40 - grip };
-  const key = `${state.settings.ui_zoom}|${top}|${right}|${over}|${full}|${maximized}`;
+  const key = `${state.settings.ui_zoom}|${top}|${left}|${right}|${over}|${full}|${maximized}`;
   if (key === sent) return;
   sent = key;
-  call('layout.set', { top, right, over, max });
+  call('layout.set', { top, left, right, over, max });
   split.layout();
 }
 
@@ -138,7 +140,7 @@ function shieldPanel(at, align) {
   });
 }
 function openDownloads() {
-  $('downloads').classList.remove('fresh');
+  clearDownloadNotice();
   float.toggle('downloads', { at: $('downloads'), align: 'end', w: 348, h: 440, onPick: (d) => d.all && ctx.newTab('pellucid:downloads') });
 }
 function menu(focusFirst) {
@@ -305,12 +307,42 @@ on('mini.none', () => address.chip('mini', { icon: 'mini', text: t('mini.none'),
 on('page.failed', (d) => { const tab = state.tabs.find((x) => x.id === d.tab); if (tab) { tab.failed = true; notices(); } });
 
 const loads = new Map();
+let noticeTimer;
+function clearDownloadNotice() {
+  clearTimeout(noticeTimer);
+  const b = $('downloads');
+  b.querySelector('.dl-notice')?.remove();
+  delete b.dataset.notice;
+  tip(b, t('bar.downloads'), `${t('key.ctrl')}+J`);
+}
+function downloadNotice(d) {
+  const b = $('downloads');
+  const done = d.state === 'done', failed = d.state === 'failed';
+  const text = t(done ? 'dl.done' : failed ? 'dl.error' : 'dl.start', { name: d.name });
+  clearDownloadNotice();
+  $('say').textContent = text;
+  b.title = text;
+  b.dataset.notice = d.state;
+  const badge = document.createElement('span');
+  badge.className = 'dl-notice';
+  badge.ariaHidden = 'true';
+  badge.append(icon(done ? 'check' : failed ? 'warn' : 'download'));
+  b.append(badge);
+  noticeTimer = setTimeout(clearDownloadNotice, done || failed ? 2800 : 1100);
+}
 on('download', (d) => {
-  const known = loads.has(d.id);
-  loads.set(d.id, d);
+  const previous = loads.get(d.id)?.state;
+  // Nur aktive Übertragungen brauchen Größen. Späte WebView2-Ereignisse nicht doppelt melden.
+  loads.set(d.id, d.state === 'running' ? d : { state: d.state });
+  if (loads.size > 200) {
+    for (const [id, item] of loads) {
+      if (loads.size <= 200) break;
+      if (item.state === 'done' || item.state === 'failed') loads.delete(id);
+    }
+  }
   if (float.showing('downloads')) float.post({ download: d });
   const b = $('downloads');
-  if (!known && d.state === 'running') { b.classList.remove('fresh'); void b.offsetWidth; b.classList.add('fresh'); }
+  if (previous !== d.state && ['running', 'done', 'failed'].includes(d.state)) downloadNotice(d);
   const running = [...loads.values()].filter((x) => x.state === 'running');
   let ring = b.querySelector('.ring');
   if (!running.length) return ring?.remove();
@@ -318,7 +350,8 @@ on('download', (d) => {
     b.insertAdjacentHTML('beforeend', '<svg class="ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/></svg>');
     ring = b.lastElementChild;
   }
-  const total = running.reduce((s, x) => s + Math.max(x.total, 0), 0), got = running.reduce((s, x) => s + x.received, 0);
+  const total = running.every((x) => x.total > 0) ? running.reduce((s, x) => s + x.total, 0) : 0;
+  const got = running.reduce((s, x) => s + x.received, 0);
   ring.firstChild.style.strokeDashoffset = 88 * (1 - (total ? Math.min(1, got / total) : .25));
 });
 
@@ -397,6 +430,7 @@ on('bookmarks', () => { marks(); address.refreshStar(); });
 let shownTab = 0;
 function draw() {
   tabs.draw();
+  sidebar.draw();
   if (shownTab !== state.active) { shownTab = state.active; findModule?.close(); address.chip('zoom'); }
   address.draw();
   nav();
@@ -429,6 +463,7 @@ on('tab', (d) => {
   honest(d);
   state.tabs[i] = d;
   tabs.drawOne(d);
+  sidebar.update(d);
   if (d.id === state.active) { address.draw(); nav(); tint(); notices(); }
   drawPage();
 });
@@ -519,6 +554,7 @@ address.start();
 // Platz freihalten, damit nichts springt, wenn die Symbole kommen.
 if (state.extensions.list.length) $('exts').style.minWidth = `${36 * Math.min(9, 1 + state.extensions.list.filter((e) => !state.extensions.later && e.pinned && e.on && e.action).length) - 2}px`;
 guiding = !state.settings.setup_done;
+sidebar.init(layout);
 layout();
 draw();
 variant();

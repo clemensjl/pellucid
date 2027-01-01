@@ -60,11 +60,52 @@ def check(browser, en, width, height, forced, output):
             assert field.get_attribute("aria-label") and field.get_attribute("aria-describedby")
             field.press("Space")
         page.locator("html[data-opaque][data-still]").wait_for()
+        rail = page.locator("#sidebar")
+        toggle = page.locator('[data-id="sidebar"] input')
+        assert rail.is_hidden()
+        current_tab = page.locator("#side-tabs button[aria-current=page]")
+        toggle.press("Space")
+        current_tab.wait_for()
+        assert rail.bounding_box()["width"] == page.locator("#main").bounding_box()["x"]
+        current_tab.press("ArrowDown")
+        assert page.evaluate("document.activeElement.matches('#side-tabs button:not([aria-current])')")
+        page.keyboard.press("Home")
+        assert current_tab.evaluate("el => el === document.activeElement")
+        screenshot("sidebar")
+        toggle.press("Space")
+        rail.wait_for(state="hidden")
+        assert page.locator("#main").bounding_box()["x"] == 0
         zoom.select_option("200")
         assert zoom.input_value() == "200"
         zoom.evaluate('el => el.scrollIntoView({block:"center"})')
         zoom.focus()
         screenshot("accessibility")
+        # A burst of state changes must not steal focus or open the downloads menu.
+        def download(n, state):
+            page.evaluate("d => mock.emit('download', d)", dict(id=n, name="test.pdf", state=state,
+                                                                total=100, received=40))
+        download(1, "running")
+        download(2, "running")
+        download(1, "done")
+        assert page.locator("#downloads .ring").count() == 1
+        notice = page.locator("#downloads .dl-notice")
+        assert notice.evaluate("el => getComputedStyle(el).animationName") == "none"
+        assert page.locator("#downloads").get_attribute("data-notice") == "done"
+        assert page.locator("#say").text_content().endswith("test.pdf")
+        assert zoom.evaluate("el => document.activeElement === el")
+        assert not page.evaluate("mock.overlay.wanted")
+        screenshot("completed")
+        download(2, "failed")
+        assert page.locator("#downloads .ring").count() == 0
+        assert page.locator("#downloads").get_attribute("data-notice") == "failed"
+        page.evaluate("document.documentElement.removeAttribute('data-still')")
+        page.emulate_media(reduced_motion="no-preference")
+        download(3, "running")
+        assert notice.evaluate("el => getComputedStyle(el).animationName") == "download-arrive"
+        download(3, "done")
+        notice.wait_for(state="hidden")
+        download(3, "done")
+        assert notice.count() == 0
         assert not errors, errors
         print(name, "passed")
     except Exception:

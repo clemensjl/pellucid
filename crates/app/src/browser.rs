@@ -106,6 +106,7 @@ pub struct Browser {
     next_id: u32,
     /// Platz, den die Oberfläche braucht, in CSS-Pixeln: oben und rechts.
     pub top: f64,
+    left: f64,
     right: f64,
     /// So breit liegt die KI-Spalte über der Seite, statt neben ihr. Nur in einem schmalen Fenster.
     over: f64,
@@ -243,7 +244,7 @@ impl Browser {
 
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
-            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, over: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
+            tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, left: 0.0, right: 0.0, over: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
             restore_placement: None, started, interrupted, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
@@ -304,6 +305,7 @@ impl Browser {
             view::OWN_PROFILE.store(self.extensions.engine, Ordering::Relaxed);
             // Ein Prozess in Reserve: Ohne ihn startet jeder Klick auf eine andere Website erst einen neuen, und der
             // hält sein erstes Bild gut 100 ms zurück. Chrome und Edge machen es von Haus aus so, WebView2 nicht.
+            // Farbraum und Videodecoder wählt WebView2 je nach Ausgabe. Ein festes Profil würde auch SDR-Seiten verändern.
             options.set_additional_browser_arguments("--disable-features=msWebOOUI,msPdfOOUI --enable-features=SpareRendererForSitePerProcess --autoplay-policy=user-gesture-required".into());
         }
         if let Some(name) = engine_language(self.settings["language"].as_str().unwrap_or("auto"), &language()) { unsafe { options.set_language(name.into()) } }
@@ -998,7 +1000,7 @@ impl Browser {
         let (c, s) = (window::client(self.hwnd), window::scale(self.hwnd));
         if let Some((w, h)) = full::ahead(self) { return RECT { left: 0, top: (self.top * s).round() as i32, right: w, bottom: (self.top * s).round() as i32 + h } }
         if self.full_page { return c }
-        RECT { left: 0, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
+        RECT { left: (self.left * s).round() as i32, top: (self.top * s).round() as i32, right: c.right - (self.right * s).round() as i32, bottom: c.bottom }
     }
 
     pub fn window_changed(&mut self) {
@@ -1072,8 +1074,8 @@ impl Browser {
     /// Liegt die Seite des aktiven Tabs im Hauptfenster? Sie kann auch fehlen oder im Mini-Player stecken.
     pub fn shows_page(&self) -> bool { self.tab(self.active).is_some_and(|t| !t.veiled && t.view.as_ref().is_some_and(|v| v.parent() == self.hwnd)) }
     /// Platz der Leisten, siehe `top` und `right`.
-    pub fn room(&self) -> (f64, f64) { (self.top, self.right) }
-    pub fn set_room(&mut self, room: (f64, f64)) { (self.top, self.right) = room }
+    pub fn room(&self) -> (f64, f64, f64) { (self.top, self.left, self.right) }
+    pub fn set_room(&mut self, room: (f64, f64, f64)) { (self.top, self.left, self.right) = room }
 
     /// Video im Vollbild. War das Fenster schon vorher mit F11 im Vollbild, bleibt es danach dabei.
     fn page_fullscreen(&mut self, on: bool) {
@@ -1395,6 +1397,7 @@ impl Browser {
                 // Intern bleiben diese Abstände in Windows-DIPs, auch für Vollbild und Downloads.
                 let zoom = self.ui_zoom();
                 if let Some(top) = args["top"].as_f64() { self.top = top * zoom }
+                if let Some(left) = args["left"].as_f64() { self.left = left * zoom }
                 if let Some(right) = args["right"].as_f64() { self.right = right * zoom }
                 if let Some(over) = args["over"].as_f64() { self.over = over * zoom }
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }

@@ -15,6 +15,10 @@ This branch previews 0.1.1. The download serves the latest published release. Fo
 
 ## Features
 
+**Tab sidebar.** Turn on **Tab sidebar** in Settings for a compact column of site icons on the left. Expand it to read the titles. Right-click a tab for the same actions as in the top bar.
+
+**Video playback.** Under **Help and diagnostics**, check the display range and query 10-bit decoder support. See [HDR playback](docs/hdr.md) for requirements and limits.
+
 **See what a tab costs.** Press **Shift+Esc** to inspect page processes, suspend a background tab or keep a site awake. [How we measure memory](docs/benchmarks.md)
 
 ![Pellucid Task manager showing a sleeping tab and two active pages, with renderer memory and an adjustable tab target](docs/bilder/task-manager.webp)

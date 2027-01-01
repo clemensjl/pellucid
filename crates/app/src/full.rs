@@ -39,7 +39,7 @@ pub struct Full {
 struct Spot { tab: u32, moves: u32, at: [f64; 4], inner: f64, stays: bool, told: Instant }
 
 /// Das Fenster vor dem Vollbild. Dorthin geht es zurück.
-struct Before { tab: u32, moves: u32, picture: Picture, seen: RECT, video: Option<RECT>, page: RECT, room: (f64, f64) }
+struct Before { tab: u32, moves: u32, picture: Picture, seen: RECT, video: Option<RECT>, page: RECT, room: (f64, f64, f64) }
 
 /// Hört in jeder Webseite mit, wo ihr Video steht. Aus der Meldung wird nur ein Platz, mehr kann eine Seite damit nicht auslösen.
 pub fn attach(tab: u32, view: &View) {

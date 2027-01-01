@@ -2,7 +2,11 @@
 
 German release notes are shown in Pellucid when an update is available.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (release candidate)
+
+- Turn on **Tab sidebar** in Settings to switch tabs by icon or expand the sidebar to see titles. Use the up and down arrow keys and press Enter to select a tab.
+- Downloads show progress, completion or failure in the toolbar without moving focus. Reduced motion keeps the status visible without the animation.
+- Check display range and 10-bit VP9 and AV1 decoding under Help and diagnostics. HDR output depends on Windows, WebView2, the display and the video source.
 
 - Start browsing in Lite immediately or choose the guided setup. A portable ZIP stores its own profile next to the executable.
 - Open Task manager with Shift+Esc. Inspect renderer memory, suspend tabs and set site exceptions. Older pages can reload when selected.

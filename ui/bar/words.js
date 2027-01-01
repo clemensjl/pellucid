@@ -1,5 +1,7 @@
 import { add } from '../i18n.js';
 add({
+  'side.expand': 'Tab-Titel anzeigen', 'side.collapse': 'Nur Symbole anzeigen',
+  'dl.start': 'Download gestartet: {name}', 'dl.done': 'Download abgeschlossen: {name}', 'dl.error': 'Download nicht abgeschlossen: {name}',
   'tab.new': 'Neuer Tab', 'tab.close': 'Tab schließen', 'tab.mute': 'Ton aus', 'tab.unmute': 'Ton an', 'tab.start': 'Startseite', 'tab.settings': 'Einstellungen',
   'tab.history': 'Verlauf', 'tab.bookmarks': 'Lesezeichen', 'tab.downloads': 'Downloads', 'tab.licenses': 'Lizenzen', 'tab.list': 'Offene Tabs', 'tab.all': 'Alle Tabs durchsuchen', 'tab.prev': 'Frühere Tabs zeigen', 'tab.later': 'Weitere Tabs zeigen', 'tab.asleep': 'schläft',
   'tab.reload': 'Neu laden', 'tab.mini': 'Video im Mini-Player', 'mini.none': 'Kein Video auf dieser Seite', 'mini.here': 'Das Video läuft im Mini-Player.', 'mini.back': 'Hier weiterschauen', 'tab.duplicate': 'Duplizieren', 'tab.pin': 'Anheften', 'tab.unpin': 'Nicht mehr anheften', 'tab.others': 'Andere Tabs schließen',
@@ -37,6 +39,8 @@ add({
   'pop.title': '{host} wollte ein Fenster öffnen', 'pop.note': 'Es wurde blockiert, weil du nichts angeklickt hast.', 'pop.open': 'Öffnen',
   'full.f11': 'F11 beendet das Vollbild', 'full.esc': 'Esc beendet das Vollbild',
 }, {
+  'side.expand': 'Show tab titles', 'side.collapse': 'Show icons only',
+  'dl.start': 'Download started: {name}', 'dl.done': 'Download complete: {name}', 'dl.error': 'Download did not finish: {name}',
   'tab.new': 'New tab', 'tab.close': 'Close tab', 'tab.mute': 'Mute tab', 'tab.unmute': 'Unmute tab', 'tab.start': 'Start page', 'tab.settings': 'Settings',
   'tab.history': 'History', 'tab.bookmarks': 'Bookmarks', 'tab.downloads': 'Downloads', 'tab.licenses': 'Licenses', 'tab.list': 'Open tabs', 'tab.all': 'Search open tabs', 'tab.prev': 'Scroll to earlier tabs', 'tab.later': 'Scroll to more tabs', 'tab.asleep': 'sleeping',
   'tab.reload': 'Reload', 'tab.mini': 'Play video in mini player', 'mini.none': 'No video on this page', 'mini.here': 'The video is playing in the mini player.', 'mini.back': 'Watch here instead', 'tab.duplicate': 'Duplicate', 'tab.pin': 'Pin', 'tab.unpin': 'Unpin', 'tab.others': 'Close other tabs',

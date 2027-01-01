@@ -12,6 +12,21 @@
 body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; overflow: hidden }
 #bars { grid-column: 1 / -1; position: relative; z-index: 2; background: var(--glass); box-shadow: inset 0 -1px 0 var(--line); contain: layout style }
 #main { position: relative; min-width: 0; overflow: auto }
+body:has(#sidebar:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) auto }
+#sidebar:not([hidden]) { display: flex; flex-direction: column; width: 48px; min-height: 0; background: var(--glass); border-right: 1px solid var(--line); overflow: auto; scrollbar-width: none }
+#sidebar.expanded:not([hidden]) { width: min(212px, 30vw) }
+#sidebar button { display: flex; align-items: center; flex: none; width: calc(100% - 6px); height: 40px; margin: 2px 3px; border-radius: 9px; color: var(--ink-2); overflow: hidden }
+#sidebar button > :first-child { display: grid; place-items: center; width: 40px; flex: none }
+#sidebar button > svg { height: 20px }
+#sidebar button > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; text-align: left }
+#sidebar:not(.expanded) button > span:last-child { display: none }
+#side-tabs { overflow: auto; scrollbar-width: none; min-height: 44px }
+#side-tabs [aria-current="page"] { color: var(--ink); background: var(--polish); box-shadow: inset 3px 0 var(--focus), var(--rim) }
+#sidebar #side-settings { margin-top: auto }
+#sidebar button:focus-visible { outline-offset: -2px }
+@media (hover: hover) { #sidebar button:hover { background: var(--hover) } }
+#sidebar button:active { background: var(--press) }
+@media (forced-colors: active) { #side-tabs [aria-current="page"] { border-left: 3px solid Highlight } }
 #assistant { min-width: 0; overflow: hidden }
 #assistant:empty { width: 0 }
 #assistant.as-over { position: fixed; z-index: 1; inset: calc(var(--tabs-h) + var(--bar-h)) 0 0 auto; background: var(--pane-solid) }
@@ -139,8 +154,19 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 #shield.off > .ic { opacity: .55 }
 .ring { position: absolute; inset: 1px; width: 32px; height: 32px; transform: rotate(-90deg); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
 .ring circle { stroke-dasharray: 88; transition: stroke-dashoffset var(--mid) linear }
-#downloads.fresh > .ic { animation: land 420ms var(--out) }
-@keyframes land { 0% { transform: translateY(-9px); opacity: 0 } 55% { transform: translateY(2px); opacity: 1 } }
+#downloads .ring { inset: auto; width: min(32px, 100%); height: auto; z-index: 1; pointer-events: none }
+#downloads[data-notice] > .ic { opacity: 0 }
+.dl-notice { position: absolute; display: grid; place-items: center; width: min(28px, 100%); aspect-ratio: 1; border-radius: 50%; pointer-events: none; color: var(--pane-solid); background: var(--focus) }
+.dl-notice .ic { stroke-width: 2 }
+[data-notice="done"] .dl-notice { background: light-dark(#08734e, #73e5b3) }
+[data-notice="failed"] .dl-notice { background: light-dark(#a32a21, #ffaaa1) }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .dl-notice { animation: download-arrive 240ms var(--out) }
+  :root:not([data-still]) [data-notice="running"] .dl-notice .ic { animation: download-drop 280ms var(--out) }
+}
+@keyframes download-arrive { from { transform: scale(.76); opacity: .35 } 65% { transform: scale(1.09) } }
+@keyframes download-drop { from { transform: translateY(-10px) } 68% { transform: translateY(2px) } }
+@media (forced-colors: active) { .dl-notice { background: Highlight; color: HighlightText; forced-color-adjust: none } }
 
 #address { position: relative; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 3px 0 8px; border-radius: 11px; background: var(--field); box-shadow: var(--rim); cursor: text }
 /* Beim Hineinklicken legt sich eine hellere Scheibe über das Feld. */
@@ -213,7 +239,7 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
 
 @media (prefers-reduced-motion: reduce) {
   .tab, #lit, .face, #shown, #address.on #engine, .settling .tab.held { transition-duration: 1ms !important }
-  .tab.born .face-in, .chip, #find, #star.set .ic, #engine > .swap, #downloads.fresh > .ic { animation: none }
+  .tab.born .face-in, .chip, #find, #star.set .ic, #engine > .swap { animation: none }
   .tab.loading .tab-icon::after { animation-duration: 2s }
 }
 @media (prefers-reduced-transparency: reduce) { :root { --glass: var(--pane-solid); --polish: var(--polish-solid) } }
@@ -240,7 +266,7 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
   #exts { min-width: 0 !important }
 }
 @media (max-width: 400px) {
-  #downloads, #reload { display: none }
+  #reload { display: none }
   #private { padding-inline: 2px }
   #address.on #star { display: none }
 }

@@ -21,7 +21,7 @@ fn defaults() -> Value {
         "search": "google", "search_suggest": true, "restore": true, "tint": true,
         "shield": true, "mini_player": true, "sleep_minutes": 30, "bookmark_bar": false, "auto_update": true,
         "preload": true, "save_passwords": true, "turbo": false, "reader": false, "reader_look": {},
-        "ui_zoom": 100, "reduce_motion": false, "opaque": false,
+        "ui_zoom": 100, "reduce_motion": false, "opaque": false, "tab_sidebar": false,
         "awake_limit": 0, "sleep_exceptions": [],
         "download_dir": "", "download_ask": false,
         "ai": {"provider": "", "model": "", "base_url": "", "commands": [], "selection_bar": true}
@@ -55,7 +55,7 @@ pub fn check(key: &str, value: Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| value.as_str().is_some_and(|s| allowed.contains(&s));
     let ok = match key {
         "setup_done" | "search_suggest" | "restore" | "tint" | "shield" | "bookmark_bar" | "auto_update" | "mini_player" | "preload" | "save_passwords" | "turbo" | "reader" | "download_ask" => value.is_boolean(),
-        "reduce_motion" | "opaque" => value.is_boolean(),
+        "reduce_motion" | "opaque" | "tab_sidebar" => value.is_boolean(),
         "ui_zoom" => value.as_u64().is_some_and(|n| [100, 110, 125, 150, 175, 200].contains(&n)),
         "awake_limit" => value.as_u64().is_some_and(|n| n <= 100),
         "sleep_exceptions" => value.as_array().is_some_and(|hosts| hosts.len() <= 256 && hosts.iter().all(|host|
@@ -143,6 +143,9 @@ fn accessibility_and_tab_limits() {
     assert_eq!(v["awake_limit"], 5);
     assert_eq!(v["sleep_exceptions"][1], "[::1]");
     assert_eq!(v["opaque"], true);
+    assert_eq!(v["tab_sidebar"], false);
+    assert_eq!(complete(Some(json!({"tab_sidebar": true})))["tab_sidebar"], true);
+    assert_eq!(complete(Some(json!({"tab_sidebar": "yes"})))["tab_sidebar"], false);
     assert_eq!(v["reduce_motion"], true);
     let v = complete(Some(json!({"ui_zoom": 0, "opaque": 1, "reduce_motion": "no", "awake_limit": 101, "sleep_exceptions": ["bad/path"]})));
     assert_eq!(v["ui_zoom"], 100);

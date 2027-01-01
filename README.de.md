@@ -15,6 +15,10 @@ Dieser Branch zeigt die Vorschau auf 0.1.1. Der Download liefert die zuletzt ver
 
 ## Was er kann
 
+**Tab-Seitenleiste.** Schalte die Tab-Seitenleiste in den Einstellungen ein. Links erscheinen die Symbole deiner Tabs. Der Pfeil blendet die Titel ein, ein Rechtsklick öffnet das bekannte Tab-Menü.
+
+**Videowiedergabe.** Unter **Hilfe und Diagnose** kannst du den Dynamikumfang der Anzeige und die Unterstützung für 10-Bit-Video prüfen. [Voraussetzungen für HDR](docs/hdr.md)
+
 **Speicherverbrauch ansehen.** Mit **Umschalt+Esc** öffnest du den Taskmanager. Dort kannst du Hintergrundtabs anhalten und Ausnahmen für einzelne Websites eintragen. [So messen wir den Speicherverbrauch](docs/benchmarks.md)
 
 ![Taskmanager mit einem ruhenden Tab und zwei aktiven Seiten, Speicher pro Hauptprozess und einstellbarem Tab-Ziel](docs/bilder/task-manager.webp)

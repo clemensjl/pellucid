@@ -54,6 +54,7 @@ export function render(root, ctx) {
         row('theme', choice(t('set.theme'), [['auto', t('set.theme_auto')], ['light', t('set.theme_light')], ['dark', t('set.theme_dark')]], s.theme, (v) => set('theme', v, draw)), { words: 'dark mode dunkel hell light nacht' }),
         flip('tint', 'tint'),
         flip('bar', 'bookmark_bar', false),
+        flip('sidebar', 'tab_sidebar', false, 'vertical tabs vertikal seitenleiste sidebar'),
       ]],
       ['access', [
         row('ui_zoom', select(t('set.ui_zoom'), [100, 110, 125, 150, 175, 200].map((n) => [n, percent(n)]), s.ui_zoom ?? 100, (v) => set('ui_zoom', Number(v), draw)), { words: 'zoom skalierung schriftgröße text size scale font' }),
