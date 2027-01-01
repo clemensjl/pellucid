@@ -56,7 +56,13 @@ Erweiterungen haben eigene Verbindungen. Eine mit Zugriff auf alle Websites kann
 
 ## Was auf deinem PC liegt
 
-Alles liegt unter `%LOCALAPPDATA%\Pellucid`, außer du startest Pellucid mit `--data-dir`:
+Das installierte Programm speichert dein Profil in `%LOCALAPPDATA%\Pellucid`. Die portable Ausgabe nutzt `Profile` neben der Programmdatei, das Entwicklerskript `%LOCALAPPDATA%\Pellucid-Development\Profile`. Mit `--data-dir` wählst du einen anderen Speicherort. Alle Profile eines Windows-Kontos teilen sich die Windows-Anmeldeinformationsverwaltung.
+
+„Hilfe und Diagnose“ zeigt für den kopierbaren Bericht die Programmversion, die WebView2-Version, die Prozessorarchitektur und den Status des abgesicherten Modus an. Die Kopie bleibt lokal. Beim Öffnen des Meldeformulars auf GitHub wird kein Bericht angehängt.
+
+Bei einer WinGet-Installation liegt das Profil in `%LOCALAPPDATA%\Pellucid-WinGet\Profile`. So bleiben deine Daten erhalten, wenn WinGet den Paketordner ersetzt. Auch nach der Deinstallation bleibt dieses Profil auf dem PC.
+
+Im Profil liegen folgende Daten.
 
 - Verlauf, Lesezeichen, Einstellungen, offene Tabs und Gruppen, Downloadliste
 - im Unterordner `web`, verwaltet von WebView2: Cookies, Zwischenspeicher, Berechtigungen der Websites, Formulareingaben und gespeicherte Passwörter

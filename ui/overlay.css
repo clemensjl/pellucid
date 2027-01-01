@@ -140,3 +140,17 @@ body { background: light-dark(rgb(248 250 252 / .7), rgb(32 36 41 / .66)) }
 .d-wrong { color: var(--danger) }
 .d-box > .p-check { margin: 14px 0 0 }
 .d-act { margin-top: 16px }
+
+:root[data-opaque] body { background: var(--pane-solid) }
+.m-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+@media (forced-colors: active) {
+  :root { --focus: Highlight }
+  body { background: Canvas }
+  .m-item[aria-disabled="true"] { color: GrayText }
+}
+
+/* Kurzes Einzelbild erhält animationend für Aufräumarbeiten. */
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after {
+  transition: none !important; animation-duration: .01ms !important; animation-delay: 0s !important;
+  animation-iteration-count: 1 !important; scroll-behavior: auto !important
+}

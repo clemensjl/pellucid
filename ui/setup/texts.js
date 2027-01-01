@@ -1,6 +1,6 @@
 import { add } from '../i18n.js';
 add({
-  'setup.hello': 'Willkommen', 'setup.hello_text': 'Ein schlanker Browser, der Werbung und Tracker blockiert. In einer Minute ist er eingerichtet.', 'setup.start': 'Einrichten',
+  'setup.hello': 'Willkommen', 'setup.hello_text': 'Starte ohne KI mit aktivem Werbeblocker. Lesezeichen kannst du auch später in den Einstellungen importieren.', 'setup.quick': 'Direkt loslegen', 'setup.start': 'Einrichtung mit Import',
   'setup.variant': 'Mit KI oder ganz ohne?', 'setup.variant_text': 'Werbeblocker, Tabs und Lesezeichen sind in beiden gleich. In den Einstellungen kannst du jederzeit wechseln.',
   'setup.lite': 'Lite', 'setup.lite_text': 'Ein Browser, sonst nichts.', 'setup.lite_1': 'Kein KI-Knopf, keine Seitenspalte', 'setup.lite_2': 'KI-Teile werden gar nicht geladen', 'setup.lite_3': 'Nichts weiter einzurichten', 'setup.lite_go': 'Lite nehmen',
   'setup.ai': 'KI', 'setup.ai_text': 'Derselbe Browser mit Assistent rechts.', 'setup.ai_1': 'Fasst Seiten zusammen und beantwortet Fragen dazu', 'setup.ai_2': 'Erledigt Schritte im Tab und fragt vorher nach', 'setup.ai_3': 'Auf deinem PC kostenlos. Dienste wie ChatGPT oder Claude kosten je nach Abo oder Nutzung etwas', 'setup.ai_go': 'KI nehmen',
@@ -8,7 +8,7 @@ add({
   'setup.ready': 'Fast fertig', 'setup.ready_text': 'Alles hier ist freiwillig.', 'setup.import': 'Aus deinem alten Browser mitnehmen', 'setup.import_text': 'Kopiert, was du auswählst. Im anderen Browser ändert sich nichts.', 'setup.skip': 'Überspringen', 'setup.default_text': 'Dann öffnen sich Links aus anderen Programmen hier.',
   'setup.next': 'Weiter', 'setup.back': 'Zurück', 'setup.later': 'Später verbinden', 'setup.aside': 'Die Einrichtung wartet hier auf dich', 'setup.aside_gpt': 'Anmeldung bei ChatGPT, danach geht es hier weiter', 'setup.aside_back': 'Zurück zur Einrichtung', 'setup.aside_cancel': 'Abbrechen', 'setup.finish': 'Losbrowsen', 'setup.finishing': 'Wird gespeichert …', 'setup.saving': 'Wird gespeichert …', 'setup.count': 'Schritt {n} von {all}',
 }, {
-  'setup.hello': 'Welcome', 'setup.hello_text': 'A lightweight browser that blocks ads and trackers. Setup takes about a minute.', 'setup.start': 'Get started',
+  'setup.hello': 'Welcome', 'setup.hello_text': 'Start with ad blocking on and AI off. You can also import bookmarks later in Settings.', 'setup.quick': 'Start browsing', 'setup.start': 'Setup and import',
   'setup.variant': 'With AI or without?', 'setup.variant_text': 'Ad blocking, tabs, and bookmarks work the same in both. You can switch any time in Settings.',
   'setup.lite': 'Lite', 'setup.lite_text': 'Just a browser.', 'setup.lite_1': 'No AI button, no sidebar', 'setup.lite_2': 'AI components are never loaded', 'setup.lite_3': 'Nothing else to set up', 'setup.lite_go': 'Use Lite',
   'setup.ai': 'AI', 'setup.ai_text': 'The same browser, with an assistant on the right.', 'setup.ai_1': 'Summarizes pages and answers questions about them', 'setup.ai_2': 'Does tasks in a tab and asks for your approval', 'setup.ai_3': 'Free if it runs on your PC. Services like ChatGPT or Claude may charge for a plan or for usage', 'setup.ai_go': 'Use AI',

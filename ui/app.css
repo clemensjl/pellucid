@@ -217,3 +217,40 @@ body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; 
   .tab.loading .tab-icon::after { animation-duration: 2s }
 }
 @media (prefers-reduced-transparency: reduce) { :root { --glass: var(--pane-solid); --polish: var(--polish-solid) } }
+
+/* Gleicher Platz im Raster bei Tastaturbedienung. */
+#skip { position: fixed; top: 6px; left: 8px; z-index: 20; transform: translateY(-160%); padding: 6px 12px; border-radius: var(--r-s); background: var(--pane-solid) }
+#skip:focus { transform: none }
+:is(#address, #find):has(input:focus-visible), #main h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+#main:focus-visible { outline-offset: -3px }
+:root[data-opaque] { --glass: var(--pane-solid); --pane: var(--pane-solid); --polish: var(--polish-solid) }
+:root[data-opaque] body { background: var(--pane-solid) }
+@media (forced-colors: active) {
+  :root { --focus: Highlight }
+  #bars, #main, #address { background: Canvas }
+  #address, #find, .pg-select select, .pg-btn { border: 1px solid ButtonText }
+  .tab[aria-selected="true"] .face-in { border-bottom: 3px solid Highlight }
+}
+@media (max-width: 520px) {
+  #bar { gap: 3px; padding-inline: 4px }
+  #bar .btn, #bar .mini { width: 28px }
+  .side, #exts { gap: 0 }
+  #address { min-width: 0; gap: 0; padding-inline: 2px }
+  #chips { display: none }
+  #exts { min-width: 0 !important }
+}
+@media (max-width: 400px) {
+  #downloads, #reload { display: none }
+  #private { padding-inline: 2px }
+  #address.on #star { display: none }
+}
+@media (max-width: 320px) {
+  #bar .btn, #bar .mini { width: 24px }
+  #bar #shield { display: none }
+}
+
+/* Kurzes Einzelbild erhält animationend für Aufräumarbeiten. */
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after {
+  transition: none !important; animation-duration: .01ms !important; animation-delay: 0s !important;
+  animation-iteration-count: 1 !important; scroll-behavior: auto !important
+}

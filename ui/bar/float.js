@@ -36,6 +36,7 @@ export function close() {
   call('overlay.hide');
 }
 export const showing = (kind) => current?.kind === kind;
+export const occupied = () => current !== null;
 
 function finish() {
   const c = current;

@@ -2,6 +2,20 @@ use std::path::PathBuf;
 use super::*;
 use std::time::Instant;
 
+#[test]
+fn reset_preferences_keeps_setup_and_variant() {
+    let dir = Dir::new("reset");
+    let store = Store::open(&dir.0).unwrap();
+    store.set("setup_done", json!(true)).unwrap();
+    store.set("variant", json!("ai")).unwrap();
+    store.set("theme", json!("dark")).unwrap();
+    let next = store.reset_preferences().unwrap();
+    assert_eq!(next["theme"], "auto");
+    assert_eq!(next["variant"], "ai");
+    assert_eq!(next["setup_done"], true);
+    assert_eq!(store.settings(), next);
+}
+
 pub struct Dir(pub PathBuf);
 impl Dir {
     pub fn new(name: &str) -> Self {

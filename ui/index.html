@@ -4,6 +4,7 @@
 <link rel="modulepreload" href="bar/float.js"><link rel="modulepreload" href="bar/tabs.js"><link rel="modulepreload" href="bar/strip.js"><link rel="modulepreload" href="bar/groups.js"><link rel="modulepreload" href="bar/groups-words.js"><link rel="modulepreload" href="bar/drag.js"><link rel="modulepreload" href="bar/split.js"><link rel="modulepreload" href="bar/address.js"><link rel="modulepreload" href="bar/match.js">
 <script type="module" src="app.js"></script>
 <body class="still">
+<button id="skip"></button>
 <header id="bars">
   <div id="tint" aria-hidden="true"></div>
   <div id="tabs">
@@ -36,6 +37,6 @@
 <div id="caps" role="group"><button id="win-min" class="cap"></button><button id="win-max" class="cap"></button><button id="win-close" class="cap"></button></div>
 <div id="grip"></div>
 <div id="corner"></div>
-<main id="main"></main><aside id="assistant" hidden></aside><div id="setup" hidden></div>
-<div id="say" class="vh" aria-live="polite"></div>
+<main id="main" tabindex="-1"></main><aside id="assistant" hidden></aside><div id="setup" hidden></div>
+<div id="say" class="vh" role="status" aria-atomic="true"></div>
 </body></html>

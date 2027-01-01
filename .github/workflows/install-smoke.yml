@@ -1,0 +1,37 @@
+name: Windows installation and upgrade
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/install-smoke.yml'
+      - 'tools/install_smoke*'
+      - 'crates/app/src/main.rs'
+      - 'crates/app/src/update/**'
+      - 'crates/app/src/update.rs'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: target
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - run: .\setup.ps1 -BuildOnly
+      - name: Fetch and verify the previous installer
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'Pellucid-0.1.0.exe'
+          Invoke-WebRequest https://github.com/clemensjl/pellucid/releases/download/v0.1.0/pellucid.exe -OutFile $old
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'f2376f2ab00f9493f5d731397753e884e008e646e0ff669383693b7ba4166361') {
+            throw 'Unexpected v0.1.0 installer hash'
+          }
+      - name: Install, upgrade, preserve data, reinstall, remove and replace portable package
+        timeout-minutes: 7
+        env:
+          PELLUCID_RUNNER: ${{ runner.environment }}
+        run: python tools/install_smoke.py

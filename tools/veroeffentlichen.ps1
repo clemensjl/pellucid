@@ -9,10 +9,21 @@ param(
     [switch]$Fertig,
     # Nichts hochladen, nur bauen, unterschreiben und prüfen
     [switch]$NurBauen,
+    # Unveränderte, attestierte Dateien des GitHub-Workflows übernehmen.
+    [UInt64]$BuildRun,
+    # Optionales Windows-Herausgeberzertifikat im persönlichen Zertifikatsspeicher.
+    [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$AuthenticodeThumbprint,
+    [uri]$TimestampServer,
     # Privater Schlüssel für die Unterschrift. Er liegt außerhalb des Projekts und verlässt diesen PC nie.
     [string]$Schluessel = $env:PELLUCID_SIGNING_KEY
 )
 $ErrorActionPreference = 'Stop'
+if ($AuthenticodeThumbprint) {
+    if ($BuildRun) { throw 'Ein nachträgliches Signieren würde die GitHub-Herkunftsnachweise ungültig machen.' }
+    if (-not $TimestampServer -or $TimestampServer.Scheme -notin 'http','https') { throw 'Zeitstempelserver des Zertifikatsanbieters angeben.' }
+    $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Thumbprint -eq $AuthenticodeThumbprint -and $_.HasPrivateKey }
+    if (-not $cert) { throw 'Kein passendes Codesignaturzertifikat mit privatem Schlüssel vorhanden.' }
+}
 $repo = Split-Path $PSScriptRoot
 $github = 'clemensjl/pellucid'
 $openssl = @((Get-Command openssl -ErrorAction SilentlyContinue).Source, "$env:ProgramFiles\Git\mingw64\bin\openssl.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
@@ -63,12 +74,34 @@ try {
     }
 
     Invoke-Step 'Tests' { cargo test --workspace --locked --quiet }
-    Invoke-Step 'Release-Bau' { cargo build --release --locked -p pellucid }
+    if (-not $BuildRun) { Invoke-Step 'Release-Bau' { cargo build --release --locked -p pellucid } }
 
     if (Test-Path $aus) { Remove-Item $aus -Recurse -Force }
     New-Item -ItemType Directory -Force $aus, $geheim | Out-Null
     $exe = Join-Path $aus 'pellucid.exe'
-    Copy-Item (Join-Path $daten.target_directory 'release\pellucid.exe') $exe
+    $portable = Join-Path $aus 'pellucid-portable.zip'
+    if ($BuildRun) {
+        $head = git rev-parse HEAD
+        if ($LASTEXITCODE -or -not $head) { throw 'HEAD fehlt.' }
+        Invoke-Step 'Build herunterladen' { gh run download $BuildRun -R $github -n pellucid-windows -D $aus }
+        foreach ($datei in $exe, $portable) {
+            Invoke-Step 'Herkunft prüfen' {
+                gh attestation verify $datei -R $github --source-digest $head --source-ref refs/heads/main --signer-workflow "$github/.github/workflows/provenance.yml" --deny-self-hosted-runners
+            }
+        }
+    } else {
+        Copy-Item (Join-Path $daten.target_directory 'release\pellucid.exe') $exe
+        if ($AuthenticodeThumbprint) {
+            $signed = Set-AuthenticodeSignature -FilePath $exe -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $TimestampServer.AbsoluteUri
+            if ($signed.Status -ne 'Valid' -or -not $signed.TimeStamperCertificate) { throw 'Windows-Signatur oder Zeitstempel ungültig.' }
+        }
+        $kopie = Join-Path $geheim 'pellucid-portable.exe'
+        Copy-Item -LiteralPath $exe -Destination $kopie
+        Compress-Archive -LiteralPath $kopie, 'LICENSE', 'assets/lists/NOTICE', 'assets/lists/LICENSE-GPL-3.0.txt', 'assets/lists/LICENSE-CC-BY-SA-3.0.txt' -DestinationPath $portable
+    }
+    $entpackt = Join-Path $geheim 'entpackt'
+    Expand-Archive -LiteralPath $portable -DestinationPath $entpackt
+    if ((Get-FileHash (Join-Path $entpackt 'pellucid-portable.exe')).Hash -ne (Get-FileHash $exe).Hash) { throw 'Die portable Kopie stimmt nicht mit der exe überein.' }
     $inhalt = [ordered]@{
         version = $version; oldest = $Aelteste; size = (Get-Item $exe).Length
         sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower(); notes = [ordered]@{ de = $Neu; en = $New }
@@ -84,22 +117,34 @@ try {
     if ($NurBauen) { "Fertig, nichts hochgeladen: $aus"; return }
 
     $text = Join-Path $geheim 'text.md'
+    $auth = Get-AuthenticodeSignature -FilePath $exe
+    if ($auth.Status -eq 'Valid') {
+        $deSign = 'Prüfe die Windows-Signatur und den Herausgeber vor dem Öffnen.'
+        $enSign = 'Check the Windows signature and publisher before opening.'
+    } elseif ($auth.Status -eq 'NotSigned') {
+        $deSign = 'Diese EXE hat keine Windows-Signatur. Prüfe den Download vor dem Öffnen anhand der Anleitung im Repository.'
+        $enSign = 'This executable has no Windows signature. Verify the download using the repository instructions before opening it.'
+    } else { throw "Windows-Signatur nicht überprüfbar: $($auth.Status)" }
     [IO.File]::WriteAllText($text, @"
 $Neu
 
-**Installieren:** ``pellucid.exe`` laden und starten. Die Datei ist nicht mit einem gekauften Zertifikat signiert, darum zeigt Windows wahrscheinlich „Der Computer wurde durch Windows geschützt“. Dann **Weitere Informationen** und **Trotzdem ausführen**. Wer Pellucid schon eingerichtet hat, bekommt das Update von selbst angeboten.
+**Portabel** · ``pellucid-portable.zip`` in einen eigenen beschreibbaren Ordner entpacken. ``pellucid-portable.exe`` behält das Browserprofil im Unterordner ``Profile``. Bei Updates den Ordner behalten.
+
+**Installieren** · ``pellucid.exe`` herunterladen. $deSign Wer Pellucid eingerichtet hat, bekommt das Update bei aktiver Updateprüfung angeboten.
 
 ---
 
 $New
 
-**Install:** download and start ``pellucid.exe``. The file is not signed with a paid certificate, so Windows will probably show “Windows protected your PC”. Choose **More info**, then **Run anyway**. If Pellucid is already set up, it offers the update by itself.
+**Portable** · Extract ``pellucid-portable.zip`` into a writable folder of its own. Run ``pellucid-portable.exe`` and keep the ``Profile`` subfolder when updating.
+
+**Install** · Download ``pellucid.exe``. $enSign Installed copies with automatic checks enabled will offer the update.
 
 SHA-256: ``$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())``
 "@, (New-Object Text.UTF8Encoding $false))
     $commit = git rev-parse HEAD
     $art = if ($Fertig) { '--latest' } else { '--draft' }
-    Invoke-Step 'Hochladen' { gh release create $tag $exe (Join-Path $aus 'update.json') --repo $github --target $commit --title "Pellucid $version" --notes-file $text $art }
+    Invoke-Step 'Hochladen' { gh release create $tag $exe $portable (Join-Path $aus 'update.json') --repo $github --target $commit --title "Pellucid $version" --notes-file $text $art }
 
     # Gegenprobe mit dem, was wirklich bei GitHub liegt. Einen Entwurf sieht nur gh.
     $probe = Join-Path $geheim 'probe'
@@ -109,11 +154,13 @@ SHA-256: ``$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())``
         Invoke-Step 'Herunterladen wie der Browser' {
             curl.exe --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' -o (Join-Path $probe 'update.json') "$basis/latest/download/update.json"
             if (-not $LASTEXITCODE) { curl.exe --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' -o (Join-Path $probe 'pellucid.exe') "$basis/download/$tag/pellucid.exe" }
+            if (-not $LASTEXITCODE) { curl.exe --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' -o (Join-Path $probe 'pellucid-portable.zip') "$basis/download/$tag/pellucid-portable.zip" }
         }
     } else {
         Invoke-Step 'Herunterladen aus dem Entwurf' { gh release download $tag --repo $github --dir $probe }
     }
     Test-Release 'Gegenprobe' $probe
+    if ((Get-FileHash (Join-Path $probe 'pellucid-portable.zip')).Hash -ne (Get-FileHash $portable).Hash) { throw 'Das veröffentlichte ZIP stimmt nicht mit der lokalen Datei überein.' }
     if ($Fertig) { "Pellucid $version ist veröffentlicht: https://github.com/$github/releases/tag/$tag" }
     else { "Entwurf $tag liegt bei GitHub. Freigeben: gh release edit $tag --repo $github --draft=false --latest" }
 } finally {

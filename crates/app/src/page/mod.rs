@@ -6,6 +6,7 @@ mod entries;
 mod failure;
 pub mod menu;
 mod permissions;
+mod performance;
 pub mod repost;
 pub mod safety;
 mod sleep;
@@ -84,7 +85,8 @@ fn tick(b: &mut Browser) {
     permissions::expire(b);
     downloads::check(b);
     sleep::check(b);
-    let open: Vec<u32> = b.tabs.iter().map(|t| t.id).collect();
+    if b.page.find.is_empty() && b.page.frames.is_empty() && b.page.zoom_set.is_empty() { return }
+    let open: std::collections::HashSet<u32> = b.tabs.iter().map(|t| t.id).collect();
     b.page.find.retain(|id, _| open.contains(id));
     b.page.frames.retain(|id, _| open.contains(id));
     b.page.zoom_set.retain(|id, _| open.contains(id));
@@ -183,7 +185,7 @@ fn watch(b: &Browser, tab: u32, view: &View) -> Result<()> {
     let web = &view.web;
     let mut token = 0;
     unsafe {
-        for js in [LAST_CLICK, NO_PAGE_FADE, OWN_MENU] {
+        for js in [LAST_CLICK, NO_PAGE_FADE, OWN_MENU, sleep::WATCH_EDITS] {
             let js = wide(js);
             web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), None)?;
         }
@@ -374,7 +376,7 @@ pub fn settings_changed(b: &Browser) {
 
 /// Weckt einen schlafenden Tab. Vor jedem Zugriff auf seine Seite nötig, sonst antwortet sie nicht.
 pub fn rouse(tab: &mut Tab) { sleep::rouse(tab) }
-pub use sleep::{allowed_captures as may_rest, nap, rests};
+pub use sleep::{allowed_captures as may_rest, defer_link, nap, rests, target as memory_target};
 
 /// Fragt eine Seite und alle ihre Rahmen. Wahr, sobald einer mit `true` antwortet.
 pub fn ask_all(b: &Browser, tab: u32, js: &str, done: impl FnOnce(&mut Browser, bool) + 'static) {
@@ -627,6 +629,8 @@ pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if pdf::shows(b, id) && matches!(cmd, "page.find" | "page.zoom" | "page.print" | "page.save_as") { return pdf::page_command(b, id, cmd, args, reply) }
     let web = b.tab(id).and_then(|t| t.view.as_ref()).map(|v| v.web.clone());
     match cmd {
+        "performance.status" => return performance::status(b, reply),
+        "performance.sleep" => return sleep::manual(b, id, reply),
         "page.find" => {
             let text = args["text"].as_str().unwrap_or_default();
             if let Err(e) = find(b, id, text, args["next"].as_i64().unwrap_or(0), reply) {

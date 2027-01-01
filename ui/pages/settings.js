@@ -7,7 +7,7 @@ import { clear } from './clear.js';
 import { save, enginePick, defaultBrowser, state as line } from './rows.js';
 import { updates } from './update.js';
 import { extras } from './settings-extras.js';
-import { setLanguage } from '../i18n.js';
+import { percent, setLanguage } from '../i18n.js';
 style(sheet);
 
 export function render(root, ctx) {
@@ -17,8 +17,15 @@ export function render(root, ctx) {
 
   /** Speichert und sagt Bescheid, wenn es nicht ging; das Bedienelement springt dann zurück. */
   const set = (key, value, undo) => save(ctx, key, value).catch((e) => { undo?.(); toast(ctx, t('pg.error', { why: e.message })); });
-  const row = (id, control, { wide, words = '' } = {}) => h(`div.pg-row${wide ? '.wide' : ''}`, { 'data-find': `${t(`set.${id}`)} ${t(`set.${id}_text`)} ${words}`.toLowerCase() },
-    h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', {}, t(`set.${id}_text`))), control);
+  const notePrefix = 'setting-note-' + ctx.state.active + '-';
+  let nextNote = 0;
+  const row = (id, control, { wide, words = '' } = {}) => {
+    const note = notePrefix + ++nextNote;
+    const field = control.matches('select,input,button') ? control : control.querySelector('select');
+    if (field) field.setAttribute('aria-describedby', note);
+    return h(`div.pg-row${wide ? '.wide' : ''}`, { 'data-id': id, 'data-find': `${t(`set.${id}`)} ${t(`set.${id}_text`)} ${words}`.toLowerCase() },
+      h('div.pg-row-text', {}, h('h3', {}, t(`set.${id}`)), h('p.pg-note', { id: note }, t(`set.${id}_text`))), control);
+  };
   const flip = (id, key, fallback = true, words = '') => row(id, toggle(t(`set.${id}`), state.settings[key] ?? fallback, (on, el) => set(key, on, () => { el.checked = !on; })), { words });
 
   /** Im privaten Fenster fehlt, was hier nichts bewirkt oder nur zum normalen gehört. */
@@ -48,6 +55,11 @@ export function render(root, ctx) {
         flip('tint', 'tint'),
         flip('bar', 'bookmark_bar', false),
       ]],
+      ['access', [
+        row('ui_zoom', select(t('set.ui_zoom'), [100, 110, 125, 150, 175, 200].map((n) => [n, percent(n)]), s.ui_zoom ?? 100, (v) => set('ui_zoom', Number(v), draw)), { words: 'zoom skalierung schriftgröße text size scale font' }),
+        flip('reduce_motion', 'reduce_motion', false, 'animation'),
+        flip('opaque', 'opaque', false, 'glas glass contrast kontrast'),
+      ]],
       ['guard', [
         flip('shield', 'shield'),
         lists(),
@@ -56,6 +68,7 @@ export function render(root, ctx) {
       ]],
       ['tabs', [
         flip('mini', 'mini_player'),
+        row('performance', h('button.pg-btn', { onclick: () => ctx.newTab('pellucid:performance') }, t('tab.performance')), { words: 'task manager ram speicher memory' }),
         row('sleep', select(t('set.sleep'), [[0, t('set.sleep_never')], [15, t('set.minutes', { n: 15 })], [30, t('set.minutes', { n: 30 })], [60, t('set.hour')]], s.sleep_minutes ?? 30, (v) => set('sleep_minutes', Number(v), draw)), { words: 'ram speicher memory' }),
       ]],
       ['extras', extras(ctx, flip)],
@@ -66,6 +79,7 @@ export function render(root, ctx) {
       ['about', [h('div.pg-about', { 'data-find': `${t('set.about')} version lizenz license ${state.brand}`.toLowerCase() },
         h('p.pg-about-name', {}, h('img', { src: '/logo.svg', alt: '', width: 32, height: 32 }), h('span', {}, h('strong', {}, state.brand), ` ${state.version}`)), h('p.pg-note.pg-text', {}, t('set.about_text')),
         h('details', {}, h('summary.pg-note', {}, t('set.about_more')), h('p.pg-note.pg-text', {}, t('set.about_tech'))),
+        h('p', {}, h('button.pg-btn', { onclick: () => ctx.newTab('pellucid:support') }, t('tab.support'))),
         h('p', {}, h('button.pg-btn', { onclick: () => ctx.go('pellucid:licenses') }, t('licenses.title')))), ...(state.private ? [] : updates(ctx))]],
     ];
   }
@@ -89,6 +103,7 @@ export function render(root, ctx) {
     const pick = h('button.pg-btn', { onclick: () => busy(pick, t('set.downloads_wait'), () => call('download.choose')).then((all) => { if (all) { state.settings = all; again(); } }, (e) => toast(ctx, t('pg.error', { why: e.message }))) }, t('set.downloads_go'));
     const el = row('downloads', h('div.pg-act', {}, state.settings.download_dir && h('button.pg-btn', { onclick: () => set('download_dir', '').then(again) }, t('set.downloads_reset')), pick), { words: 'ordner speicherort herunterladen folder location save' });
     el.dataset.id = 'downloads';
+    at.id = el.querySelector('.pg-note').id;
     el.querySelector('.pg-note').replaceWith(at);
     return el;
   }

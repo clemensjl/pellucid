@@ -209,7 +209,7 @@ export function layout(list = drag.pieces() ?? pieces()) {
   // Der Plus-Knopf sitzt im Layout schon am Ziel und gleitet nur optisch nach.
   if (shownX !== shown) {
     if (!Number.isNaN(shownX) && !document.body.classList.contains('still')) {
-      const slide = [[{ transform: `translateX(${shownX - shown}px)` }, { transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200, easing: 'cubic-bezier(.2, .8, .2, 1)' }];
+      const slide = [[{ transform: `translateX(${shownX - shown}px)` }, { transform: 'none' }], { duration: (state.settings.reduce_motion || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 0 : 200, easing: 'cubic-bezier(.2, .8, .2, 1)' }];
       for (const b of [ends.r, ...add.parentElement.children]) b.animate(...slide);
     }
     shownX = shown;
@@ -264,7 +264,7 @@ function reveal(list, view) {
   const to = Math.max(0, Math.min(total - view, Math.max(p.x + p.w + beside - view, Math.min(p.x - beside, scrolled))));
   if (to !== scrolled) glide(to);
 }
-const glide = (left) => strip.scrollTo({ left, behavior: document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+const glide = (left) => strip.scrollTo({ left, behavior: document.body.classList.contains('still') || (state.settings.reduce_motion || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'instant' : 'smooth' });
 function fades() {
   if (!full) return;
   const more = { l: scrolled > 1, r: total - room() - scrolled > 1 };

@@ -91,6 +91,7 @@ pub struct Browser {
     pub groups: groups::Groups,
     pub split: split::Split,
     pub started: Instant,
+    pub interrupted: bool,
     pub page: page::State,
     pub pdf: pdf::State,
     pub update: update::State,
@@ -189,6 +190,8 @@ fn page_name(url: &str, german: bool) -> Option<&'static str> {
     let (de, en) = match url.strip_prefix("pellucid:")?.split(['#', '?', '/']).next()? {
         "settings" => ("Einstellungen", "Settings"),
         "history" => ("Verlauf", "History"),
+        "support" => ("Hilfe und Diagnose", "Help and diagnostics"),
+        "performance" => ("Task-Manager", "Task manager"),
         "bookmarks" => ("Lesezeichen", "Bookmarks"),
         "downloads" => ("Downloads", "Downloads"),
         "extensions" => ("Erweiterungen", "Extensions"),
@@ -224,6 +227,9 @@ impl Browser {
         let store = match opened { Ok(store) => Arc::new(store), Err(e) => { trouble::no_store(None, &dir, &e); return Err(windows::core::Error::empty()) } };
         let shield = Arc::new(Shield::open(&dir));
         let session = store.session();
+        let marker = dir.join("session.running");
+        let interrupted = !private::on() && marker.is_file();
+        if !private::on() { _ = std::fs::write(marker, b"1") }
         let place = &session["window"];
         let num = |k: &str| place[k].as_i64().map(|v| v as i32);
         let rect = match (num("x"), num("y"), num("w"), num("h")) {
@@ -238,7 +244,7 @@ impl Browser {
         let mut b = Browser {
             hwnd, env: None, ui: None, overlay: Overlay::default(), settings: store.settings(), store, shield,
             tabs: vec![], active: 0, ai: Default::default(), closed: vec![], groups: Default::default(), split: Default::default(), next_id: 1, top: 90.0, right: 0.0, over: 0.0, max_button: caption::MaxButton::create(hwnd).ok(), max_place: None, leaving: vec![], turn: 0, full_page: false, find_box: None, full_for_page: false,
-            restore_placement: None, started, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
+            restore_placement: None, started, interrupted, extensions: Extensions::load(&dir), dir, page: Default::default(), mini: Default::default(), full: Default::default(), palette: Default::default(), pdf: Default::default(), preload: Default::default(), turbo: Default::default(), reader: Default::default(), update: Default::default(), undecided: vec![], old_engine: None, saving: Cell::new(false),
             timing: std::env::args().any(|a| a == "--timing"),
         };
         b.groups.restore_aside(&session);
@@ -253,6 +259,11 @@ impl Browser {
             let i = session["active"].as_u64().unwrap_or(0) as usize;
             b.active = b.tabs.get(i).or(b.tabs.last()).map_or(0, |t| t.id);
             groups::tidy(&mut b);
+        }
+        // Nach einem Absturz keine eventuell fehlerhafte Seite ungefragt neu laden.
+        if urls.is_empty() && (crate::safe_mode() || interrupted && !b.tabs.is_empty()) {
+            b.active = b.tabs.iter().find(|t| t.url == "pellucid:support").map(|t| t.id)
+                .unwrap_or_else(|| b.add_tab("pellucid:support", None));
         }
         for url in &urls {
             b.active = b.add_tab(&resolve(url, ""), None);
@@ -339,6 +350,7 @@ impl Browser {
                 b.watch_keys(&view, None);
                 page::watch_ui(&view.web);
                 page::color_scheme(b, &view.web);
+                unsafe { _ = view.controller.SetZoomFactor(b.ui_zoom()) }
                 b.ui = Some(view);
                 b.arrange();
                 // Erst jetzt steht fest, dass die Laufzeit unsere Einstellungen angenommen hat.
@@ -487,6 +499,16 @@ impl Browser {
             tab.group = group;
         }
         id
+    }
+
+    /// Nur normale Links verzögern. Downloads und Fenster mit Skriptverbindung brauchen sofort eine View.
+    pub fn background_link(&mut self, url: &str, opener: u32) -> u32 {
+        if (url.starts_with("https://") || url.starts_with("http://")) && page::defer_link(self, url) {
+            let id = self.add_tab(url, Some(opener));
+            self.changed();
+            return id
+        }
+        self.open(url, Some(opener), true)
     }
 
     pub fn open(&mut self, url: &str, opener: Option<u32>, background: bool) -> u32 {
@@ -932,10 +954,19 @@ impl Browser {
     // ---- Anordnung und Fenster
 
     pub fn arrange(&self) {
+        if self.minimized() {
+            if let Some(ui) = &self.ui { ui.show(false) }
+            for id in self.visible_tabs() {
+                if let Some(view) = self.tab(id).and_then(|t| t.view.as_ref()).filter(|v| v.parent() == self.hwnd) {
+                    view.show(false);
+                }
+            }
+            return
+        }
         let c = window::client(self.hwnd);
         if c.right == 0 || c.bottom == 0 || self.turbo.covered() { return }
         if let Some(ui) = &self.ui { ui.bounds(c); ui.show(true) }
-        if let Some(m) = &self.max_button { m.place(self.max_place, c.right, window::scale(self.hwnd)) }
+        if let Some(m) = &self.max_button { m.place(self.max_place, c.right, self.ui_scale()) }
         for id in self.visible_tabs() {
             let Some(tab) = self.tab(id) else { continue };
             let Some(view) = &tab.view else { continue };
@@ -1004,9 +1035,16 @@ impl Browser {
         self.overlay.theme(dark);
         self.emit("win", self.win_state());
     }
+    /// Die Leisten und Menüs haben ihren eigenen Zoom, unabhängig vom Zoom der Website.
+    pub fn ui_zoom(&self) -> f64 { self.settings["ui_zoom"].as_f64().unwrap_or(100.0) / 100.0 }
+    pub fn ui_scale(&self) -> f64 { window::scale(self.hwnd) * self.ui_zoom() }
+
     pub fn settings_changed(&mut self, all: Value) {
         self.switch_shield(all["shield"] == true);
+        let resize = self.settings["ui_zoom"] != all["ui_zoom"];
         self.settings = all;
+        if resize && let Some(view) = &self.ui { unsafe { _ = view.controller.SetZoomFactor(self.ui_zoom()) } }
+        self.overlay.preferences(&self.settings);
         page::settings_changed(self);
         mini::settings_changed(self);
         preload::settings_changed(self);
@@ -1122,12 +1160,17 @@ impl Browser {
         if !self.tabs.is_empty() { self.store.save_session(&self.session()) }
     }
 
+    pub fn clean_exit(&self) {
+        if !private::on() { _ = std::fs::remove_file(self.dir.join("session.running")); }
+    }
+
     pub fn quit(&mut self) {
         if !pdf::may_quit(self) || !page::may_quit(self) || update::before_quit(self) { return }
         // Nach einem Update bleibt dieser Prozess noch kurz. Er darf dann nichts mehr tun, auch nicht in der Datenbank.
         ai_bridge::end_all(self);
         import_bridge::cancel();
         self.store.save_session(&self.session());
+        self.clean_exit();
         self.tabs.clear();
         self.pdf = Default::default();
         extensions::engine_gone(self);
@@ -1349,16 +1392,18 @@ impl Browser {
             "win.resize_top" => window::resize_top(self.hwnd, args["corner"] == true),
             "win.fullscreen" => self.toggle_fullscreen(),
             "layout.set" => {
-                self.top = args["top"].as_f64().unwrap_or(self.top);
-                self.right = args["right"].as_f64().unwrap_or(self.right);
-                self.over = args["over"].as_f64().unwrap_or(self.over);
+                // Intern bleiben diese Abstände in Windows-DIPs, auch für Vollbild und Downloads.
+                let zoom = self.ui_zoom();
+                if let Some(top) = args["top"].as_f64() { self.top = top * zoom }
+                if let Some(right) = args["right"].as_f64() { self.right = right * zoom }
+                if let Some(over) = args["over"].as_f64() { self.over = over * zoom }
                 if let Some(max) = args.get("max") { self.max_place = caption::Place::read(max) }
                 split::refresh(self);
                 self.arrange();
             }
             // Platz für das Suchfeld, das die Oberfläche über eine Seite zeichnet. Ohne `w` ist er wieder zu.
             "layout.find" => {
-                let s = window::scale(self.hwnd);
+                let s = self.ui_scale();
                 let px = |k: &str| args[k].as_f64().map(|v| (v.clamp(0.0, 4000.0) * s).round() as i32);
                 self.find_box = px("w").zip(px("h")).map(|(w, h)| (args["tab"].as_u64().unwrap_or(0) as u32, Hole { w, h, top: px("top").unwrap_or(0), right: px("right").unwrap_or(0), round: px("round").unwrap_or(0) }));
                 for t in &self.tabs { if let Some(v) = &t.view && v.parent() == self.hwnd { v.hole(self.find_box.filter(|f| f.0 == t.id).map(|f| f.1)) } }
@@ -1429,6 +1474,7 @@ fn shortcut(key: u16, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         (true, false, false, VK_D) => "bookmark",
         (true, true, false, VK_D) => "beside",
         (true, false, false, VK_H) => "history",
+        (false, true, false, VK_ESCAPE) => "performance",
         (true, false, false, VK_J) => "downloads",
         (true, _, false, VK_K) => "palette",
         (true, false, false, VK_E) => "assistant",
@@ -1488,6 +1534,7 @@ mod tests {
     #[test]
     fn page_shortcuts() {
         let key = |k: VIRTUAL_KEY, ctrl, shift| shortcut(k.0, ctrl, shift, false);
+        assert_eq!(key(VK_ESCAPE, false, true), Some("performance"));
         assert_eq!(key(VK_OEM_PLUS, true, false), Some("page.zoom_in"));
         assert_eq!(key(VK_SUBTRACT, true, false), Some("page.zoom_out"));
         assert_eq!(key(VK_0, true, false), Some("page.zoom_reset"));

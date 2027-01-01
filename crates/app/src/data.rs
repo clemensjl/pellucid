@@ -6,6 +6,15 @@ use crate::{background, browser::{Browser, encode}, groups, ipc::Reply, page, pr
 
 pub fn command(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     match cmd {
+        "appinfo.diagnostics" => {
+            let version = b.env.as_ref().map(|e| crate::view::text(|p| unsafe { e.BrowserVersionString(p) }));
+            reply.send(Ok(json!({"version": crate::brand::VERSION, "webview": version, "arch": std::env::consts::ARCH, "safe": crate::safe_mode(), "interrupted": b.interrupted})));
+        }
+        "settings.reset" if !private::on() => {
+            let result = b.store.reset_preferences();
+            if let Ok(all) = &result { b.settings_changed(all.clone()); }
+            reply.send(result);
+        }
         "settings.set" => {
             let result = b.store.set(args["key"].as_str().unwrap_or_default(), args["value"].clone());
             if let Ok(all) = &result {

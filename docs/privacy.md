@@ -56,7 +56,13 @@ Extensions make their own connections. An extension with access to all websites 
 
 ## What is stored on your PC
 
-Everything is in `%LOCALAPPDATA%\Pellucid`, unless you start Pellucid with `--data-dir`:
+The installed app stores its profile in `%LOCALAPPDATA%\Pellucid`. The portable executable defaults to `Profile` beside the executable and `setup.ps1` uses `%LOCALAPPDATA%\Pellucid-Development\Profile`. An explicit `--data-dir` overrides the default. Windows Credential Manager remains shared across these profiles for the same Windows account.
+
+Help and diagnostics uses a fixed list of fields for its copyable report. It contains the app and WebView2 versions, processor architecture and safe mode status. Copying is local. The report button opens GitHub without attaching any diagnostics.
+
+WinGet-managed copies use `%LOCALAPPDATA%\Pellucid-WinGet\Profile` so that replacing the package directory during an upgrade preserves your data. Removing the package leaves this profile on disk.
+
+The profile includes the following data.
 
 - history, bookmarks, settings, open tabs and groups, and the list of downloads
 - in the subfolder `web`, managed by WebView2: cookies, cache, website permissions, form entries, and saved passwords

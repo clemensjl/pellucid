@@ -15,7 +15,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Networking::Connectivity::{NetworkCostType, NetworkInformation},
     Win32::{
-        System::{Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS}, SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}},
+        System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
     },
     core::{Interface, Result, w},
@@ -109,12 +109,9 @@ fn ask_network() {
 
 /// Akkusparmodus oder wenig freier Speicher.
 fn sparing() -> bool {
-    let (mut power, mut memory) = (SYSTEM_POWER_STATUS::default(), MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() });
-    unsafe {
-        _ = GetSystemPowerStatus(&mut power);
-        _ = GlobalMemoryStatusEx(&mut memory);
-    }
-    power.SystemStatusFlag == 1 || memory.dwMemoryLoad >= 93 || memory.ullAvailPhys < 1 << 30
+    let mut power = SYSTEM_POWER_STATUS::default();
+    unsafe { _ = GetSystemPowerStatus(&mut power) }
+    power.SystemStatusFlag == 1 || crate::page::memory_target().0 < 5
 }
 
 /// Ein alter Stand zählt nicht: Das Notebook kann inzwischen am Handy hängen. Gefragt wird beim Zeigen, die Antwort kommt vor der Absicht.

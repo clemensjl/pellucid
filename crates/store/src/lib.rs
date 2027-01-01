@@ -223,6 +223,15 @@ impl Store {
     pub fn settings(&self) -> Value {
         lock(&self.settings).clone()
     }
+    /// Keine erneute Einrichtung und keine Änderung an den hinterlegten Zugangsdaten.
+    pub fn reset_preferences(&self) -> Result<Value> {
+        let mut current = lock(&self.settings);
+        let mut next = settings::complete(None);
+        for key in ["setup_done", "ai", "variant"] { next[key] = current[key].clone() }
+        State::put(&lock(&self.state.db), "settings", &next.to_string()).map_err(err)?;
+        *current = next.clone();
+        Ok(next)
+    }
     /// Prüft Schlüssel und Wert. Gibt die neuen Einstellungen zurück.
     pub fn set(&self, key: &str, value: Value) -> Result<Value> {
         let value = settings::check(key, value)?;

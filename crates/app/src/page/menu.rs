@@ -261,14 +261,14 @@ fn run(b: &mut Browser, from: From, at: POINT, act: Act, selected: String) {
     let tab = if let From::Tab(id) = from { id } else { b.active };
     match act {
         Act::Command(_) => {}
-        Act::Open(url) => _ = b.open(&url, Some(tab), true),
+        Act::Open(url) => _ = b.background_link(&url, tab),
         Act::Beside(url) => {
             let id = b.open(&url, Some(tab), true);
             ipc::run(b, "split.open", &json!({"tab": id, "beside": tab, "side": "right"}), Reply::none());
         }
         Act::Private(url) => private::open(b, Some(url)),
         Act::Group(url, group) => {
-            let id = b.open(&url, Some(tab), true);
+            let id = b.background_link(&url, tab);
             let args = json!({"id": group, "tabs": [id]});
             ipc::run(b, if group.is_some() { "group.add" } else { "group.new" }, &args, Reply::none());
         }

@@ -304,19 +304,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn removes_only_its_own() {
+    fn installs_and_removes_only_its_own() {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
         let base = std::env::temp_dir().join(format!("pellucid-entfernen-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
         let (dir, data) = (base.join("Programm"), base.join("Daten"));
         let place = Place { base: String::new(), key: [0; 32], dir: dir.clone(), id: "PellucidTestEntfernen", test: true };
-        let fill = || {
-            fs::create_dir_all(&dir).unwrap();
-            for name in [EXE, NEW, program::STAND, "LICENSE", "Pellucid.lnk", "pellucid.alt.exe"] { fs::write(dir.join(name), "{}").unwrap() }
-            // Mitten in der Probe einer neuen Version entfernt: Auch dann bleibt keine alte liegen.
-            program::set_stand(&dir, &json!({"trial": {"version": "9.0.0", "previous": "pellucid.alt.exe"}})).unwrap();
-            register(&place).unwrap();
+        // Echter Installationsweg, mit eigener Verknüpfung im Testordner und eigenem Registrierungsschlüssel.
+        let install_test = || {
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() }
+            let result = install(&place);
+            unsafe { CoUninitialize() }
+            result.unwrap();
+            assert!(dir.join(EXE).is_file() && menu_entry(&place).unwrap().is_file());
+            assert!(PAPERS.iter().all(|(name, _)| dir.join(name).is_file()));
+            assert_eq!(program::stand(&dir)["current"], brand::VERSION);
             assert_eq!(installed_version(&place).as_deref(), Some(brand::VERSION));
         };
-        fill();
+        install_test();
         fs::create_dir_all(data.join("web")).unwrap();
         fs::write(data.join("state.db"), "").unwrap();
 
@@ -329,7 +334,10 @@ mod tests {
         fs::remove_file(last).unwrap();
         fs::remove_file(dir.join("fremd.txt")).unwrap();
 
-        fill();
+        install_test();
+        // Mitten in der Probe einer neuen Version entfernt: Auch dann bleibt keine alte liegen.
+        for name in [NEW, "pellucid.alt.exe"] { fs::write(dir.join(name), "{}").unwrap() }
+        program::set_stand(&dir, &json!({"trial": {"version": "9.0.0", "previous": "pellucid.alt.exe"}})).unwrap();
         let (left, last) = remove(&place, &data, true);
         assert!(!left && !data.exists() && !dir.exists());
         fs::remove_file(last).unwrap();

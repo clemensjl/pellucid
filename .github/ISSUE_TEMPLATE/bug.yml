@@ -28,7 +28,15 @@ body:
     attributes:
       label: Pellucid version / Version von Pellucid
       description: Settings → About / Einstellungen → Über
-      placeholder: 0.1.0
+      placeholder: 0.1.1
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional diagnostics / Optionale Diagnose
+      description: |
+        From 0.1.1, open Help and diagnostics, copy the report and review it before posting. No full logs or private URLs.
+        Ab 0.1.1 kannst du unter Hilfe und Diagnose den Bericht kopieren. Prüfe ihn vor dem Absenden. Keine vollständigen Protokolle oder privaten Adressen.
+      render: text
     validations:
       required: true
   - type: input

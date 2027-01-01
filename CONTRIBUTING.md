@@ -6,6 +6,12 @@ See the [README](README.md#build-from-source) for build instructions. Code comme
 
 ## Before you start
 
+Read our [community expectations](CODE_OF_CONDUCT.md). Try a [good first issue](https://github.com/clemensjl/pellucid/labels/good%20first%20issue) or a [starter task](docs/starter-tasks.md). A small documentation fix is welcome without a full Windows build.
+
+From the project directory on Windows x64, run `.\setup.ps1`. It checks build tools and opens a separate development profile. Run `.\setup.ps1 -CheckOnly` to see what is missing. To install prerequisites explicitly, use `.\setup.ps1 -InstallPrerequisites`. See [installation](docs/installation.md) for details.
+
+The [English architecture guide](docs/architecture.md) maps common changes to files. For interface work, see [translations](docs/translations.md) and [accessibility checks](docs/accessibility.md).
+
 [docs/entwurf.md](docs/entwurf.md) explains the architecture, and [docs/ipc.md](docs/ipc.md) describes the contract between the interface and Rust. If you add a command or an event, document it in `ipc.md` in the same change.
 
 Always test with a separate profile:
@@ -34,6 +40,15 @@ To measure startup time, add `--timing`. The result is written to `start.log` in
 
 ## Before you open a pull request
 
+For browser controls, run the headless checks with a local mock. The update test exercises both buttons without installing an update.
+
+```powershell
+python -m pip install playwright==1.61.0
+python -m playwright install chromium --only-shell
+python tools/accessibility.py
+python tools/test_update.py
+```
+
 The same checks run on GitHub:
 
 ```powershell
@@ -42,6 +57,7 @@ cargo test --workspace --locked
 python tools/lizenzen.py --pruefen
 node tools/test_markdown.mjs
 node tools/test_adresse.mjs
+node tools/test_translations.mjs
 ```
 
 If you changed `Cargo.lock`, run `python tools/lizenzen.py` first. It rewrites `ui/licenses.txt`. The checks need Python 3 and Node.js 22 or later.

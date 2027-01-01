@@ -63,6 +63,10 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `palette.seen` | | nur mit `--timing`: das Feld ist gezeichnet |
 | `pdf.do` | `what`: save, highlight, note, draw, sign, side | drückt den Knopf der PDF-Anzeige im vorderen Tab |
 | `settings.set` | `key, value` | alle Einstellungen |
+| `settings.reset` | | setzt im normalen Fenster die Voreinstellungen zurück, behält `setup_done`, `variant` und `ai`. Antwort wie `settings.set` |
+| `appinfo.diagnostics` | | `{version,webview,arch,safe,interrupted}`. Kein automatischer Versand |
+| `performance.status` | | `{target,awake,auto,tabs:[{id,title,host,state,canSleep,pid,bytes,shared}]}`. Privater Arbeitssatz des Haupt-Renderers. PID und Bytes können fehlen, dieselbe PID nur einmal zählen |
+| `performance.sleep` | `id` | `true`, wenn der Hintergrundtab angehalten wurde |
 | `history.list` | `query?, offset?, limit?` | `[{id, url, title, time}]`, `time` in ms |
 | `history.top` | `limit?` | meistbesuchte Websites: `[{url, title, favicon?}]`, höchstens eine je Host, nur mit mindestens zwei Besuchen. |
 | `history.delete` | `id` oder `url` | der gelöschte Eintrag `{url, title, visits, time}`, `null` wenn es ihn nicht gab |
@@ -139,6 +143,8 @@ Einstellungen, die `set.<name>` und `set.<name>_text` haben und in `settings.js`
 Strg+K bekommt zuerst die Webseite. Ruft sie `preventDefault`, gehört ihr die Taste, sonst öffnet sich die Schnellsuche. Ein zweites Strg+K innerhalb einer Sekunde und Strg+Umschalt+K öffnen sie immer. Wartet der Tab noch auf den Server oder zeigt er eine Fehlerseite, kann WebView2 die Seite nicht fragen, dann öffnet sie sich gleich.
 
 ## Einstellungen
+Ab 0.1.1 steuert `ui_zoom` die Oberfläche (100, 110, 125, 150, 175 oder 200 Prozent). `reduce_motion` und `opaque` sind boolesch. `awake_limit` von 1 bis 100 setzt ein Ziel für wache Seiten, 0 wählt automatisch. `sleep_exceptions` enthält bis zu 256 genaue Hostnamen mit optionalem Port. Der native Kurzbefehl `performance` öffnet mit Umschalt+Esc den Taskmanager.
+
 `setup_done` bool, `variant` "lite"/"ai", `language` "auto"/"de"/"en", `theme` "auto"/"light"/"dark", `search` google/duckduckgo/bing/brave/ecosia/startpage, `search_suggest` bool, `restore` bool, `tint` bool, `shield` bool, `bookmark_bar` bool, `mini_player` bool, `auto_update` bool, `preload` bool (Vorgabe an), `save_passwords` bool (Vorgabe an, auch für Formulardaten; im privaten Fenster immer aus), `turbo` bool, `reader` bool (beide aus), `download_dir` Ordner oder "" (Downloads-Ordner von Windows), `download_ask` bool (aus): vor jedem Download Ort und Namen wählen, `reader_look` `{size 14–32, width 45–90, theme light/sepia/dark, voice, rate 0.5–2}`, `sleep_minutes` 0/15/30/60, `ai` Objekt `{provider, model, base_url, commands:[{name, prompt}], selection_bar}`. Befehlsnamen ohne Leerzeichen.
 
 ## Privates Fenster (`private.rs`)

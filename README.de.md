@@ -9,11 +9,23 @@ Pellucid ist für Leute, die Werbeblocker, Tab-Gruppen und PDF-Bearbeitung in ei
 
 > **Version 0.1, die erste Veröffentlichung.** Zum Ausprobieren gut, für Bankgeschäfte und als einziger Browser noch nicht reif genug. Es gibt keine Synchronisierung und keine Passwortverwaltung, und Chrome-Erweiterungen laufen nur zum Teil. [Alle Grenzen](#was-er-nicht-kann)
 
+**[Pellucid für Windows x64 herunterladen](https://github.com/clemensjl/pellucid/releases/latest/download/pellucid.exe)** · [Prüfen und installieren](#installieren) · [Roadmap](ROADMAP.md) · [Mitmachen](CONTRIBUTING.md)
+
+Dieser Branch zeigt die Vorschau auf 0.1.1. Der Download liefert die zuletzt veröffentlichte Version. Im [Änderungsprotokoll](CHANGELOG.md) siehst du, was deine Version enthält.
+
 ## Was er kann
+
+**Speicherverbrauch ansehen.** Mit **Umschalt+Esc** öffnest du den Taskmanager. Dort kannst du Hintergrundtabs anhalten und Ausnahmen für einzelne Websites eintragen. [So messen wir den Speicherverbrauch](docs/benchmarks.md)
+
+![Taskmanager mit einem ruhenden Tab und zwei aktiven Seiten, Speicher pro Hauptprozess und einstellbarem Tab-Ziel](docs/bilder/task-manager.webp)
+
+**Lesbarkeit anpassen.** Vergrößere die Bedienelemente unabhängig von Webseiten, schalte die Transparenz aus oder reduziere Bewegung. [Tastatur und Barrierefreiheit](docs/accessibility.md)
 
 **Zwei Seiten nebeneinander, Tabs in Gruppen.** Zieh einen Tab an den Rand der Seite, und du siehst zwei Seiten zugleich. Gruppen lassen sich einklappen oder ganz weglegen und später zurückholen. Weggelegt brauchen sie keinen Arbeitsspeicher.
 
 ![Zwei Wikipedia-Artikel nebeneinander, beide in einer Tab-Gruppe namens Iceland trip](docs/bilder/split-view.webp)
+
+**Arbeitsspeicher sparen.** Pellucid hält nach Möglichkeit fünf Seiten wach, bei wenig freiem Speicher zwei bis drei. Ältere Hintergrundtabs können schon vor der eingestellten Wartezeit einschlafen. Erkennt Pellucid keine Eingaben und hat der Tab keinen Seitenverlauf, kann er beim nächsten Öffnen neu laden. Mit „Nie“ in den Einstellungen für den Tab-Ruhezustand schaltest du diese Automatik aus.
 
 **Schnellsuche.** Strg+K sucht in Tabs, Verlauf, Lesezeichen, Downloads, Einstellungen und Befehlen.
 
@@ -56,6 +68,8 @@ Dieser Schutz hat Lücken. Manche Websites ändern etwas schon beim Öffnen eine
 - **Signatur des Programms:** Es hat kein gekauftes Zertifikat, darum warnt Windows beim ersten Start.
 
 ## Installieren
+
+Ab 0.1.1 bringt dich „Direkt loslegen“ in die Lite-Version. „Einrichtung mit Import“ übernimmt auf Wunsch Lesezeichen und Verlauf. Für ein eigenes Profil auf einem USB-Stick entpackst du das portable ZIP in einen beschreibbaren Ordner. [Installation und Hilfe](docs/installation.md)
 
 Du brauchst Windows 10 oder 11 (64 Bit, x64) und die [WebView2-Laufzeit](https://developer.microsoft.com/microsoft-edge/webview2/). In Windows 11 ist sie enthalten, auf den meisten PCs mit Windows 10 ist sie schon da.
 
@@ -103,15 +117,16 @@ Du brauchst:
 ```powershell
 git clone https://github.com/clemensjl/pellucid.git
 cd pellucid
-cargo build --release --locked
-.\target\release\pellucid.exe --data-dir C:\pellucid-test
+.\setup.ps1
 ```
 
-`--data-dir` hält den Versuch von einem eingerichteten Pellucid und dessen Daten fern. Der erste Bau dauert einige Minuten und braucht bis zu 1 GB Platz. Node.js und Python sind nur für einige [Prüfungen](CONTRIBUTING.md) nötig.
+Das Skript prüft die Voraussetzungen und startet ein eigenes Entwicklungsprofil. Mit `.\setup.ps1 -InstallPrerequisites` kannst du fehlende Werkzeuge installieren. Mit `.\setup.ps1 -BuildOnly` entfällt der Start. [Details zum Setup](docs/installation.md) und [Prüfungen](CONTRIBUTING.md).
 
 PDFium liegt als fertige DLL bei. Woher sie kommt und welcher Quelltext dazu gehört: [assets/pdfium/HERKUNFT.md](assets/pdfium/HERKUNFT.md) (Englisch).
 
 ## Dokumente
+
+Den englischen Einstieg findest du in der [Architekturübersicht](docs/architecture.md) und der [Anleitung für Übersetzungen](docs/translations.md).
 
 | Dokument | Inhalt |
 |---|---|

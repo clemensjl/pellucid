@@ -2,6 +2,15 @@
 
 German release notes are shown in Pellucid when an update is available.
 
+## 0.1.1 (unreleased)
+
+- Start browsing in Lite immediately or choose the guided setup. A portable ZIP stores its own profile next to the executable.
+- Open Task manager with Shift+Esc. Inspect renderer memory, suspend tabs and set site exceptions. Older pages can reload when selected.
+- Resize browser controls separately from websites. Keyboard navigation, contrast themes and motion settings have been updated.
+- Review release notes before restarting. Use Help and diagnostics to copy a limited report or reset preferences. Start with `--safe-mode` to skip extensions.
+- After an interrupted session with restoration enabled, select recovered tabs individually to reload them.
+- Developers can use `setup.ps1` for an isolated profile. See [installation](docs/installation.md).
+
 ## 0.1.0 (2026-12-27)
 
 First public release.

@@ -1,0 +1,21 @@
+.perf .pg-head { margin-bottom: 16px }
+.perf [role="status"]:not(:empty) { margin-top: 8px; color: var(--ink) }
+.perf-list { padding: 0; margin: 18px 0 0; list-style: none }
+.perf-list li { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; align-items: center; gap: 12px 24px; padding: 12px 0; border-top: 1px solid var(--line) }
+.perf-list .pg-link { display: block; max-width: 100%; margin-inline-start: -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start }
+.perf-list .pg-note { overflow-wrap: anywhere }
+.perf-mem { text-align: end; font-variant-numeric: tabular-nums }
+.perf form { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 22px }
+.perf label { display: block; margin-bottom: 6px; font-size: var(--t-l); font-weight: 600 }
+.perf form > div { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: start }
+.perf input { width: 100px }
+.perf textarea { flex: 1 1 240px; max-width: 420px }
+.perf .pg-btn { white-space: normal }
+@container doc (max-width: 560px) {
+  .perf-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px }
+  .perf-list li > :first-child { grid-column: 1/-1 }
+  .perf-mem { text-align: start }
+}
+@media (forced-colors: active) {
+  .perf :is(.pg-input, .pg-btn) { border: 1px solid ButtonText }
+}

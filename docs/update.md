@@ -17,6 +17,12 @@ Aus einem anderen Ordner als `%LOCALAPPDATA%\Programs\Pellucid` oder ohne Schrei
 Der öffentliche Schlüssel liegt in `assets/update-key.pub` und fest in der exe, der private nur beim Herausgeber, weder im Repo noch bei GitHub. Wer das Konto bei GitHub übernimmt, kann damit noch kein Update ausliefern, das Pellucid annimmt. Geht der private Schlüssel verloren, bekommt keine ausgelieferte Version je wieder ein Update.
 
 ## Veröffentlichen
+Für Builds mit Herkunftsnachweis auf dem geprüften Stand von `main` den Workflow „Build release artifacts“ starten. Er erzeugt `pellucid.exe` und `pellucid-portable.zip` auf einem GitHub-Runner. Der private Update-Schlüssel bleibt lokal. Beim Aufruf des Skripts unten zusätzlich `-BuildRun <numerische Lauf-ID>` angeben. Vor der Manifest-Signatur prüft das Skript beide Dateien gegen Workflow, Branch und den lokalen Commit. Ohne diese Option baut es lokal und erzeugt keinen GitHub-Herkunftsnachweis.
+
+Vor der Freigabe den Entwurf prüfen. GitHub sperrt bei aktiviertem Release-Schutz nach der Veröffentlichung die Dateien und den Tag. Für Korrekturen eine neue Versionsnummer verwenden. Die 0.1.0 zeigt den Update-Hinweis am Menü. Ab 0.1.1 erscheint für installationsbereite Updates ein Dialog mit „Später“ als erster Tastaturauswahl.
+
+Für die isolierte Wechselprobe die Vorgängerversion aus dem öffentlichen Release mit `update.json` und `pellucid.exe` unter `PELLUCID_PREVIOUS_DIR` bereitstellen. `PELLUCID_CANDIDATE` zeigt auf die neue EXE. Dann `cargo test --release --locked -p pellucid -- --ignored --exact update::program::tests::upgrade_from_release` ausführen. Die Probe verifiziert die Signatur der Vorgängerversion, tauscht Kopien und simuliert beide Startausgänge. Die Prüfung mit signiertem Kandidaten über den Update-Server bleibt ein eigener Freigabeschritt.
+
 `version` in `crates/app/Cargo.toml` erhöhen, committen, pushen, dann mit dem Ort des privaten Schlüssels in `PELLUCID_SIGNING_KEY` (oder `-Schluessel`):
 
 ```
@@ -26,6 +32,20 @@ powershell -ExecutionPolicy Bypass -File tools\veroeffentlichen.ps1 -Neu "Was ne
 Der Schlüssel braucht einen eigenen Ordner, weil das Skript dessen Rechte bei jedem Lauf auf den eigenen Benutzer beschränkt. Ohne `-Fertig` entsteht ein Entwurf, den noch niemand bekommt. `-NurBauen` lässt GitHub ganz weg und legt alles in den Ausgabeordner.
 
 ## Testen ohne GitHub
+### Signierter Wechsel über den lokalen Server
+
+Auf Windows x64 braucht die Probe Python mit `psutil`, `pywin32` und `websocket-client`. Baue den vorherigen Tag ohne `--release` in einem separaten Checkout. Übergib die EXE dieses Entwicklerbaus und den Ordner mit der signierten `update.json` und der dazugehörigen neuen Release-EXE.
+
+```powershell
+python tools/update_smoke.py --old-debug C:\Test\alt\debug\pellucid.exe --release C:\Test\Kandidat
+```
+
+Die Probe startet den alten Browser mit einem Wegwerfprofil auf einem eigenen unsichtbaren Desktop. Der Testserver liefert nur die beiden Dateien über die Loopback-Adresse. Der Browser prüft den eingebauten Projektschlüssel und die Datei. Die Probe löst das Update nach der Prüfung aus, kontrolliert den Neustart und den erhaltenen Tab und schließt den Browser wieder. Ein vorhandener Windows-Testeintrag `PellucidTest` führt zum Abbruch. Die normale Installation wird nicht benutzt.
+
+Am 1. Januar 2027 funktionierte der Wechsel vom Entwicklerbau des Tags `v0.1.0` auf die Release-EXE 0.1.1 mit SHA-256 `d5d9f51aa697243900a53c5a36de46fdf206007da3b7f742d4492e86ed0739f1`. Das prüft den lokalen Updateweg. Nach Veröffentlichung bleibt die Kontrolle des öffentlichen GitHub-Downloads mit einer installierten Vorversion erforderlich.
+
+### Eigene Quelle für Entwickler
+
 Nur im Debug-Bau: Liegt im Datenordner eine `update-test.json`, gelten ihre Quelle, ihr Schlüssel und ihr Programmordner. Eintrag unter „Installierte Apps“ ist dann `PellucidTest`, Startmenü und KI-Schlüssel bleiben unberührt.
 
 ```

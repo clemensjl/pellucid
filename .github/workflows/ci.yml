@@ -39,6 +39,21 @@ jobs:
         run: node tools/test_markdown.mjs
       - name: Address bar opens what was typed
         run: node tools/test_adresse.mjs
+      - name: Translation keys and placeholders
+        run: node tools/test_translations.mjs
+
+  interface:
+    name: Keyboard, layout and update dialog
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -m pip install playwright==1.61.0
+      - run: python -m playwright install chromium --only-shell
+      - run: python tools/accessibility.py
+      - run: python tools/test_update.py
 
   minimum-rust:
     name: Oldest supported Rust

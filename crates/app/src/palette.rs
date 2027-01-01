@@ -194,7 +194,7 @@ fn show(b: &mut Browser, page: bool, only_tabs: bool) {
     b.overlay.hide();
     b.palette.nr += 1;
     reader::prepare(b, b.active);
-    let s = window::scale(b.hwnd);
+    let s = b.ui_scale();
     let r = window::client(b.hwnd);
     let (width, height) = (f64::from(r.right) / s, f64::from(r.bottom) / s);
     let (w, h) = ((width - 24.0).clamp(200.0, 640.0).floor(), (height - 24.0).clamp(160.0, 428.0).floor());

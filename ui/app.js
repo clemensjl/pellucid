@@ -24,6 +24,8 @@ const quiet = () => {};
 
 function theme() {
   const s = state.private ? 'dark' : state.settings.theme;
+  root.toggleAttribute('data-opaque', !!state.settings.opaque);
+  root.toggleAttribute('data-still', !!state.settings.reduce_motion);
   root.dataset.theme = s === 'light' || s === 'dark' ? s : state.win.dark ? 'dark' : 'light';
   tint();
 }
@@ -71,7 +73,7 @@ export function layout() {
   // Hier zeigt Windows seine Andock-Vorschau. Oben bleibt der Griff zum Vergrößern frei.
   const grip = maximized ? 0 : 4;
   const max = full ? null : { right: 44, top: grip, w: 44, h: 40 - grip };
-  const key = `${top}|${right}|${over}|${full}|${maximized}`;
+  const key = `${state.settings.ui_zoom}|${top}|${right}|${over}|${full}|${maximized}`;
   if (key === sent) return;
   sent = key;
   call('layout.set', { top, right, over, max });
@@ -84,6 +86,9 @@ const tip = (el, text, key) => { el.ariaLabel = text; el.title = key ? `${text} 
 function names() {
   caps();
   const ctrl = t('key.ctrl');
+  $('bar').ariaLabel = t('nav.label');
+  $('skip').textContent = t('nav.content');
+  $('assistant').ariaLabel = t('bar.assistant');
   tip($('back'), t('nav.back'), 'Alt+←');
   tip($('forward'), t('nav.forward'), 'Alt+→');
   if (state.private) $('private').title = t('bar.private_note');
@@ -145,6 +150,7 @@ function menu(focusFirst) {
     new: () => call('tab.new'), private: () => call('app.private').catch(quiet), open: () => call('app.open_file'), reopen: () => call('tab.reopen'),
     // Erst muss das Menü ganz zu sein.
     group: () => setTimeout(() => groups.create([state.active]), 30), split: () => setTimeout(split.shortcut, 30),
+    performance: page('performance'), support: page('support'),
     quick: () => setTimeout(() => call('palette.open'), 30), history: page('history'), bookmarks: page('bookmarks'), downloads: page('downloads'), extensions: page('extensions'), settings: page('settings'),
     marks: () => call('settings.set', { key: 'bookmark_bar', value: !state.settings.bookmark_bar }).catch(quiet),
     full: () => call('win.fullscreen'), find, aside: () => setTimeout(() => groups.shelfList($('menu'), 'end'), 30), print: () => call('page.print').catch(quiet),
@@ -179,7 +185,9 @@ function menu(focusFirst) {
         { id: 'tasks', label: t('menu.tasks'), icon: 'tasks' },
       ] },
       { sep: true },
+      { id: 'performance', label: t('tab.performance'), icon: 'tasks', hint: t('key.shift') + '+Esc' },
       { id: 'settings', label: t('menu.settings'), icon: 'settings' },
+      { id: 'support', label: t('tab.support'), icon: 'help' },
       { id: 'quit', label: state.private ? t('menu.quit_private') : t('menu.quit', { brand: state.brand }), icon: 'quit' },
     ] },
   };
@@ -196,6 +204,12 @@ async function find() {
 function wire() {
   for (const [id, pic] of [['back', 'back'], ['forward', 'forward'], ['shield', 'shield'], ['downloads', 'download'], ['ai', 'assistant'], ['menu', 'menu']]) $(id).prepend(icon(pic));
   const act = (id, f) => { $(id).onclick = (e) => { if ($(id).ariaDisabled !== 'true') f(e); }; };
+  act('skip', () => {
+    if (!internal(activeTab())) return call('app.focus', { to: 'page' });
+    const h = split.seat(state.active).querySelector('h1');
+    if (h) h.tabIndex = -1;
+    (h ?? main).focus();
+  });
   act('back', () => call('nav.back'));
   act('forward', () => call('nav.forward'));
   act('reload', (e) => call(shape === 'stop' ? 'nav.stop' : e.shiftKey ? 'nav.hard' : 'nav.reload'));
@@ -460,6 +474,7 @@ on('theme', theme);
 on('settings.row', (d) => { state.row = d.title; });
 on('shortcut', (name) => ({
   find, beside: split.shortcut, group: () => groups.create([state.active]), bookmark: address.bookmark, downloads: openDownloads, assistant: () => { if (state.settings.variant !== 'ai' || !assistant) return; call('app.focus', { to: 'bar' }); assistant.toggle(); },
+  performance: () => ctx.newTab('pellucid:performance'), support: () => ctx.newTab('pellucid:support'),
   history: () => ctx.newTab('pellucid:history'), settings: () => ctx.newTab('pellucid:settings'),
 })[name]?.());
 addEventListener('address-wanted', () => { findModule?.yieldAddress(); if (state.win.fullscreen) { peek = true; layout(); } });
@@ -473,7 +488,14 @@ function still() {
   clearTimeout(calm);
   calm = setTimeout(() => body.classList.remove('still'), 120);
 }
-addEventListener('resize', () => { still(); layout(); tabs.layout(); split.layout(); drawPage(); });
+addEventListener('resize', () => {
+  still(); layout(); tabs.layout(); split.layout(); drawPage();
+  // Beim Vergrößern kann das gerade bediente Feld unter den Fensterrand geraten.
+  const field = document.activeElement;
+  if (field && field !== main && main.contains(field)) {
+    field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
+});
 
 // ---- Lesemodus: Ist er aus, wird nichts davon geladen.
 

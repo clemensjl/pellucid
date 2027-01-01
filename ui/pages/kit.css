@@ -87,7 +87,11 @@ textarea.pg-input { height: auto; min-height: 76px; padding: 9px 12px; resize: v
 .pg-check small { grid-column: 2; font-size: var(--t-s); color: var(--ink-2) }
 
 @media (prefers-reduced-motion: reduce) { .pg-toast, .pg-dialog[open] { animation: none } .pg-toast-time { display: none } }
-@media (forced-colors: active) { .pg-switch { border: 1px solid } .pg-seg input:checked + span { outline: 2px solid } }
+@media (forced-colors: active) { .pg-switch { border: 1px solid ButtonText; forced-color-adjust: none; background: Canvas }
+  .pg-switch::after { background: ButtonText }
+  .pg-switch:checked { background: Highlight }
+  .pg-switch:checked::after { background: HighlightText }
+  .pg-switch:focus-visible { outline-color: Highlight } .pg-seg input:checked + span { outline: 2px solid } }
 
 /* Zeilen aus rows.js */
 .pg-engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(148px, 31%), 1fr)); gap: 6px; width: 100% }

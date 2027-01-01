@@ -33,7 +33,7 @@ pub fn run(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
     if private::refuses(cmd, args) { return reply.send(Err("err.private".into())) }
     match cmd.split('.').next().unwrap_or_default() {
         "app" | "tab" | "nav" | "win" | "layout" | "overlay" => b.command(cmd, args, reply),
-        "page" | "download" | "permission" => page::command(b, cmd, args, reply),
+        "page" | "download" | "permission" | "performance" => page::command(b, cmd, args, reply),
         "split" => split::command(b, cmd, args, reply),
         "group" => groups::command(b, cmd, args, reply),
         "palette" => palette::command(b, cmd, args, reply),
@@ -46,6 +46,7 @@ pub fn run(b: &mut Browser, cmd: &str, args: &Value, reply: Reply) {
         "import" => import_bridge::command(b, cmd, args, reply),
         "update" => update::command(b, cmd, reply),
         "ai" => ai_bridge::command(b, cmd, args, reply),
+        "ext" if crate::safe_mode() => reply.send(Err("err.safe_mode".into())),
         "ext" => extensions::command(b, cmd, args, reply),
         _ => data::command(b, cmd, args, reply),
     }

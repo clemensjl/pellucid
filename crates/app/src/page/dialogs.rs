@@ -202,7 +202,7 @@ pub fn show(b: &mut Browser, tab: u32) {
     // Liegt gerade ein Menü oder ein anderes Programm vorn, kommt sie, sobald das Fenster wieder dran ist.
     let Some((r, true)) = place(b, tab) else { return };
     if b.overlay.is_nr(&json!(nr)) { return }
-    let s = window::scale(b.hwnd);
+    let s = b.ui_scale();
     let width = WIDTH.min(f64::from(r.right - r.left) / s - 16.0).max(280.0);
     let args = json!({
         "kind": "dialog", "nr": nr, "x": (f64::from(r.left + r.right) / s - width) / 2.0, "y": f64::from(r.top) / s + 8.0, "w": width,

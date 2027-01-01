@@ -11,7 +11,7 @@ export function run(canvas, ctx, { cell = 5, hour = () => ctx.hour ?? daylight()
   const draw = scene(canvas), still = matchMedia('(prefers-reduced-motion: reduce)');
   let timer = 0, minute = 0, tick = 40, shift = 0, aim = 0, last = performance.now(), focused = ctx.state.win?.focused ?? true, w = 0, h = 0;
   const paint = () => { if (w && h) { const c = typeof cell === 'function' ? cell(w) : cell; draw(Math.max(8, Math.round(w / c)), Math.max(8, Math.round(h / c)), hour(), tick, shift); api.frames++; drawn?.(canvas); } };
-  const awake = () => !document.hidden && focused && !still.matches && performance.now() - last < CALM;
+  const awake = () => !document.hidden && focused && !still.matches && !ctx.state.settings.reduce_motion && performance.now() - last < CALM;
   function step() {
     timer = 0;
     if (!awake()) return;

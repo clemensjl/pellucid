@@ -1,6 +1,8 @@
-// Hinweis auf ein Update: ein Punkt am Menüknopf und der oberste Eintrag im Menü, sonst nichts.
+// Der Menüeintrag bleibt auch nach „Später“ erreichbar.
 import { call, on } from '../ipc.js';
-import { add, t } from '../i18n.js';
+import { add, t, language } from '../i18n.js';
+import * as float from './float.js';
+import { state } from './state.js';
 import sheet from './update.css' with { type: 'css' };
 document.adoptedStyleSheets.push(sheet);
 
@@ -33,7 +35,31 @@ export function label() {
   return items().length ? t(now.back && !now.version ? 'up.dot_back' : 'up.dot', { menu }) : menu;
 }
 export function start(show) {
-  const draw = (d) => { now = d; show(items().length > 0); };
+  let announced = '', timer;
+  const prompt = () => {
+    const { phase, version, notes } = now;
+    if (phase !== 'ready' || !version || announced === version || state.private) return;
+    if (!state.settings.setup_done || !state.focused || state.win.fullscreen || state.win.page_fullscreen ||
+        float.occupied() || document.querySelector('dialog[open], input:focus, textarea:focus, [contenteditable]:focus')) {
+      timer = setTimeout(prompt, 15000);
+      return;
+    }
+    announced = version;
+    float.open('upgrade', {
+      at: document.getElementById('menu'), align: 'end', w: Math.min(380, innerWidth - 16), h: 370,
+      data: { version, notes: notes?.[language()] || notes?.en || '' },
+      onPick: ({ install }) => {
+        if (install && now.phase === 'ready' && now.version === version) call('update.install');
+      },
+    });
+  };
+  const draw = (d) => {
+    now = d;
+    show(items().length > 0);
+    clearTimeout(timer);
+    if (d.phase === 'ready') timer = setTimeout(prompt, 1000);
+    else if (float.showing('upgrade')) float.close();
+  };
   on('update', draw);
   call('update.status').then(draw, () => {});
 }

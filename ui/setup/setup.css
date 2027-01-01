@@ -9,6 +9,8 @@
 .pg-hello .pg-mark { flex: none; width: min(100cqw - 48px, max(74cqw, 440px), 1040px, 34cqh * var(--ratio)); margin-bottom: clamp(24px, 7cqh, 72px) }
 .pg-hello .pg-setup-text { max-width: 46ch; text-wrap: balance }
 .pg-hello-act { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-top: 22px }
+.pg-hello-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px }
+.pg-hello-ways .pg-btn { max-width: 100%; white-space: normal; height: auto }
 
 .pg-setup:not([data-step="welcome"]) { display: grid; grid-template-columns: minmax(240px, 36%) 1fr }
 .pg-setup-window { margin: 18px 0 18px 18px; border-radius: var(--r-l); overflow: hidden; position: relative }

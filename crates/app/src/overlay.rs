@@ -14,6 +14,9 @@ use crate::{extensions, page, ui_thread, view::View, window};
 pub struct Overlay {
     hwnd: Option<HWND>,
     view: Option<View>,
+    zoom: Option<u64>,
+    opaque: bool,
+    reduce_motion: bool,
     /// Wunsch, der kam, bevor die View bereit war.
     waiting: Option<Value>,
     ready: bool,
@@ -63,9 +66,22 @@ impl Overlay {
                 view.show(true);
                 b.watch_keys(&view, None);
                 b.overlay.view = Some(view);
+                b.overlay.zoom = None;
+                b.overlay.preferences(&b.settings);
             }
         });
     }
+
+    pub fn preferences(&mut self, settings: &Value) {
+        self.opaque = settings["opaque"] == true;
+        self.reduce_motion = settings["reduce_motion"] == true;
+        let zoom = settings["ui_zoom"].as_u64().unwrap_or(100);
+        if self.zoom != Some(zoom) && let Some(view) = &self.view {
+            self.zoom = Some(zoom);
+            unsafe { _ = view.controller.SetZoomFactor(self.zoom()) }
+        }
+    }
+    fn zoom(&self) -> f64 { self.zoom.unwrap_or(100) as f64 / 100.0 }
 
     pub fn is(&self, hwnd: HWND) -> bool { self.hwnd == Some(hwnd) }
     pub fn take_focus(&self) {
@@ -78,13 +94,13 @@ impl Overlay {
     /// Ein Punkt des Bildschirms in der eigenen Fläche, in CSS-Pixeln.
     pub fn inside(&self, at: POINT) -> (f64, f64) {
         let Some(hwnd) = self.hwnd else { return (0.0, 0.0) };
-        let (at, s) = (window::to_client(hwnd, at), window::scale(hwnd));
+        let (at, s) = (window::to_client(hwnd, at), window::scale(hwnd) * self.zoom());
         (f64::from(at.x) / s, f64::from(at.y) / s)
     }
     /// So hoch darf ein Menü an dieser Stelle werden, in CSS-Pixeln.
     pub fn room(&self, main: HWND, at: POINT) -> f64 {
         let r = desk(main, at).0;
-        (f64::from(r.bottom - r.top) / window::scale(main)).floor()
+        (f64::from(r.bottom - r.top) / (window::scale(main) * self.zoom())).floor()
     }
     pub fn web(&self) -> Option<&ICoreWebView2> { self.view.as_ref().map(|v| &v.web) }
     pub fn send(&self, json: &str) {
@@ -106,11 +122,14 @@ impl Overlay {
 
     /// `{kind, nr, x, y, w, h, focus, back, data}`, Maße in CSS-Pixeln der Oberfläche.
     /// Sichtbar wird das Fenster erst mit `place`, wenn der Inhalt steht.
-    pub fn show(&mut self, args: Value) {
+    pub fn show(&mut self, mut args: Value) {
         if !self.ready {
             self.waiting = Some(args);
             return;
         }
+        args["ui"]["ui_zoom"] = json!(self.zoom.unwrap_or(100));
+        args["ui"]["opaque"] = json!(self.opaque);
+        args["ui"]["reduce_motion"] = json!(self.reduce_motion);
         self.wanted = true;
         // Eine Fläche löst die andere ab, ohne dass jemand geschlossen hat.
         if let Some(old) = self.nr.as_str().filter(|old| args["nr"] != **old).map(str::to_owned) { ui_thread::later(move |b| page::menu::closed(b, &old)) }
@@ -128,7 +147,7 @@ impl Overlay {
         let (Some(hwnd), Some(view)) = (self.hwnd, &self.view) else { return };
         self.warming = true;
         window::cloak(hwnd, true);
-        let s = window::scale(main);
+        let s = window::scale(main) * self.zoom();
         let px = |k: &str| (args[k].as_f64().unwrap_or(1.0) * s).round() as i32;
         unsafe { _ = SetWindowPos(hwnd, None, 0, 0, px("w"), px("h"), SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW) };
         view.bounds(window::client(hwnd));
@@ -156,7 +175,7 @@ impl Overlay {
         if !self.wanted || (!args["nr"].is_null() && args["nr"] != self.nr) { return }
         self.warmed();
         let (Some(hwnd), Some(view)) = (self.hwnd, &self.view) else { return };
-        let s = window::scale(main);
+        let s = window::scale(main) * self.zoom();
         let px = |k: &str| (args[k].as_f64().unwrap_or(0.0) * s).round() as i32;
         let mut at = POINT { x: px("x"), y: px("y") };
         let (w, h) = (px("w").max(1), px("h").max(1));

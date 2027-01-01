@@ -49,7 +49,7 @@ pub fn background(job: impl FnOnce() + Send + 'static) {
 }
 
 #[derive(Default, PartialEq, Debug)]
-struct Start { urls: Vec<String>, dir: Option<PathBuf>, uninstall: bool, private: Option<isize> }
+struct Start { urls: Vec<String>, dir: Option<PathBuf>, uninstall: bool, private: Option<isize>, safe: bool }
 
 impl Start {
     /// Nimmt nur an, was eine Adresse oder Datei ist. Alles andere fiele als Suche an die Suchmaschine, auch der Wert
@@ -73,6 +73,7 @@ impl Start {
                 "--uninstall" => start.uninstall = true,
                 // Die Nummer des normalen Fensters gibt nur Pellucid selbst mit, in einer Verknüpfung fehlt sie.
                 private::SWITCH => start.private = Some(args.next_if(|a| a.parse::<isize>().is_ok()).and_then(|a| a.parse().ok()).unwrap_or(0)),
+                "--safe-mode" => start.safe = true,
                 "--timing" | "--updated" => {}
                 _ if arg.starts_with('-') => value = !arg.contains('='),
                 _ => if browser::is_address(&arg, after) { start.urls.push(arg) },
@@ -82,6 +83,25 @@ impl Start {
     }
 }
 
+/// WinGet darf beim Upgrade den Paketordner ersetzen. Ein selbst entpacktes ZIP bleibt portabel.
+fn portable_profile(exe: &std::path::Path) -> Option<PathBuf> {
+    if !exe.file_name()?.eq_ignore_ascii_case("pellucid-portable.exe") { return None }
+    let dir = exe.parent()?;
+    let managed = dir.ancestors().any(|folder| {
+        folder.ends_with(r"WinGet\Packages") || folder.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy().to_ascii_lowercase();
+            name == "clemensjl.pellucid.portable" || name.starts_with("clemensjl.pellucid.portable_")
+        })
+    });
+    if managed && let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return Some(PathBuf::from(local).join(r"Pellucid-WinGet\Profile"))
+    }
+    Some(dir.join("Profile"))
+}
+
+static SAFE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+fn safe_mode() -> bool { SAFE.get().copied().unwrap_or(false) }
+
 fn main() -> windows::core::Result<()> {
     let started = std::time::Instant::now();
     // Der abgesicherte Prozess für PDFs. Er ist diese exe, macht aber nichts von dem, was hier folgt.
@@ -89,7 +109,9 @@ fn main() -> windows::core::Result<()> {
         pellucid_pdf::worker::run(&std::env::args().skip(2).collect::<Vec<_>>());
         return Ok(());
     }
-    let Start { urls, dir, uninstall, private } = Start::read(std::env::args().skip(1));
+    let Start { urls, dir, uninstall, private, safe } = Start::read(std::env::args().skip(1));
+    _ = SAFE.set(safe);
+    let dir = dir.or_else(|| std::env::current_exe().ok().and_then(|exe| portable_profile(&exe)));
     let usual = dir.is_none();
     let own_data = !usual || private.is_some();
     let dir = dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(brand::ID));
@@ -130,8 +152,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn portable_is_separate() {
+        let exe = PathBuf::from(r"D:\Browser Test\Pellucid-Portable.EXE");
+        assert_eq!(portable_profile(&exe), Some(PathBuf::from(r"D:\Browser Test\Profile")));
+        assert!(portable_profile(&exe.with_file_name("pellucid.exe")).is_none());
+        let expected = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join(r"Pellucid-WinGet\Profile");
+        for dir in [r"D:\Tools\clemensjl.Pellucid.Portable_winget", r"C:\Program Files\WinGet\Packages\package"] {
+            assert_eq!(portable_profile(&PathBuf::from(dir).join("pellucid-portable.exe")).as_ref(), Some(&expected));
+        }
+    }
+
+    #[test]
     fn only_addresses_and_files_open() {
         let read = |all: &[&str]| Start::read(all.iter().map(|s| s.to_string()));
+        assert!(read(&["--data-dir", "test", "--safe-mode"]).safe);
+        assert!(!read(&["--data-dir", "--safe-mode"]).safe);
         for good in ["https://a.example/?q=--x", "orf.at", "localhost:3000", r"C:\Alte Seiten\a.html", r"\\nas\a.pdf", "pellucid:settings"] {
             assert_eq!(read(&["--timing", good]).urls, [good]);
         }

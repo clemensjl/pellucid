@@ -4,6 +4,8 @@ import { h, flush, empty } from './kit.js';
 import * as start from './start.js';
 
 const pages = {
+  performance: () => import('./performance.js'),
+  support: () => import('./support.js'),
   settings: () => import('./settings.js'),
   history: () => import('./history.js'),
   bookmarks: () => import('./bookmarks.js'),

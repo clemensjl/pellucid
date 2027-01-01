@@ -1,0 +1,48 @@
+name: Build release artifacts
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  attestations: write
+  id-token: write
+  artifact-metadata: write
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_TARGET_DIR: target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p pellucid
+      - name: Test upgrade and rollback against the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $env:PELLUCID_PREVIOUS_DIR = Join-Path $env:RUNNER_TEMP 'previous-release'
+          $env:PELLUCID_CANDIDATE = (Resolve-Path target/release/pellucid.exe).Path
+          gh release download -R $env:GITHUB_REPOSITORY -p pellucid.exe -p update.json -D $env:PELLUCID_PREVIOUS_DIR
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p pellucid -- --ignored --exact update::program::tests::upgrade_from_release
+      - name: Package portable browser from the same binary
+        run: |
+          Copy-Item target/release/pellucid.exe pellucid-portable.exe
+          Compress-Archive -LiteralPath 'pellucid-portable.exe', 'LICENSE', 'assets/lists/NOTICE', 'assets/lists/LICENSE-GPL-3.0.txt', 'assets/lists/LICENSE-CC-BY-SA-3.0.txt' -DestinationPath target/release/pellucid-portable.zip
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            target/release/pellucid.exe
+            target/release/pellucid-portable.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pellucid-windows
+          if-no-files-found: error
+          path: |
+            target/release/pellucid.exe
+            target/release/pellucid-portable.zip

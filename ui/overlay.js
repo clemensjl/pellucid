@@ -28,7 +28,13 @@ const ctx = {
 
 on('overlay.show', async (a) => {
   const fresh = now?.kind !== a.kind;
+  // Die verfügbare Fläche schrumpft auch bei hohem UI-Zoom. Das Menü scrollt intern.
+  const scale = (a.ui?.ui_zoom ?? 100) / 100;
+  a.h = Math.min(a.h, Math.max(100, Math.floor(screen.availHeight / scale) - 12));
+  a.w = Math.min(a.w, Math.max(180, Math.floor(screen.availWidth / scale) - 12));
   now = { ...a };
+  document.documentElement.toggleAttribute('data-opaque', !!a.ui?.opaque);
+  document.documentElement.toggleAttribute('data-still', !!a.ui?.reduce_motion);
   setLanguage(a.ui?.language ?? 'auto', a.ui?.system ?? 'de');
   document.documentElement.dataset.theme = a.ui?.theme ?? '';
   document.documentElement.toggleAttribute('data-private', !!a.ui?.private);

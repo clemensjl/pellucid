@@ -68,6 +68,12 @@
   .pg-group > h2 { position: static; padding: 6px 0 2px }
   .pg-find { max-width: none }
 }
+@container doc (width < 420px) {
+  .pg-doc-in { padding-inline: 12px; overflow-wrap: anywhere }
+  .pg-row:has(.pg-btn), .pg-row.wide { grid-template-columns: minmax(0, 1fr); justify-items: start }
+  .pg-seg { flex-wrap: wrap }
+  .pg-doc-in :is(.pg-head, .pg-rows, .pg-group, .pg-about, .pg-row) > * { min-width: 0; max-width: 100% }
+}
 @container doc (width < 520px) { .pg-row:has(.pg-seg, .pg-select, .pg-default, .pg-act) { grid-template-columns: minmax(0, 1fr); justify-items: start } }
 /* Ziel aus der Schnellsuche */
 .pg-here { animation: pg-here 1.6s var(--out) }

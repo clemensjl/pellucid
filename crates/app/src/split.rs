@@ -52,7 +52,7 @@ fn cut(width: i32, scale: f64, share: f64) -> Option<(i32, i32)> {
 /// Haben zwei Seiten nebeneinander Platz?
 pub fn fits(b: &Browser) -> bool {
     let area = b.page_area();
-    cut(area.right - area.left, window::scale(b.hwnd), HALF).is_some()
+    cut(area.right - area.left, b.ui_scale(), HALF).is_some()
 }
 fn sane(share: f64) -> f64 { if share.is_finite() { share.clamp(0.05, 0.95) } else { HALF } }
 
@@ -64,14 +64,14 @@ impl Browser {
         let mut all = vec![self.active];
         let area = self.page_area();
         // Minimiert hat das Fenster keine Breite, die etwas aussagt.
-        let room = self.minimized() || cut(area.right - area.left, window::scale(self.hwnd), HALF).is_some();
+        let room = self.minimized() || cut(area.right - area.left, self.ui_scale(), HALF).is_some();
         if !self.page_full() && self.split.preview.is_none() && room { all.extend(self.partner(self.active)) }
         all
     }
     pub fn visible(&self, tab: u32) -> bool { tab == self.active || self.partner(tab) == Some(self.active) && self.visible_tabs().contains(&tab) }
     /// Platz dieser Seite in der Fensterfläche.
     pub fn area_of(&self, tab: u32) -> RECT {
-        let (all, s) = (self.page_area(), window::scale(self.hwnd));
+        let (all, s) = (self.page_area(), self.ui_scale());
         if self.page_full() { return all }
         let (right, share) = match (self.split.preview.filter(|_| tab == self.active), self.pair(tab)) {
             (Some(free_right), _) => (!free_right, HALF),
@@ -85,7 +85,7 @@ impl Browser {
     fn gap(&self) -> Option<RECT> {
         let [_, _] = self.visible_tabs()[..] else { return None };
         let all = self.page_area();
-        let (left, right) = cut(all.right - all.left, window::scale(self.hwnd), self.pair(self.active)?.share)?;
+        let (left, right) = cut(all.right - all.left, self.ui_scale(), self.pair(self.active)?.share)?;
         Some(RECT { left: all.left + left, right: all.left + right, ..all })
     }
     /// Legt den Griff über den Teiler. Gehört zu `arrange`.
@@ -273,7 +273,7 @@ fn screen_x(hwnd: HWND, lp: LPARAM) -> i32 { let mut p = POINT { x: i32::from(lp
 
 fn grab(b: &mut Browser, from: i32) {
     let area = b.page_area();
-    let s = window::scale(b.hwnd);
+    let s = b.ui_scale();
     let Some(p) = b.pair(b.active) else { return };
     let room = f64::from(area.right - area.left) - (GAP * s).round();
     // Vom Bild ausgehen: Der gemerkte Anteil kann jenseits der schmalsten Seite liegen.

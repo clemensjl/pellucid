@@ -54,6 +54,7 @@ fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.a
 
 impl Extensions {
     pub fn load(dir: &Path) -> Self {
+        if crate::safe_mode() { return Self::default() }
         let saved: Value = fs::read(dir.join("extensions/index.json")).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
         let part = |k: &str| saved[k].clone();
         let list: Vec<Entry> = serde_json::from_value(part("list")).unwrap_or_default();
@@ -113,6 +114,7 @@ fn changed(b: &Browser) {
 
 /// Neue WebView2-Umgebung ist da.
 pub fn engine_ready(b: &mut Browser) {
+    if crate::safe_mode() { return }
     if !b.extensions.queue.is_empty() { return flush(b) }
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

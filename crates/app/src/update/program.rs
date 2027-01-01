@@ -178,6 +178,35 @@ mod tests {
     fn exe(dir: &Path) -> String { fs::read_to_string(dir.join(EXE)).unwrap() }
 
     #[test]
+    #[ignore = "braucht das signierte Vorgänger-Release und den lokalen Release-Bau"]
+    fn upgrade_from_release() {
+        let previous = PathBuf::from(std::env::var_os("PELLUCID_PREVIOUS_DIR").unwrap());
+        let candidate = PathBuf::from(std::env::var_os("PELLUCID_CANDIDATE").unwrap());
+        let key = manifest::unhex(include_str!("../../../../assets/update-key.pub")).unwrap();
+        let old = manifest::open(&fs::read_to_string(previous.join("update.json")).unwrap(), &key).unwrap();
+        assert!(old.version < manifest::own_version() && old.fits(&previous.join(EXE)));
+        let next = manifest(manifest::own_version(), &fs::read(&candidate).unwrap());
+        let dir = folder("upgrade");
+        fs::copy(previous.join(EXE), dir.join(EXE)).unwrap();
+        for fail in [true, false] {
+            set_stand(&dir, &json!({"current": old.name()})).unwrap();
+            fs::copy(&candidate, dir.join(NEW)).unwrap();
+            swap(&dir, &next).unwrap();
+            assert!(next.fits(&dir.join(EXE)));
+            assert!(!attempt(&dir));
+            if fail {
+                assert!(!attempt(&dir) && attempt(&dir));
+                assert!(old.fits(&dir.join(EXE)));
+            } else {
+                settled(&dir);
+                assert_eq!(stand(&dir), json!({"current": VERSION}));
+                assert!(next.fits(&dir.join(EXE)));
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn swaps_only_what_fits() {
         let dir = folder("tausch");
         let m = manifest([9, 0, 0], b"neu");

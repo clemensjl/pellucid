@@ -50,10 +50,23 @@ export function run(root, ctx) {
       travel = requestAnimationFrame(go);
     }
 
-    async function finish(btn) {
+    async function finish(btn, quick = false) {
+      if (page.ariaBusy === 'true') return;
+      page.ariaBusy = 'true';
+      const actions = page.querySelector('.pg-hello-act, .pg-setup-foot');
+      actions.inert = true;
       try {
-        await busy(btn, t('setup.finishing'), () => save(ctx, 'setup_done', true));
-      } catch (e) { return error(e); }
+        await busy(btn, t('setup.finishing'), async () => {
+          // Auch nach einem abgebrochenen KI-Setup beginnt der Schnellstart in Lite.
+          if (quick && state.settings.variant !== 'lite') await save(ctx, 'variant', 'lite');
+          await save(ctx, 'setup_done', true);
+        });
+      } catch (e) {
+        page.ariaBusy = null;
+        actions.inert = false;
+        btn.focus();
+        return error(e);
+      }
       cancelAnimationFrame(travel);
       ends.forEach((f) => f()); view?.stop(); unhook();
       under.forEach((e) => { e.inert = false; });
@@ -66,13 +79,14 @@ export function run(root, ctx) {
     const steps = {
       welcome() {
         const m = mark(state.brand, sky);
+        const quick = h('button.pg-btn.main.big', { onclick: () => finish(quick, true) }, t('setup.quick'));
         return {
           canvas: m.canvas, cell: (w) => Math.max(3, w / 200), wide: true, title: t('setup.hello'), text: t('setup.hello_text'), lead: m.el,
           body: choice(t('set.language'), [['de', 'Deutsch'], ['en', 'English']], language(), async (v) => {
             setLanguage(v, v); draw(); page.querySelector('.pg-seg input:checked')?.focus();
             try { await save(ctx, 'language', v); } catch (e) { error(e); }
           }),
-          next: h('button.pg-btn.main.big', { onclick: () => go(1) }, t('setup.start')),
+          next: h('div.pg-hello-ways', {}, quick, h('button.pg-btn.big', { onclick: () => go(1) }, t('setup.start'))),
         };
       },
       variant() {

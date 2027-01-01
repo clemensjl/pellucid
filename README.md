@@ -9,11 +9,23 @@ Pellucid is for people who want ad blocking, tab groups, and a PDF editor in one
 
 > **Version 0.1, the first release.** Pellucid is ready to try, but it isn't mature enough for online banking or as your only browser. There is no sync and no password manager, and Chrome extensions only partly work. [Full list of limitations](#limitations)
 
+**[Download Pellucid for Windows x64](https://github.com/clemensjl/pellucid/releases/latest/download/pellucid.exe)** · [Verify and install](#install) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
+
+This branch previews 0.1.1. The download serves the latest published release. For the features in your copy see the [changelog](CHANGELOG.md).
+
 ## Features
+
+**See what a tab costs.** Press **Shift+Esc** to inspect page processes, suspend a background tab or keep a site awake. [How we measure memory](docs/benchmarks.md)
+
+![Pellucid Task manager showing a sleeping tab and two active pages, with renderer memory and an adjustable tab target](docs/bilder/task-manager.webp)
+
+**Make the browser easier to read.** Enlarge the controls independently of websites, disable transparency or reduce motion. See [keyboard navigation and accessibility](docs/accessibility.md).
 
 **Split view and tab groups.** Drag a tab to the edge of the page to see two pages side by side. You can collapse a group, or set it aside and restore it later. Groups you set aside use no memory.
 
 ![Two Wikipedia articles side by side, both in a tab group called Iceland trip](docs/bilder/split-view.webp)
+
+**Memory saver.** Pellucid aims to keep five pages awake, or two to three when memory runs low. Older background tabs can sleep before the usual timeout. Pages without detected edits or browsing history may unload and reload when you select them. Set the tab sleep timer to “Never” to turn this off.
 
 **Quick search.** Press Ctrl+K to search tabs, history, bookmarks, downloads, settings, and commands.
 
@@ -56,6 +68,8 @@ This protection has gaps. Some websites make changes as soon as an address is op
 - **Code signing:** the app isn't signed with a purchased certificate, so Windows warns you the first time you start it.
 
 ## Install
+
+From 0.1.1, choose **Start browsing** for Lite or **Setup and import** for bookmarks and history. For a separate profile on a USB drive, extract the portable ZIP to a writable folder. [Installation, troubleshooting and portable profiles](docs/installation.md)
 
 You need Windows 10 or 11 (64-bit, x64) and the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it, and most Windows 10 PCs have it.
 
@@ -103,17 +117,16 @@ You need:
 ```powershell
 git clone https://github.com/clemensjl/pellucid.git
 cd pellucid
-cargo build --release --locked
-.\target\release\pellucid.exe --data-dir C:\pellucid-test
+.\setup.ps1
 ```
 
-`--data-dir` keeps your test separate from an installed copy of Pellucid and its data. The first build takes several minutes and up to 1 GB of disk space. You only need Node.js and Python for some of the [checks](CONTRIBUTING.md).
+The script checks prerequisites and opens a separate development profile. Use `.\setup.ps1 -InstallPrerequisites` to opt into installing missing tools or `.\setup.ps1 -BuildOnly` to skip launch. See [setup details](docs/installation.md) and [checks](CONTRIBUTING.md).
 
 PDFium is included as a prebuilt DLL. [assets/pdfium/HERKUNFT.md](assets/pdfium/HERKUNFT.md) explains where it comes from and where to find its source code.
 
 ## Documentation
 
-The technical documents are in German, each with a short English summary.
+Start with the [architecture overview](docs/architecture.md) or the [translation guide](docs/translations.md). The detailed design documents below include German originals.
 
 | Document | Contents |
 |---|---|
