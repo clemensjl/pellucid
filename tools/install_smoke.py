@@ -33,8 +33,8 @@ kernel = c.windll.kernel32
 user.FindWindowExW.restype = w.HWND
 user.FindWindowExW.argtypes = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR]
 user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
-user.GetDlgItem.argtypes = [w.HWND, c.c_int]
-user.GetDlgItem.restype = w.HWND
+user.IsWindowVisible.argtypes = [w.HWND]
+user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 kernel.OpenProcess.restype = w.HANDLE
 kernel.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, c.POINTER(w.DWORD)]
@@ -84,8 +84,14 @@ def post(hwnd, message, value):
 def confirm(exe, process, wipe=False, last=None):
     def ready():
         found = window("#32770", exe, process, last)
-        if found and user.GetDlgItem(found[0], 100):
-            return found[0]
+        if process.poll() is not None:
+            raise RuntimeError(f"{exe.name} exited before confirmation: {process.returncode}")
+        # A TaskDialog command link need not have its own child HWND.
+        if found and user.IsWindowVisible(found[0]):
+            title = c.create_unicode_buffer(128)
+            user.GetWindowTextW(found[0], title, len(title))
+            if title.value == "Pellucid":
+                return found[0]
     hwnd = wait(ready, "Pellucid confirmation")
     if wipe:
         post(hwnd, 1137, 1)  # TDM_CLICK_VERIFICATION
