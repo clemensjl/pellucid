@@ -2,7 +2,7 @@
 
 German release notes are shown in Pellucid when an update is available.
 
-## 0.1.1 (release candidate)
+## 0.1.1 (2027-01-02)
 
 - Turn on **Tab sidebar** in Settings to switch tabs by icon or expand the sidebar to see titles. Use the up and down arrow keys and press Enter to select a tab.
 - Downloads show progress, completion or failure in the toolbar without moving focus. Reduced motion keeps the status visible without the animation.

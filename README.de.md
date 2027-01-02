@@ -11,7 +11,7 @@ Pellucid ist für Leute, die Werbeblocker, Tab-Gruppen und PDF-Bearbeitung in ei
 
 **[Pellucid für Windows x64 herunterladen](https://github.com/clemensjl/pellucid/releases/latest/download/pellucid.exe)** · [Prüfen und installieren](#installieren) · [Roadmap](ROADMAP.md) · [Mitmachen](CONTRIBUTING.md)
 
-Dieser Branch zeigt die Vorschau auf 0.1.1. Der Download liefert die zuletzt veröffentlichte Version. Im [Änderungsprotokoll](CHANGELOG.md) siehst du, was deine Version enthält.
+[Pellucid 0.1.1](https://github.com/clemensjl/pellucid/releases/tag/v0.1.1) ist für Windows x64 verfügbar. Wenn du 0.1.0 installiert hast, findest du den Update-Hinweis im Browsermenü. Die Neuerungen stehen im [Änderungsprotokoll](CHANGELOG.md).
 
 ## Was er kann
 

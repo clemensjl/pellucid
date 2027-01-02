@@ -11,7 +11,7 @@ Pellucid is for people who want ad blocking, tab groups, and a PDF editor in one
 
 **[Download Pellucid for Windows x64](https://github.com/clemensjl/pellucid/releases/latest/download/pellucid.exe)** · [Verify and install](#install) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
-This branch previews 0.1.1. The download serves the latest published release. For the features in your copy see the [changelog](CHANGELOG.md).
+[Pellucid 0.1.1](https://github.com/clemensjl/pellucid/releases/tag/v0.1.1) is available for Windows x64. If you have 0.1.0 installed, check the browser menu for the update. See the [changelog](CHANGELOG.md) for details.
 
 ## Features
 
