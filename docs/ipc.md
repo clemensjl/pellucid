@@ -123,6 +123,27 @@ Scheitert ein Befehl, trägt der `Error` in `message` einen fertigen Satz. Rust 
 | `update.install` | | setzt eine geladene Version ein und startet neu, nur bei `ready`. Fragt vorher bei laufender KI, Übernahme aus einem anderen Browser und Downloads |
 | `update.setup` | | richtet ein nicht eingerichtetes Pellucid ein und startet es von dort neu |
 
+### Worked example: bookmarks (English)
+
+Start with an empty profile. The [Rust handlers](../crates/store/src/lib.rs#L478-L512)
+look up bookmarks by URL. [`set_bookmark`](../crates/store/src/lib.rs#L89-L105)
+uses `on: true` to save or update a bookmark and `on: false` to remove it.
+The returned `on` echoes the requested state.
+
+```js
+const url = 'https://example.org/';
+await call('bookmark.has', { url }); // false
+await call('bookmark.set', { url, title: 'Example Domain', folder: 'Reading', on: true });
+// { on: true }
+await call('bookmark.has', { url }); // true
+await call('bookmark.list');
+// [{ id: 1, url: 'https://example.org/', title: 'Example Domain', folder: 'Reading', added: 1700000000000 }]
+await call('bookmark.set', { url, on: false }); // { on: false }
+```
+
+The ID and timestamp above are examples. The list is ordered by folder,
+then by the time added (milliseconds since the Unix epoch), then by ID.
+
 ## Ereignisse
 `tabs {tabs, active, groups, aside, split, closed}` (`closed`: wie viel sich wieder öffnen lässt), `split.share {left, share, dragging}` (Teiler bewegt sich), `tab {…}`, `win {maximized, fullscreen, page_fullscreen, dark}`, `win.max_button {over, down}`, `focus` (bool), `settings {…}`, `blocked {tab, count, total}`, `focus.address`, `focus.page`, `shortcut` ("find", "bookmark", "history", "downloads", "assistant", "settings", "beside", "group"), `overlay.ready`, `overlay.pick`, `overlay.closed {nr}`, `popup.blocked {tab, url}`, `download {…}`, `permission {request, tab, host, what}`, `permission.done {request, tab}`, `update` (wie die Antwort von `update.status`), `find {tab, current, total}`, `zoom {tab, percent}`, `page.failed {tab}`, `mini {tab, on, still?}` (Mini-Player offen, `still`: Standbild der Seite als JPEG in Base64, nur wenn ihr Platz sichtbar leer bleibt; `on: false` auch, wenn man diesen Tab verlässt und der Mini-Player offen bleibt), `mini.none {tab}`, `reader {tab, article, open}`, `theme`, `bookmarks` (ein privates Fenster hat eines gesetzt oder gelöscht), `import.progress {id, share, bookmarks, history}`.
 `groups`: `[{id, name, color, collapsed}]`, `name` darf leer sein. `aside` (weggelegt): `[{id, name, color, time, count, title}]`, `title` ist der erste Tab. Die Tabs einer Gruppe stehen immer beisammen, Angeheftete gehören zu keiner. In Rust nach jeder Änderung an Reihenfolge oder Gruppe `groups::tidy` rufen.
